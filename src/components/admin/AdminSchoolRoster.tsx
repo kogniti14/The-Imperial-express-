@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft, Award, Building2, CheckCircle2, Download,
-  FileBadge, PenSquare, Users, IdCard, AlertCircle,
+  FileBadge, PenSquare, Users, IdCard, AlertCircle, GraduationCap, Plus, Trash2,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 
@@ -18,17 +18,23 @@ async function adminPost(payload: Record<string, unknown>) {
 
 export function AdminSchoolRoster({
   schoolId,
+  role,
   onBack,
   notify,
 }: {
   schoolId: string;
+  role: string;
   onBack: () => void;
   notify: (m: string) => void;
 }) {
+  const isSuper = role === 'SUPER_ADMIN';
+  const [innerTab, setInnerTab] = useState<'students' | 'teachers'>('students');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [school, setSchool] = useState<any>(null);
   const [students, setStudents] = useState<any[]>([]);
+  const [teachers, setTeachers] = useState<any[]>([]);
+  const [teacherForm, setTeacherForm] = useState({ fullName: '', email: '', mobile: '', designation: 'Olympiad Coordinator', subject: 'Mathematics', experienceYears: '5', cooperationNote: '' });
   const [editingReg, setEditingReg] = useState<any>(null);
   const [marksForm, setMarksForm] = useState({ marksObtained: '', totalMarks: '100', reason: 'Copy checked by evaluation team', published: true });
   const [certModal, setCertModal] = useState<{ student: any; reg: any } | null>(null);
@@ -45,6 +51,7 @@ export function AdminSchoolRoster({
       else {
         setSchool(json.school);
         setStudents(Array.isArray(json.students) ? json.students : []);
+        setTeachers(Array.isArray(json.teachers) ? json.teachers : []);
       }
     } catch {
       setError('Network error while loading school roster.');
@@ -135,6 +142,43 @@ export function AdminSchoolRoster({
     );
   }
 
+  async function addTeacher(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch('/api/school/teachers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...teacherForm, schoolId }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        notify(`Teacher added (${json.teacher.teacherCode}).`);
+        setTeacherForm({ fullName: '', email: '', mobile: '', designation: 'Olympiad Coordinator', subject: 'Mathematics', experienceYears: '5', cooperationNote: '' });
+        await load();
+      } else notify(json.error || 'Could not add teacher.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function issueTeacherCert(teacher: any) {
+    setSaving(true);
+    try {
+      const res = await adminPost({
+        entity: 'certificates',
+        action: 'issue_for_teacher',
+        data: { schoolTeacherId: teacher.id },
+      });
+      if (res.success) {
+        notify(`Appreciation Certificate issued (${res.item?.verificationCode}) for ${teacher.fullName}!`);
+        await load();
+      } else notify(res.error || 'Could not issue certificate.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const allRegs = students.flatMap((s) => s.registrations || []);
   const paidCount = allRegs.filter((r: any) => r.paymentStatus === 'PAID').length;
   const evaluatedCount = allRegs.filter((r: any) => Boolean(r.result)).length;
@@ -175,7 +219,7 @@ export function AdminSchoolRoster({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center shrink-0">
             {[
               { label: 'Students', val: students.length },
-              { label: 'Paid Forms', val: paidCount },
+              { label: 'Teachers', val: teachers.length },
               { label: 'Marks Entered', val: evaluatedCount },
               { label: 'Certificates', val: certCount },
             ].map((k) => (
@@ -186,6 +230,28 @@ export function AdminSchoolRoster({
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Inner Tab Switcher */}
+      <div className="flex flex-wrap gap-2 border-b border-ivory-300 pb-3">
+        <button
+          type="button"
+          onClick={() => setInnerTab('students')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+            innerTab === 'students' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-800 hover:border-gold-400'
+          }`}
+        >
+          <Users className="h-4 w-4" /> Students &amp; Evaluation ({students.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setInnerTab('teachers')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+            innerTab === 'teachers' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-800 hover:border-gold-400'
+          }`}
+        >
+          <GraduationCap className="h-4 w-4" /> Teachers &amp; Appreciation ({teachers.length})
+        </button>
       </div>
 
       {/* Inline Marks Entry / Update Modal */}
@@ -256,7 +322,7 @@ export function AdminSchoolRoster({
       )}
 
       {/* Student Cards with All Registrations, Marks, Admit Cards & Certificates */}
-      {students.length === 0 ? (
+      {innerTab === 'students' && (students.length === 0 ? (
         <div className="card text-center py-12 text-sm text-imperial-500">
           <Users className="h-8 w-8 text-imperial-300 mx-auto mb-2" />
           No students are linked to this school yet.
@@ -365,17 +431,19 @@ export function AdminSchoolRoster({
                               >
                                 <PenSquare className="h-3 w-3" /> {reg.result ? 'Edit Marks' : 'Enter Marks'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCertModal({ student: st, reg });
-                                  const pct = reg.result?.percentage ?? 0;
-                                  setCertCategory(pct >= 90 ? 'EXCELLENCE' : pct >= 75 ? 'MERIT' : pct >= 60 ? 'ACHIEVEMENT' : 'PARTICIPATION');
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-gold-500 px-2.5 py-1.5 font-bold text-imperial-950 hover:bg-gold-400"
-                              >
-                                <Award className="h-3 w-3" /> Issue Cert
-                              </button>
+                              {isSuper && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCertModal({ student: st, reg });
+                                    const pct = reg.result?.percentage ?? 0;
+                                    setCertCategory(pct >= 90 ? 'EXCELLENCE' : pct >= 75 ? 'MERIT' : pct >= 60 ? 'ACHIEVEMENT' : 'PARTICIPATION');
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-gold-500 px-2.5 py-1.5 font-bold text-imperial-950 hover:bg-gold-400"
+                                >
+                                  <Award className="h-3 w-3" /> Issue Cert
+                                </button>
+                              )}
                               {reg.admitCard?.published && (
                                 <a
                                   href={`/api/admit-cards/${reg.admitCard.id}/pdf`}
@@ -395,6 +463,88 @@ export function AdminSchoolRoster({
               )}
             </div>
           ))}
+        </div>
+      ))}
+
+      {/* TEACHERS & APPRECIATION CERTIFICATES TAB */}
+      {innerTab === 'teachers' && (
+        <div className="space-y-6">
+          {isSuper && (
+            <form onSubmit={addTeacher} className="card grid sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-serif text-xl font-bold text-imperial-950">Add Teacher / Coordinator (Super Admin)</h3>
+                <span className="badge-gold">Certificates: Super Admin Only</span>
+              </div>
+              <input required className="input" placeholder="Full Name" value={teacherForm.fullName} onChange={(e) => setTeacherForm({ ...teacherForm, fullName: e.target.value })} />
+              <input required type="email" className="input" placeholder="Email Address" value={teacherForm.email} onChange={(e) => setTeacherForm({ ...teacherForm, email: e.target.value })} />
+              <input required maxLength={10} className="input" placeholder="10-Digit Mobile" value={teacherForm.mobile} onChange={(e) => setTeacherForm({ ...teacherForm, mobile: e.target.value })} />
+              <input required className="input" placeholder="Designation" value={teacherForm.designation} onChange={(e) => setTeacherForm({ ...teacherForm, designation: e.target.value })} />
+              <input required className="input" placeholder="Subject" value={teacherForm.subject} onChange={(e) => setTeacherForm({ ...teacherForm, subject: e.target.value })} />
+              <input type="number" min="0" className="input" placeholder="Experience (Years)" value={teacherForm.experienceYears} onChange={(e) => setTeacherForm({ ...teacherForm, experienceYears: e.target.value })} />
+              <input className="input sm:col-span-2" placeholder="Cooperation note (e.g. Coordinated IEMO & IESO mentorship)" value={teacherForm.cooperationNote} onChange={(e) => setTeacherForm({ ...teacherForm, cooperationNote: e.target.value })} />
+              <button type="submit" disabled={saving} className="btn-gold text-xs"><Plus className="h-4 w-4" /> Add Teacher</button>
+            </form>
+          )}
+
+          {teachers.length === 0 ? (
+            <div className="card text-center py-10 text-sm text-imperial-500">
+              No teachers added by this school yet.
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              {teachers.map((t) => (
+                <div key={t.id} className="card flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-gold-300 transition">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-serif text-xl font-bold text-imperial-950">{t.fullName}</h4>
+                      <span className="badge-navy font-mono">{t.teacherCode}</span>
+                      <span className="badge-gold">{t.subject}</span>
+                    </div>
+                    <div className="text-xs font-semibold text-imperial-700">{t.designation} {t.experienceYears ? `• ${t.experienceYears} yrs exp.` : ''}</div>
+                    <div className="text-xs text-imperial-500">{t.email} • {t.mobile}</div>
+                    {t.cooperationNote && <div className="text-xs text-imperial-600 italic mt-1">{t.cooperationNote}</div>}
+                    {(t.certificates || []).length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-2">
+                        {t.certificates.map((c: any) => (
+                          <a key={c.id} href={`/api/certificates/${c.id}/pdf`} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+                            <Download className="h-3.5 w-3.5" /> Appreciation PDF ({c.verificationCode})
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isSuper ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => issueTeacherCert(t)}
+                          className="btn-gold py-2 px-4 text-xs"
+                        >
+                          <Award className="h-4 w-4" /> Issue Appreciation Certificate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch(`/api/school/teachers?id=${t.id}`, { method: 'DELETE' });
+                            notify('Teacher removed.');
+                            load();
+                          }}
+                          className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50"
+                          title="Delete Teacher"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </>
+                    ) : (
+                      <span className="badge-amber">Super Admin Only for Certificates</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

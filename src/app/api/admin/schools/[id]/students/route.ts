@@ -21,7 +21,8 @@ export async function GET(
       return NextResponse.json({ error: 'School not found.' }, { status: 404 });
     }
 
-    const students = await prisma.studentProfile.findMany({
+    const [students, teachers] = await Promise.all([
+      prisma.studentProfile.findMany({
       where: { schoolId: school.id },
       include: {
         user: { select: { email: true, mobile: true, isActive: true } },
@@ -44,9 +45,17 @@ export async function GET(
         },
       },
       orderBy: [{ currentClass: 'asc' }, { fullName: 'asc' }],
-    });
+    }),
+      prisma.schoolTeacher.findMany({
+        where: { schoolId: school.id },
+        include: {
+          certificates: { where: { revoked: false }, orderBy: { issueDate: 'desc' } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
 
-    return NextResponse.json({ school, students });
+    return NextResponse.json({ school, students, teachers });
   } catch (err) {
     console.error('School roster fetch error:', err);
     return NextResponse.json({ error: 'Unable to load school students.' }, { status: 500 });

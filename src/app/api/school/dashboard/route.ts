@@ -20,11 +20,16 @@ export async function GET() {
     );
   }
 
-  const [students, registrations, payments, results, certificates, exams, announcements, tickets] = await Promise.all([
+  const [students, teachers, registrations, payments, results, certificates, exams, announcements, tickets] = await Promise.all([
     prisma.studentProfile.findMany({
       where: { schoolId: school.id },
       include: { user: { select: { email: true, mobile: true } } },
       orderBy: [{ currentClass: 'asc' }, { fullName: 'asc' }],
+    }),
+    prisma.schoolTeacher.findMany({
+      where: { schoolId: school.id },
+      include: { certificates: { where: { revoked: false }, orderBy: { issueDate: 'desc' } } },
+      orderBy: { createdAt: 'desc' },
     }),
     prisma.registration.findMany({
       where: { schoolId: school.id },
@@ -64,6 +69,7 @@ export async function GET() {
   return NextResponse.json({
     school,
     students,
+    teachers,
     registrations,
     payments,
     results,

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { PortalShell, NavItem } from '@/components/PortalShell';
 import {
   LayoutDashboard, Building2, Users, Upload, Download, ClipboardList,
-  CreditCard, IdCard, Calendar, Trophy, Award, Bell, LifeBuoy, CheckCircle2, AlertCircle,
+  CreditCard, IdCard, Calendar, Trophy, Award, Bell, LifeBuoy, CheckCircle2, AlertCircle, GraduationCap, Plus, Trash2,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 
@@ -22,6 +22,7 @@ export default function SchoolDashboardPage() {
   const [bulkResult, setBulkResult] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
   const [profileForm, setProfileForm] = useState<any>({});
+  const [teacherForm, setTeacherForm] = useState({ fullName: '', email: '', mobile: '', designation: 'Olympiad Coordinator', subject: 'Mathematics', experienceYears: '5', cooperationNote: '' });
   const [ticketForm, setTicketForm] = useState({ subject: '', category: 'SCHOOL', message: '' });
 
   const load = useCallback(async () => {
@@ -107,10 +108,27 @@ export default function SchoolDashboardPage() {
     if (res.ok) { setMsg('Support ticket raised!'); setTicketForm({ subject: '', category: 'SCHOOL', message: '' }); load(); }
   }
 
+  async function addSchoolTeacher(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    const res = await fetch('/api/school/teachers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(teacherForm),
+    });
+    const json = await res.json();
+    if (res.ok && json.success) {
+      setMsg(`Teacher added (${json.teacher.teacherCode}). Super Admin can now review and issue Appreciation Certificates.`);
+      setTeacherForm({ fullName: '', email: '', mobile: '', designation: 'Olympiad Coordinator', subject: 'Mathematics', experienceYears: '5', cooperationNote: '' });
+      load();
+    } else setErr(json.error || 'Could not add teacher.');
+  }
+
   const navItems: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'profile', label: 'School Profile', icon: Building2 },
     { id: 'students', label: 'Student Management', icon: Users },
+    { id: 'teachers', label: 'Teachers & Coordinators', icon: GraduationCap },
     { id: 'bulk', label: 'Bulk Registration', icon: Upload },
     { id: 'registrations', label: 'Registration History', icon: ClipboardList },
     { id: 'payments', label: 'Payment Management', icon: CreditCard },
@@ -142,7 +160,7 @@ export default function SchoolDashboardPage() {
     );
   }
 
-  const { school, students, registrations, payments, results, certificates, examinations, announcements, tickets } = data;
+  const { school, students, teachers = [], registrations, payments, results, certificates, examinations, announcements, tickets } = data;
 
   return (
     <PortalShell
@@ -213,6 +231,81 @@ export default function SchoolDashboardPage() {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {tab === 'teachers' && (
+        <div className="space-y-6">
+          <form onSubmit={addSchoolTeacher} className="card grid sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-2xl font-bold text-imperial-950">Add Teacher / Olympiad Coordinator</h2>
+                <p className="text-xs text-imperial-600">Maintain your cooperating faculty records here. Teacher Appreciation Certificates are issued exclusively by the Super Admin.</p>
+              </div>
+              <span className="badge-gold">Certificates: Super Admin Authorised Only</span>
+            </div>
+            <input required className="input" placeholder="Teacher Full Name *" value={teacherForm.fullName} onChange={(e) => setTeacherForm({ ...teacherForm, fullName: e.target.value })} />
+            <input required type="email" className="input" placeholder="Email Address *" value={teacherForm.email} onChange={(e) => setTeacherForm({ ...teacherForm, email: e.target.value })} />
+            <input required maxLength={10} className="input" placeholder="10-Digit Mobile *" value={teacherForm.mobile} onChange={(e) => setTeacherForm({ ...teacherForm, mobile: e.target.value })} />
+            <input required className="input" placeholder="Designation *" value={teacherForm.designation} onChange={(e) => setTeacherForm({ ...teacherForm, designation: e.target.value })} />
+            <input required className="input" placeholder="Subject *" value={teacherForm.subject} onChange={(e) => setTeacherForm({ ...teacherForm, subject: e.target.value })} />
+            <input type="number" min="0" className="input" placeholder="Experience (Years)" value={teacherForm.experienceYears} onChange={(e) => setTeacherForm({ ...teacherForm, experienceYears: e.target.value })} />
+            <input className="input sm:col-span-2" placeholder="Cooperation note (e.g. Coordinated Olympiad mentorship)" value={teacherForm.cooperationNote} onChange={(e) => setTeacherForm({ ...teacherForm, cooperationNote: e.target.value })} />
+            <button type="submit" className="btn-gold text-xs"><Plus className="h-4 w-4" /> Save Teacher Details</button>
+          </form>
+
+          <div className="card overflow-x-auto p-0">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase">
+                <tr>
+                  <th className="px-4 py-3">Code</th>
+                  <th className="px-4 py-3">Teacher</th>
+                  <th className="px-4 py-3">Designation &amp; Subject</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3">Appreciation Certificate</th>
+                  <th className="px-4 py-3 text-right">Remove</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {teachers.length === 0 ? (
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-imperial-500 text-xs">No teachers added yet. Use the form above to add your school faculty.</td></tr>
+                ) : teachers.map((t: any) => (
+                  <tr key={t.id}>
+                    <td className="px-4 py-3 font-mono text-xs">{t.teacherCode}</td>
+                    <td className="px-4 py-3 font-semibold">{t.fullName}</td>
+                    <td className="px-4 py-3 text-xs">{t.designation}<br /><span className="text-gold-700 font-semibold">{t.subject}</span></td>
+                    <td className="px-4 py-3 text-xs">{t.email}<br />{t.mobile}</td>
+                    <td className="px-4 py-3 text-xs">
+                      {(t.certificates || []).length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {t.certificates.map((c: any) => (
+                            <a key={c.id} href={`/api/certificates/${c.id}/pdf`} className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 font-semibold hover:bg-emerald-100">
+                              <Download className="h-3 w-3" /> PDF
+                            </a>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-imperial-400">Pending Super Admin</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await fetch(`/api/school/teachers?id=${t.id}`, { method: 'DELETE' });
+                          setMsg('Teacher removed.');
+                          load();
+                        }}
+                        className="text-rose-600 hover:text-rose-800"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

@@ -271,6 +271,7 @@ export default function AdminDashboardPage() {
         selectedSchoolId ? (
           <AdminSchoolRoster
             schoolId={selectedSchoolId}
+            role={overview?.role || ''}
             onBack={() => { setSelectedSchoolId(null); loadTab('schools'); }}
             notify={notify}
           />

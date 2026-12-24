@@ -177,13 +177,13 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { entity, action = 'create', id, data = {} } = body;
 
-    // Evaluation team (TEACHER) is strictly scoped to copy-checking/marks & certificate issuance
+    // Evaluation team (TEACHER) is strictly scoped to copy-checking/marks updates only
     if (
       session.role === 'TEACHER' &&
-      !(['results', 'certificates'].includes(entity) && ['create_manual', 'correct_marks', 'issue_for_registration'].includes(action))
+      !(entity === 'results' && ['create_manual', 'correct_marks'].includes(action))
     ) {
       return NextResponse.json(
-        { error: 'Evaluation staff may only enter/update marks and issue certificates.' },
+        { error: 'Evaluation staff may only enter or update marks. Certificates may only be issued by the Super Admin.' },
         { status: 403 }
       );
     }
@@ -499,8 +499,58 @@ export async function POST(req: Request) {
       }
     }
 
-    // CERTIFICATES: single issue, issue for specific registration, bulk issue, revoke
+    // CERTIFICATES — STRICTLY SUPER_ADMIN ONLY (student, bulk & teacher appreciation)
     if (entity === 'certificates') {
+      if (session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'Only the Super Admin is authorised to issue or revoke certificates.' },
+          { status: 403 }
+        );
+      }
+      if (action === 'issue_for_teacher') {
+        const teacher = await prisma.schoolTeacher.findUnique({
+          where: { id: String(data.schoolTeacherId || '') },
+          include: { school: true },
+        });
+        if (!teacher) return NextResponse.json({ error: 'Teacher not found.' }, { status: 404 });
+
+        const certNo = generateCertificateNumber('TEACHER_APPRECIATION');
+        const verifyCode = generateVerificationCode();
+        const achievementText =
+          String(data.achievementText || '').trim() ||
+          `In grateful recognition of exemplary dedication, academic mentoring, and valuable cooperation with The Imperial Express in conducting Olympiad assessments at ${teacher.school.schoolName} during Session 2026–27.`;
+
+        const item = await prisma.certificate.create({
+          data: {
+            certificateNumber: certNo,
+            verificationCode: verifyCode,
+            schoolId: teacher.schoolId,
+            schoolTeacherId: teacher.id,
+            category: 'TEACHER_APPRECIATION',
+            recipientName: teacher.fullName,
+            schoolName: teacher.school.schoolName,
+            examinationTitle: 'Annual Institutional Cooperation Honour',
+            achievementText,
+            rankText: `${teacher.designation} • ${teacher.subject}`,
+            academicSession: '2026-27',
+          },
+        });
+
+        await sendEmailNotification({
+          to: teacher.email,
+          subject: `Teacher Appreciation Certificate Issued – ${certNo} | THE IMPERIAL EXPRESS`,
+          message: `Dear ${teacher.fullName},\n\nThank you for your exemplary cooperation and mentorship with THE IMPERIAL EXPRESS.\n\nYour official Teacher Appreciation Certificate has been issued by the Super Admin:\nCertificate Number: ${certNo}\nVerification ID   : ${verifyCode}\n\nVerify online at: ${(process.env.APP_URL || 'http://localhost:3000')}/verify/${verifyCode}\n\nWarm regards,\nSuper Admin – THE IMPERIAL EXPRESS`,
+        });
+
+        await writeAuditLog({
+          userId: session.userId,
+          action: 'TEACHER_CERTIFICATE_ISSUED',
+          entity: 'Certificate',
+          entityId: item.id,
+          details: { teacherCode: teacher.teacherCode, schoolCode: teacher.school.schoolCode, verifyCode },
+        });
+        return NextResponse.json({ success: true, item });
+      }
       if (action === 'issue_for_registration') {
         const reg = await prisma.registration.findUnique({
           where: { id: String(data.registrationId || '') },
