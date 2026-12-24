@@ -169,6 +169,7 @@ export function LoginCard({
               {portal === 'student' && <Link href="/register/student" className="font-semibold text-gold-700 hover:underline">New Student? Register →</Link>}
               {portal === 'school' && <Link href="/register/school" className="font-semibold text-gold-700 hover:underline">New School? Register →</Link>}
               {portal === 'admin' && <Link href="/login/student" className="hover:underline">Student Login</Link>}
+              <Link href="/forgot-password" className="hover:underline font-medium">Forgot Password?</Link>
               <Link href="/contact" className="hover:underline">Need Help?</Link>
             </div>
           </div>

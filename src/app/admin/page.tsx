@@ -37,6 +37,7 @@ export default function AdminDashboardPage() {
   const [selectedExamId, setSelectedExamId] = useState('');
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const [schoolSection, setSchoolSection] = useState<'APPROVED' | 'PENDING' | 'REJECTED'>('APPROVED');
+  const [tempCred, setTempCred] = useState<{ email: string; name: string; tempPassword: string } | null>(null);
   const [quickForm, setQuickForm] = useState<Record<string, any>>({});
 
   const notify = (m: string) => { setToast(m); setTimeout(() => setToast(null), 4000); };
@@ -618,8 +619,30 @@ export default function AdminDashboardPage() {
       {tab === 'users' && isTabReady && (
         <div className="space-y-5">
           <div className="rounded-xl border border-gold-300 bg-gold-50/50 px-4 py-3 text-xs text-imperial-800">
-            <b>Security Notice:</b> All user passwords are stored using one-way <b>bcrypt hashing</b> (never plaintext) to protect minor &amp; institutional accounts. Super Admin can inspect every account’s login ID, linked Student/School code, status, last login, lockout state, and securely <b>Reset Password</b>, <b>Unlock</b>, or <b>Block</b> any account anytime.
+            <b>Security Notice:</b> All user passwords are stored using one-way <b>bcrypt hashing</b> (never plaintext) to protect minor &amp; institutional accounts. Super Admin can inspect every account’s login ID, linked Student/School code, status, last login, lockout state, and securely <b>Generate Temp Password</b>, <b>Reset Password</b>, <b>Unlock</b>, or <b>Block</b> any account anytime.
           </div>
+          {tempCred && (
+            <div className="card border-2 border-emerald-400 bg-emerald-50/60 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 text-xs">
+                <span className="badge-emerald">ONE-TIME TEMPORARY PASSWORD GENERATED</span>
+                <div className="text-sm font-bold text-imperial-950">{tempCred.name} ({tempCred.email})</div>
+                <div className="font-mono text-base font-bold bg-white border border-emerald-300 px-3 py-1.5 rounded-lg inline-block select-all text-imperial-950">
+                  {tempCred.tempPassword}
+                </div>
+                <div className="text-[11px] text-emerald-900">Copy and share this securely now — it is hashed in the database and will not be shown again after closing.</div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => { navigator.clipboard?.writeText(tempCred.tempPassword); notify('Temporary password copied!'); }}
+                  className="btn-primary py-2 px-4 text-xs"
+                >
+                  Copy Password
+                </button>
+                <button type="button" onClick={() => setTempCred(null)} className="btn-outline py-2 px-3 text-xs">Close</button>
+              </div>
+            </div>
+          )}
           {overview?.role === 'SUPER_ADMIN' && (
             <form onSubmit={async (e) => { e.preventDefault(); const r = await adminCall({ entity: 'users', action: 'create', data: quickForm }); if (r.success) { notify('Staff user created!'); setQuickForm({}); loadTab('users'); } else notify(r.error || 'Error'); }} className="card grid sm:grid-cols-5 gap-3">
               <input required className="input" placeholder="Full Name" value={quickForm.name || ''} onChange={(e) => setQuickForm({ ...quickForm, name: e.target.value })} />
@@ -672,6 +695,19 @@ export default function AdminDashboardPage() {
                       <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap font-bold">
                         {overview?.role === 'SUPER_ADMIN' ? (
                           <>
+                            <button
+                              onClick={async () => {
+                                const r = await adminCall({ entity: 'users', action: 'generate_temp_password', id: u.id });
+                                if (r.success && r.tempPassword) {
+                                  setTempCred({ email: r.email, name: r.name, tempPassword: r.tempPassword });
+                                  notify(`Temporary password generated for ${r.email}.`);
+                                  loadTab('users');
+                                } else notify(r.error || 'Failed.');
+                              }}
+                              className="text-gold-700 hover:underline"
+                            >
+                              Temp Password
+                            </button>
                             <button
                               onClick={async () => {
                                 const pw = window.prompt(`Enter new password (min 8 chars) for ${u.email}:`);
