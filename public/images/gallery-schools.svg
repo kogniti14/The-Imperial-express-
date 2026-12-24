@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#0B1730"/>
+  <path d="M220 210L400 115L580 210H220Z" fill="#C59B38"/>
+  <rect x="245" y="220" width="310" height="12" fill="#E2BD59"/>
+  <rect x="270" y="232" width="30" height="115" fill="#D6E0F0"/>
+  <rect x="335" y="232" width="30" height="115" fill="#D6E0F0"/>
+  <rect x="435" y="232" width="30" height="115" fill="#D6E0F0"/>
+  <rect x="500" y="232" width="30" height="115" fill="#D6E0F0"/>
+  <rect x="230" y="347" width="340" height="18" fill="#C59B38"/>
+  <text x="400" y="418" text-anchor="middle" fill="#F6EBC9" font-family="Georgia,serif" font-size="22" font-weight="bold" letter-spacing="3">PARTNER SCHOOLS CONCLAVE</text>
+  <text x="400" y="446" text-anchor="middle" fill="#AEC1E1" font-family="system-ui,sans-serif" font-size="13" letter-spacing="3">ACADEMIC LEADERSHIP NETWORK</text>
+</svg>

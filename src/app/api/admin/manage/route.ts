@@ -1,0 +1,853 @@
+import { NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
+import { requireAuth, hashPassword, writeAuditLog } from '@/lib/auth';
+import { generateCertificateNumber, generateVerificationCode, slugify } from '@/lib/utils';
+import { sendEmailNotification } from '@/lib/notifications';
+import { recalculateRanksForExamination } from '@/lib/ranking';
+import { getSiteConfig, SITE_CONTENT_DEFAULTS } from '@/lib/site-config';
+
+const ALL_ADMIN_READ = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'] as const;
+const WRITE_ADMINS = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER'] as const;
+const SUPER_ONLY = ['SUPER_ADMIN', 'ADMIN'] as const;
+
+export async function GET(req: Request) {
+  const { errorResponse } = await requireAuth([...ALL_ADMIN_READ]);
+  if (errorResponse) return errorResponse;
+
+  const { searchParams } = new URL(req.url);
+  const entity = searchParams.get('entity') || '';
+
+  try {
+    switch (entity) {
+      case 'students':
+        return NextResponse.json({
+          items: await prisma.studentProfile.findMany({
+            include: { user: { select: { email: true, mobile: true, isActive: true } }, school: { select: { schoolName: true, schoolCode: true } }, _count: { select: { registrations: true, results: true } } },
+            orderBy: { createdAt: 'desc' },
+            take: 300,
+          }),
+        });
+      case 'schools':
+        return NextResponse.json({
+          items: await prisma.school.findMany({
+            include: { user: { select: { email: true, name: true } }, _count: { select: { students: true, registrations: true } } },
+            orderBy: { createdAt: 'desc' },
+            take: 300,
+          }),
+        });
+      case 'users':
+        return NextResponse.json({
+          items: await prisma.user.findMany({
+            select: { id: true, name: true, email: true, mobile: true, role: true, isActive: true, lastLoginAt: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+          }),
+        });
+      case 'examinations':
+        return NextResponse.json({
+          items: await prisma.examination.findMany({
+            include: { _count: { select: { registrations: true, admitCards: true, results: true, examQuestions: true } } },
+            orderBy: { examDate: 'asc' },
+          }),
+        });
+      case 'registrations':
+        return NextResponse.json({
+          items: await prisma.registration.findMany({
+            include: {
+              student: { select: { fullName: true, studentUid: true, schoolName: true } },
+              examination: { select: { shortTitle: true, title: true } },
+              school: { select: { schoolName: true, schoolCode: true } },
+              admitCard: { select: { rollNumber: true, published: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 400,
+          }),
+        });
+      case 'payments':
+        return NextResponse.json({
+          items: await prisma.payment.findMany({
+            include: {
+              registration: { select: { regNumber: true, examination: { select: { shortTitle: true } } } },
+              school: { select: { schoolName: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 400,
+          }),
+        });
+      case 'questions':
+        return NextResponse.json({
+          items: await prisma.question.findMany({
+            include: { examQuestions: { include: { examination: { select: { id: true, shortTitle: true } } } } },
+            orderBy: { createdAt: 'desc' },
+            take: 400,
+          }),
+        });
+      case 'results':
+        return NextResponse.json({
+          items: await prisma.result.findMany({
+            include: {
+              student: { select: { fullName: true, schoolName: true, state: true } },
+              examination: { select: { id: true, shortTitle: true, title: true } },
+              auditLogs: { orderBy: { createdAt: 'desc' }, take: 3 },
+            },
+            orderBy: [{ examinationId: 'asc' }, { nationalRank: 'asc' }, { percentage: 'desc' }],
+            take: 400,
+          }),
+        });
+      case 'certificates':
+        return NextResponse.json({
+          items: await prisma.certificate.findMany({ orderBy: { createdAt: 'desc' }, take: 300 }),
+          templates: await prisma.certificateTemplate.findMany({ orderBy: { createdAt: 'desc' } }),
+        });
+      case 'awards':
+        return NextResponse.json({
+          items: await prisma.award.findMany({ orderBy: [{ featured: 'desc' }, { createdAt: 'desc' }] }),
+        });
+      case 'resources':
+        return NextResponse.json({
+          items: await prisma.resource.findMany({
+            include: { examination: { select: { shortTitle: true } } },
+            orderBy: { createdAt: 'desc' },
+          }),
+        });
+      case 'announcements':
+        return NextResponse.json({ items: await prisma.announcement.findMany({ orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }] }) });
+      case 'gallery':
+        return NextResponse.json({ items: await prisma.galleryItem.findMany({ orderBy: { sortOrder: 'asc' } }) });
+      case 'cms':
+        return NextResponse.json({ items: await prisma.cmsPage.findMany({ orderBy: { slug: 'asc' } }) });
+      case 'site_content':
+        return NextResponse.json({ values: await getSiteConfig() });
+      case 'faqs':
+        return NextResponse.json({ items: await prisma.faq.findMany({ orderBy: { sortOrder: 'asc' } }) });
+      case 'enquiries':
+        return NextResponse.json({ items: await prisma.contactEnquiry.findMany({ orderBy: { createdAt: 'desc' } }) });
+      case 'tickets':
+        return NextResponse.json({
+          items: await prisma.supportTicket.findMany({
+            include: { replies: { orderBy: { createdAt: 'asc' } } },
+            orderBy: { updatedAt: 'desc' },
+          }),
+        });
+      case 'notifications':
+        return NextResponse.json({
+          templates: await prisma.notificationTemplate.findMany({ orderBy: { code: 'asc' } }),
+          logs: await prisma.notificationLog.findMany({ orderBy: { createdAt: 'desc' }, take: 100 }),
+        });
+      case 'settings':
+        return NextResponse.json({
+          settings: await prisma.systemSetting.findMany({ orderBy: [{ group: 'asc' }, { key: 'asc' }] }),
+          coupons: await prisma.coupon.findMany({ orderBy: { createdAt: 'desc' } }),
+          classes: await prisma.classLevel.findMany({ orderBy: { sortOrder: 'asc' } }),
+          subjects: await prisma.subject.findMany({ orderBy: { code: 'asc' } }),
+          centres: await prisma.examCentre.findMany({ orderBy: { code: 'asc' } }),
+          sessions: await prisma.academicSession.findMany({ orderBy: { name: 'desc' } }),
+          integrations: {
+            razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+            webhookConfigured: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
+            smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+            smsConfigured: Boolean(process.env.SMS_PROVIDER && process.env.SMS_API_KEY),
+            jwtStrong: Boolean(process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 32),
+            databaseMode: (process.env.DATABASE_URL || '').startsWith('postgres') ? 'PostgreSQL' : 'SQLite (Local)',
+            smtpFrom: process.env.SMTP_FROM || 'info@theimperialexpress.com',
+          },
+        });
+      case 'audit':
+        return NextResponse.json({
+          items: await prisma.auditLog.findMany({
+            include: { user: { select: { name: true, email: true, role: true } } },
+            orderBy: { createdAt: 'desc' },
+            take: 150,
+          }),
+        });
+      default:
+        return NextResponse.json({ error: 'Unknown management entity.' }, { status: 400 });
+    }
+  } catch (err) {
+    console.error('Admin GET error:', err);
+    return NextResponse.json({ error: 'Database query failed.' }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  const { session, errorResponse } = await requireAuth([...WRITE_ADMINS]);
+  if (errorResponse) return errorResponse;
+
+  try {
+    const body = await req.json();
+    const { entity, action = 'create', id, data = {} } = body;
+
+    // STUDENT BLOCK / UNBLOCK FOR DISCIPLINE — STRICTLY SUPER_ADMIN ONLY
+    if (entity === 'students' && (action === 'block' || action === 'unblock')) {
+      if (session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'Only the Super Admin can block or unblock students.' },
+          { status: 403 }
+        );
+      }
+      const student = await prisma.studentProfile.findUnique({
+        where: { id },
+        include: { user: true },
+      });
+      if (!student) return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
+
+      const isBlocking = action === 'block';
+      await prisma.user.update({
+        where: { id: student.userId },
+        data: { isActive: !isBlocking },
+      });
+
+      await writeAuditLog({
+        userId: session.userId,
+        action: isBlocking ? 'STUDENT_BLOCKED_DISCIPLINE' : 'STUDENT_UNBLOCKED',
+        entity: 'StudentProfile',
+        entityId: student.id,
+        details: { studentUid: student.studentUid, email: student.user.email, reason: data.reason || 'Disciplinary action' },
+      });
+
+      await sendEmailNotification({
+        to: student.user.email,
+        subject: isBlocking
+          ? `Account Suspended – ${student.studentUid} | THE IMPERIAL EXPRESS`
+          : `Account Restored – ${student.studentUid} | THE IMPERIAL EXPRESS`,
+        message: isBlocking
+          ? `Dear ${student.fullName} (Student ID: ${student.studentUid}),\n\nYour portal access has been temporarily blocked by the Super Admin.\nReason: ${data.reason || 'Disciplinary / policy compliance review'}\n\nFor appeals, please contact info@theimperialexpress.com.`
+          : `Dear ${student.fullName} (Student ID: ${student.studentUid}),\n\nYour portal access has been restored by the Super Admin. You may now log in using your email, mobile, or Student ID.`,
+      });
+
+      return NextResponse.json({ success: true, isActive: !isBlocking });
+    }
+
+    // SCHOOL APPROVAL / REJECTION — STRICTLY SUPER_ADMIN ONLY
+    if (entity === 'schools' && (action === 'approve' || action === 'reject' || action === 'suspend')) {
+      if (session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'Only the Super Admin is authorised to approve, reject, or suspend school accounts.' },
+          { status: 403 }
+        );
+      }
+      const statusMap = { approve: 'APPROVED', reject: 'REJECTED', suspend: 'SUSPENDED' } as const;
+      const newStatus = statusMap[action as keyof typeof statusMap];
+      const school = await prisma.school.update({
+        where: { id },
+        data: {
+          status: newStatus,
+          remarks: data.remarks || null,
+          verifiedAt: action === 'approve' ? new Date() : null,
+        },
+        include: { user: { select: { name: true, email: true } } },
+      });
+
+      const appUrl = process.env.APP_URL || new URL(req.url).origin;
+      if (action === 'approve') {
+        await sendEmailNotification({
+          to: school.schoolEmail,
+          subject: `School Account Approved – ${school.schoolCode} | THE IMPERIAL EXPRESS`,
+          message: [
+            `Dear ${school.user.name} / ${school.principalName},`,
+            '',
+            `Congratulations! Your institution has been verified and APPROVED by the Super Admin of THE IMPERIAL EXPRESS.`,
+            '',
+            `--------------------------------------------------`,
+            `School Name        : ${school.schoolName}`,
+            `Unique School Code : ${school.schoolCode}`,
+            `Registered Email   : ${school.schoolEmail}`,
+            `Board              : ${school.schoolBoard}`,
+            `Account Status     : APPROVED (FULL PORTAL ACCESS ACTIVE)`,
+            `Approved On        : ${new Date().toLocaleString('en-IN')}`,
+            `--------------------------------------------------`,
+            '',
+            `You now have full access to the School Portal:`,
+            `Login URL: ${appUrl}/login/school`,
+            `Use your registered email (${school.schoolEmail}) and the password created during registration.`,
+            '',
+            `Inside your portal you can now:`,
+            `• Share your Unique School Code (${school.schoolCode}) with students so their registrations link automatically to your school portal`,
+            `• Download Excel templates & perform bulk student registrations`,
+            `• Manage admit cards, examination schedules, results, school rankings & certificates`,
+            '',
+            `For support, contact info@theimperialexpress.com.`,
+            '',
+            `Warm regards,`,
+            `Super Admin – THE IMPERIAL EXPRESS`,
+          ].join('\n'),
+        });
+      } else if (action === 'reject') {
+        await sendEmailNotification({
+          to: school.schoolEmail,
+          subject: `School Registration Update – ${school.schoolCode} | THE IMPERIAL EXPRESS`,
+          message: `Dear ${school.principalName},\n\nYour school registration for ${school.schoolName} (Code: ${school.schoolCode}) was not approved at this time.\n${data.remarks ? `Reason: ${data.remarks}\n` : ''}\nFor clarification, please write to info@theimperialexpress.com.`,
+        });
+      }
+
+      await writeAuditLog({
+        userId: session.userId,
+        action: `SCHOOL_${newStatus}`,
+        entity: 'School',
+        entityId: id,
+        details: { schoolCode: school.schoolCode, schoolEmail: school.schoolEmail },
+      });
+      return NextResponse.json({ success: true, item: school });
+    }
+
+    // REGISTRATION STATUS UPDATE
+    if (entity === 'registrations' && action === 'status') {
+      const reg = await prisma.registration.update({
+        where: { id },
+        data: { status: data.status, remarks: data.remarks || null, approvedAt: data.status === 'APPROVED' ? new Date() : undefined },
+        include: { student: { include: { user: true } }, examination: true },
+      });
+      if (data.status === 'APPROVED') {
+        await sendEmailNotification({
+          to: reg.student.user.email,
+          templateCode: 'REG_APPROVED',
+          vars: { name: reg.student.fullName, regNumber: reg.regNumber, examTitle: reg.examination.title },
+        });
+      }
+      await writeAuditLog({ userId: session.userId, action: `REG_${data.status}`, entity: 'Registration', entityId: id });
+      return NextResponse.json({ success: true, item: reg });
+    }
+
+    // PAYMENT REFUND
+    if (entity === 'payments' && action === 'refund') {
+      const payment = await prisma.payment.update({
+        where: { id },
+        data: {
+          status: 'REFUNDED',
+          refundedAt: new Date(),
+          refundAmount: Number(data.refundAmount || 0) || undefined,
+          refundReason: data.reason || 'Approved administrative refund',
+        },
+      });
+      if (payment.registrationId) {
+        await prisma.registration.update({
+          where: { id: payment.registrationId },
+          data: { paymentStatus: 'REFUNDED', status: 'CANCELLED' },
+        });
+      }
+      await writeAuditLog({ userId: session.userId, action: 'PAYMENT_REFUNDED', entity: 'Payment', entityId: id, details: data.reason });
+      return NextResponse.json({ success: true, item: payment });
+    }
+
+    // EXAMINATIONS CRUD
+    if (entity === 'examinations') {
+      if (action === 'delete') {
+        await prisma.examination.update({ where: { id }, data: { status: 'ARCHIVED' } });
+        return NextResponse.json({ success: true });
+      }
+      const payload = {
+        code: String(data.code || '').toUpperCase().trim(),
+        slug: data.slug || slugify(String(data.title || data.code)),
+        title: String(data.title || '').trim(),
+        shortTitle: String(data.shortTitle || data.code || '').toUpperCase().trim(),
+        description: String(data.description || ''),
+        academicSession: String(data.academicSession || '2026-27'),
+        subject: String(data.subject || 'Mathematics'),
+        eligibleClasses: typeof data.eligibleClasses === 'string' ? data.eligibleClasses : JSON.stringify(data.eligibleClasses || ['4', '5', '6', '7', '8', '9']),
+        fee: Number(data.fee || 250),
+        registrationOpenAt: new Date(data.registrationOpenAt || Date.now()),
+        registrationCloseAt: new Date(data.registrationCloseAt || Date.now() + 60 * 86400_000),
+        examDate: new Date(data.examDate || Date.now() + 90 * 86400_000),
+        examTimeSlot: String(data.examTimeSlot || '10:00 AM - 11:00 AM IST'),
+        durationMinutes: Number(data.durationMinutes || 60),
+        totalMarks: Number(data.totalMarks || 100),
+        totalQuestions: Number(data.totalQuestions || 50),
+        negativeMarking: Number(data.negativeMarking || 0),
+        examMode: String(data.examMode || 'HYBRID'),
+        status: String(data.status || 'PUBLISHED'),
+        answerKeyReleased: Boolean(data.answerKeyReleased),
+        resultsPublished: Boolean(data.resultsPublished),
+        admitCardsPublished: Boolean(data.admitCardsPublished),
+      };
+      const item = action === 'update'
+        ? await prisma.examination.update({ where: { id }, data: payload })
+        : await prisma.examination.create({ data: payload });
+      await writeAuditLog({ userId: session.userId, action: `EXAM_${action.toUpperCase()}`, entity: 'Examination', entityId: item.id });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // QUESTION BANK CRUD
+    if (entity === 'questions') {
+      if (action === 'delete') {
+        await prisma.question.delete({ where: { id } });
+        return NextResponse.json({ success: true });
+      }
+      const opts = Array.isArray(data.options) ? data.options : [data.optA, data.optB, data.optC, data.optD];
+      const item = action === 'update'
+        ? await prisma.question.update({
+            where: { id },
+            data: {
+              subject: data.subject,
+              classLevel: String(data.classLevel),
+              topic: data.topic,
+              difficulty: data.difficulty || 'MEDIUM',
+              questionText: data.questionText,
+              options: JSON.stringify(opts),
+              correctOption: Number(data.correctOption || 0),
+              explanation: data.explanation || null,
+              marks: Number(data.marks || 2),
+              negativeMarks: Number(data.negativeMarks || 0),
+            },
+          })
+        : await prisma.question.create({
+            data: {
+              subject: data.subject,
+              classLevel: String(data.classLevel),
+              topic: data.topic,
+              difficulty: data.difficulty || 'MEDIUM',
+              questionText: data.questionText,
+              options: JSON.stringify(opts),
+              correctOption: Number(data.correctOption || 0),
+              explanation: data.explanation || null,
+              marks: Number(data.marks || 2),
+              negativeMarks: Number(data.negativeMarks || 0),
+              createdById: session.userId,
+            },
+          });
+      if (data.examinationId && action === 'create') {
+        await prisma.examQuestion.upsert({
+          where: { examinationId_questionId: { examinationId: data.examinationId, questionId: item.id } },
+          update: {},
+          create: { examinationId: data.examinationId, questionId: item.id },
+        });
+      }
+      return NextResponse.json({ success: true, item });
+    }
+
+    // RESULTS: manual update with audit trail & publish toggle
+    if (entity === 'results') {
+      if (action === 'correct_marks') {
+        const existing = await prisma.result.findUnique({ where: { id } });
+        if (!existing) return NextResponse.json({ error: 'Result not found' }, { status: 404 });
+        const newMarks = Number(data.marksObtained);
+        const pct = Math.round((newMarks / existing.totalMarks) * 10000) / 100;
+        await prisma.$transaction([
+          prisma.resultAuditLog.create({
+            data: {
+              resultId: id,
+              changedById: session.userId,
+              previousMarks: existing.marksObtained,
+              newMarks,
+              reason: String(data.reason || 'Administrative evaluation correction'),
+            },
+          }),
+          prisma.result.update({
+            where: { id },
+            data: { marksObtained: newMarks, percentage: pct },
+          }),
+        ]);
+        await recalculateRanksForExamination(existing.examinationId);
+        return NextResponse.json({ success: true });
+      }
+      if (action === 'publish_exam') {
+        await prisma.result.updateMany({
+          where: { examinationId: data.examinationId },
+          data: { published: Boolean(data.published), publishedAt: data.published ? new Date() : null },
+        });
+        await prisma.examination.update({
+          where: { id: data.examinationId },
+          data: { resultsPublished: Boolean(data.published) },
+        });
+        return NextResponse.json({ success: true });
+      }
+      if (action === 'create_manual') {
+        const reg = await prisma.registration.findFirst({
+          where: { regNumber: data.regNumber },
+          include: { examination: true, admitCard: true },
+        });
+        if (!reg) return NextResponse.json({ error: 'Registration number not found.' }, { status: 404 });
+        const marks = Number(data.marksObtained);
+        const total = Number(data.totalMarks || reg.examination.totalMarks);
+        const pct = Math.round((marks / total) * 10000) / 100;
+        const item = await prisma.result.upsert({
+          where: { registrationId: reg.id },
+          update: { marksObtained: marks, totalMarks: total, percentage: pct, published: Boolean(data.published) },
+          create: {
+            registrationId: reg.id,
+            studentId: reg.studentId,
+            examinationId: reg.examinationId,
+            schoolId: reg.schoolId,
+            rollNumber: reg.admitCard?.rollNumber || reg.regNumber,
+            classLevel: reg.classLevel,
+            marksObtained: marks,
+            totalMarks: total,
+            percentage: pct,
+            status: pct >= 40 ? 'PASS' : 'FAIL',
+            published: Boolean(data.published),
+            publishedAt: data.published ? new Date() : null,
+          },
+        });
+        await recalculateRanksForExamination(reg.examinationId);
+        return NextResponse.json({ success: true, item });
+      }
+    }
+
+    // CERTIFICATES: single issue, bulk issue for exam, revoke
+    if (entity === 'certificates') {
+      if (action === 'revoke') {
+        const item = await prisma.certificate.update({
+          where: { id },
+          data: { revoked: true, revokedReason: data.reason || 'Revoked by administrator' },
+        });
+        return NextResponse.json({ success: true, item });
+      }
+      if (action === 'bulk_issue') {
+        const results = await prisma.result.findMany({
+          where: { examinationId: data.examinationId, published: true },
+          include: { student: { include: { user: true } }, examination: true },
+        });
+        let issued = 0;
+        for (const r of results) {
+          const exists = await prisma.certificate.findFirst({ where: { resultId: r.id } });
+          if (exists) continue;
+          const cat = r.percentage >= 90 ? 'EXCELLENCE' : r.percentage >= 75 ? 'MERIT' : r.percentage >= 60 ? 'ACHIEVEMENT' : 'PARTICIPATION';
+          const certNo = generateCertificateNumber(cat);
+          const verifyCode = generateVerificationCode();
+          await prisma.certificate.create({
+            data: {
+              certificateNumber: certNo,
+              verificationCode: verifyCode,
+              studentId: r.studentId,
+              schoolId: r.schoolId,
+              examinationId: r.examinationId,
+              resultId: r.id,
+              category: cat,
+              recipientName: r.student.fullName,
+              schoolName: r.student.schoolName,
+              classLevel: r.classLevel,
+              examinationTitle: r.examination.title,
+              achievementText: `For achieving ${r.percentage}% (${r.marksObtained}/${r.totalMarks}) in ${r.examination.title}.`,
+              rankText: r.nationalRank ? `National Rank #${r.nationalRank}` : null,
+              academicSession: r.examination.academicSession,
+            },
+          });
+          issued += 1;
+        }
+        return NextResponse.json({ success: true, issued });
+      }
+      const item = await prisma.certificate.create({
+        data: {
+          certificateNumber: generateCertificateNumber(data.category || 'MERIT'),
+          verificationCode: generateVerificationCode(),
+          category: data.category || 'MERIT',
+          recipientName: data.recipientName,
+          schoolName: data.schoolName || null,
+          classLevel: data.classLevel || null,
+          examinationTitle: data.examinationTitle || null,
+          achievementText: data.achievementText,
+          rankText: data.rankText || null,
+          academicSession: data.academicSession || '2026-27',
+        },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // AWARDS CRUD
+    if (entity === 'awards') {
+      if (action === 'delete') { await prisma.award.delete({ where: { id } }); return NextResponse.json({ success: true }); }
+      if (action === 'toggle_approve') {
+        return NextResponse.json({ success: true, item: await prisma.award.update({ where: { id }, data: { approved: Boolean(data.approved), featured: Boolean(data.featured) } }) });
+      }
+      const item = await prisma.award.create({
+        data: {
+          title: data.title,
+          studentName: data.studentName,
+          schoolName: data.schoolName,
+          classLevel: data.classLevel || '8',
+          examinationName: data.examinationName || 'IEMO 2026-27',
+          category: data.category || 'NATIONAL_TOPPER',
+          rank: data.rank || 'Rank 1',
+          medal: data.medal || 'GOLD',
+          achievementText: data.achievementText || null,
+          approved: Boolean(data.approved),
+          featured: Boolean(data.featured),
+        },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // RESOURCES CRUD
+    if (entity === 'resources') {
+      if (action === 'delete') { await prisma.resource.delete({ where: { id } }); return NextResponse.json({ success: true }); }
+      const item = await prisma.resource.create({
+        data: {
+          title: data.title,
+          category: data.category || 'SAMPLE_PAPER',
+          classLevel: data.classLevel || null,
+          subject: data.subject || 'General',
+          fileUrl: data.fileUrl || `/api/resources/generated/${slugify(data.title)}`,
+          fileName: data.fileName || `${slugify(data.title)}.pdf`,
+          fileSize: data.fileSize || '220 KB',
+          description: data.description || null,
+          accessLevel: data.accessLevel || 'PUBLIC',
+          published: true,
+        },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // ANNOUNCEMENTS CRUD
+    if (entity === 'announcements') {
+      if (action === 'delete') { await prisma.announcement.delete({ where: { id } }); return NextResponse.json({ success: true }); }
+      const item = await prisma.announcement.create({
+        data: {
+          title: data.title,
+          slug: `${slugify(data.title)}-${Date.now().toString(36)}`,
+          category: data.category || 'EXAM',
+          summary: data.summary,
+          content: data.content || data.summary,
+          important: Boolean(data.important),
+          pinned: Boolean(data.pinned),
+          published: true,
+        },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // GALLERY CRUD
+    if (entity === 'gallery') {
+      if (action === 'delete') { await prisma.galleryItem.delete({ where: { id } }); return NextResponse.json({ success: true }); }
+      const item = await prisma.galleryItem.create({
+        data: {
+          title: data.title,
+          category: data.category || 'CEREMONY',
+          imageUrl: data.imageUrl || '/images/gallery-ceremony.svg',
+          caption: data.caption || null,
+          eventDate: data.eventDate || '2026',
+        },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // CMS PAGES & FULL WEBSITE SECTION CONTENT — STRICTLY SUPER_ADMIN ONLY
+    if (entity === 'cms') {
+      if (session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'Only the Super Admin has permission to edit website content and sections.' },
+          { status: 403 }
+        );
+      }
+      if (action === 'save_site_content') {
+        const values = (data.values || {}) as Record<string, string>;
+        const allowedKeys = Object.keys(SITE_CONTENT_DEFAULTS);
+        const ops = allowedKeys
+          .filter((k) => typeof values[k] === 'string')
+          .map((key) =>
+            prisma.systemSetting.upsert({
+              where: { key },
+              update: { value: values[key].trim(), group: 'CONTENT' },
+              create: {
+                key,
+                value: values[key].trim(),
+                group: 'CONTENT',
+                description: SITE_CONTENT_DEFAULTS[key].description,
+              },
+            })
+          );
+        await prisma.$transaction(ops);
+        await writeAuditLog({
+          userId: session.userId,
+          action: 'SITE_CONTENT_UPDATED',
+          entity: 'SystemSetting',
+          details: { fieldsUpdated: ops.length },
+        });
+        return NextResponse.json({ success: true, updated: ops.length });
+      }
+      const slug = String(data.slug || '').toLowerCase().trim().replace(/[^a-z0-9-]/g, '-');
+      if (!slug) return NextResponse.json({ error: 'A valid page slug is required.' }, { status: 400 });
+      const item = await prisma.cmsPage.upsert({
+        where: { slug },
+        update: {
+          title: data.title,
+          subtitle: data.subtitle || null,
+          content: data.content,
+          heroBadge: data.heroBadge || null,
+          metaTitle: data.metaTitle || null,
+          metaDescription: data.metaDescription || null,
+        },
+        create: {
+          slug,
+          title: data.title,
+          subtitle: data.subtitle || null,
+          content: data.content,
+          heroBadge: data.heroBadge || null,
+          metaTitle: data.metaTitle || null,
+          metaDescription: data.metaDescription || null,
+        },
+      });
+      await writeAuditLog({
+        userId: session.userId,
+        action: 'CMS_PAGE_UPDATED',
+        entity: 'CmsPage',
+        entityId: item.id,
+        details: { slug },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // FAQS CRUD
+    if (entity === 'faqs') {
+      if (action === 'delete') { await prisma.faq.delete({ where: { id } }); return NextResponse.json({ success: true }); }
+      const item = action === 'update'
+        ? await prisma.faq.update({ where: { id }, data: { category: data.category, question: data.question, answer: data.answer } })
+        : await prisma.faq.create({ data: { category: data.category || 'General', question: data.question, answer: data.answer } });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // CONTACT ENQUIRIES REPLY
+    if (entity === 'enquiries') {
+      const item = await prisma.contactEnquiry.update({
+        where: { id },
+        data: { status: data.status || 'RESOLVED', reply: data.reply || null, repliedAt: new Date() },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+
+    // SUPPORT TICKETS REPLY / STATUS
+    if (entity === 'tickets') {
+      if (action === 'reply') {
+        await prisma.supportTicketReply.create({
+          data: {
+            ticketId: id,
+            userId: session.userId,
+            senderName: session.name,
+            senderRole: session.role,
+            message: data.message,
+          },
+        });
+        await prisma.supportTicket.update({ where: { id }, data: { status: data.status || 'IN_PROGRESS' } });
+        return NextResponse.json({ success: true });
+      }
+      await prisma.supportTicket.update({ where: { id }, data: { status: data.status } });
+      return NextResponse.json({ success: true });
+    }
+
+    // NOTIFICATION TEMPLATES & TEST EMAIL
+    if (entity === 'notifications' && action === 'update_template') {
+      const item = await prisma.notificationTemplate.update({
+        where: { id },
+        data: { subject: data.subject, body: data.body, isActive: Boolean(data.isActive) },
+      });
+      return NextResponse.json({ success: true, item });
+    }
+    if (entity === 'notifications' && action === 'test_email') {
+      const to = String(data.to || 'info@theimperialexpress.com').trim();
+      const res = await sendEmailNotification({
+        to,
+        subject: 'SMTP Test Notification | THE IMPERIAL EXPRESS',
+        message: `This is a test verification email triggered by ${session.name} (${session.role}) from the Administration Panel at ${new Date().toLocaleString('en-IN')}.`,
+      });
+      return NextResponse.json({ success: true, ...res });
+    }
+
+    // ADMIN USERS (Super Admin / Admin only)
+    if (entity === 'users') {
+      if (!SUPER_ONLY.includes(session.role as typeof SUPER_ONLY[number])) {
+        return NextResponse.json({ error: 'Only Super Admin or Admin can manage admin users.' }, { status: 403 });
+      }
+      if (action === 'toggle_active') {
+        return NextResponse.json({ success: true, item: await prisma.user.update({ where: { id }, data: { isActive: Boolean(data.isActive) } }) });
+      }
+      const user = await prisma.user.create({
+        data: {
+          name: data.name,
+          email: String(data.email).toLowerCase().trim(),
+          mobile: data.mobile || null,
+          role: data.role || 'EXAM_MANAGER',
+          passwordHash: await hashPassword(data.password || 'Imperial@123'),
+          emailVerified: true,
+        },
+        select: { id: true, name: true, email: true, role: true },
+      });
+      return NextResponse.json({ success: true, item: user });
+    }
+
+    // SYSTEM SETTINGS, COUPONS, CLASSES, SUBJECTS, CENTRES — STRICTLY SUPER_ADMIN ONLY
+    if (entity === 'settings') {
+      if (session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'Only the Super Admin can modify global system settings.' },
+          { status: 403 }
+        );
+      }
+      if (action === 'update_setting') {
+        await prisma.systemSetting.upsert({
+          where: { key: data.key },
+          update: { value: String(data.value) },
+          create: { key: data.key, value: String(data.value), group: data.group || 'GENERAL' },
+        });
+        return NextResponse.json({ success: true });
+      }
+      if (action === 'create_coupon') {
+        const item = await prisma.coupon.create({
+          data: {
+            code: String(data.code).toUpperCase().trim(),
+            description: data.description || null,
+            discountType: data.discountType || 'FIXED',
+            discountValue: Number(data.discountValue),
+            minAmount: Number(data.minAmount || 0),
+            maxUses: Number(data.maxUses || 500),
+            isActive: true,
+          },
+        });
+        return NextResponse.json({ success: true, item });
+      }
+      if (action === 'delete_coupon') {
+        await prisma.coupon.delete({ where: { id } });
+        return NextResponse.json({ success: true });
+      }
+      if (action === 'create_class') {
+        const item = await prisma.classLevel.create({
+          data: { code: String(data.code), label: `Class ${data.code}`, sortOrder: Number(data.code) || 10, isActive: true },
+        });
+        return NextResponse.json({ success: true, item });
+      }
+      if (action === 'delete_class') {
+        await prisma.classLevel.delete({ where: { id } });
+        return NextResponse.json({ success: true });
+      }
+      if (action === 'create_subject') {
+        const item = await prisma.subject.create({
+          data: {
+            code: String(data.code).toUpperCase().trim(),
+            name: String(data.name).trim(),
+            description: data.description || null,
+            isActive: true,
+          },
+        });
+        return NextResponse.json({ success: true, item });
+      }
+      if (action === 'toggle_subject') {
+        const item = await prisma.subject.update({
+          where: { id },
+          data: { isActive: Boolean(data.isActive) },
+        });
+        return NextResponse.json({ success: true, item });
+      }
+      if (action === 'delete_subject') {
+        await prisma.subject.delete({ where: { id } });
+        return NextResponse.json({ success: true });
+      }
+      if (action === 'create_centre') {
+        const item = await prisma.examCentre.create({
+          data: {
+            code: String(data.code).toUpperCase(),
+            name: data.name,
+            address: data.address,
+            city: data.city,
+            district: data.district || data.city,
+            state: data.state,
+            pinCode: data.pinCode,
+            capacity: Number(data.capacity || 300),
+          },
+        });
+        return NextResponse.json({ success: true, item });
+      }
+    }
+
+    return NextResponse.json({ error: 'Unsupported action or entity.' }, { status: 400 });
+  } catch (err) {
+    console.error('Admin manage POST error:', err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Operation failed.' }, { status: 500 });
+  }
+}

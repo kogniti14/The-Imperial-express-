@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#0E1F3E"/>
+  <circle cx="290" cy="220" r="78" stroke="#E2BD59" stroke-width="2" fill="#1C386A"/>
+  <circle cx="400" cy="220" r="78" stroke="#C59B38" stroke-width="2" fill="#142A52" fill-opacity="0.8"/>
+  <circle cx="510" cy="220" r="78" stroke="#E2BD59" stroke-width="2" fill="#1C386A" fill-opacity="0.7"/>
+  <path d="M365 220L392 246L442 194" stroke="#E2BD59" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="400" y="375" text-anchor="middle" fill="#F6EBC9" font-family="Georgia,serif" font-size="22" font-weight="bold" letter-spacing="3">LOGIC &amp; STEM WORKSHOPS</text>
+  <text x="400" y="406" text-anchor="middle" fill="#AEC1E1" font-family="system-ui,sans-serif" font-size="13" letter-spacing="3">SCHOLASTIC PREPARATION CLINICS</text>
+</svg>

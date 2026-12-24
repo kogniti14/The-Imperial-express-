@@ -1,0 +1,669 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  mobile             String?
+  passwordHash       String
+  name               String
+  role               String    @default("STUDENT") // SUPER_ADMIN | ADMIN | EXAM_MANAGER | SCHOOL_COORDINATOR | TEACHER | STUDENT | PARENT
+  isActive           Boolean   @default(true)
+  emailVerified      Boolean   @default(false)
+  otpCode            String?
+  otpExpiresAt       DateTime?
+  lastLoginAt        DateTime?
+  failedLoginCount   Int       @default(0)
+  lockedUntil        DateTime?
+  avatarUrl          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  studentProfile     StudentProfile?
+  school             School?
+  tickets            SupportTicket[]
+  auditLogs          AuditLog[]
+  resultAuditLogs    ResultAuditLog[]
+  questionsCreated   Question[]
+  ticketReplies      SupportTicketReply[]
+
+  @@index([role])
+  @@index([mobile])
+}
+
+model School {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolCode           String    @unique
+  schoolName           String
+  principalName        String
+  schoolEmail          String
+  schoolContactNumber  String
+  schoolAddress        String
+  city                 String
+  district             String
+  state                String
+  pinCode              String
+  schoolWebsite        String?
+  schoolBoard          String
+  totalStudentStrength Int       @default(0)
+  status               String    @default("PENDING") // PENDING | APPROVED | REJECTED | SUSPENDED
+  remarks              String?
+  verifiedAt           DateTime?
+  logoUrl              String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  students             StudentProfile[]
+  registrations        Registration[]
+  payments             Payment[]
+  results              Result[]
+  certificates         Certificate[]
+  awards               Award[]
+
+  @@index([status])
+  @@index([state, district])
+}
+
+model StudentProfile {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentUid         String    @unique
+  schoolId           String?
+  school             School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  fullName           String
+  dateOfBirth        DateTime?
+  gender             String?
+  parentName         String
+  parentMobile       String
+  currentClass       String    // e.g. "4".."9"
+  section            String?   @default("A")
+  academicSession    String    @default("2026-27")
+  schoolName         String
+  board              String    @default("CBSE")
+  schoolAddress      String?
+  city               String
+  district           String?
+  state              String
+  pinCode            String
+  photoUrl           String?
+  parentConsentGiven Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  registrations      Registration[]
+  admitCards         AdmitCard[]
+  attempts           ExamAttempt[]
+  results            Result[]
+  certificates       Certificate[]
+  awards             Award[]
+
+  @@index([currentClass])
+  @@index([schoolId])
+  @@index([state, district])
+}
+
+model AcademicSession {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  startDate DateTime
+  endDate   DateTime
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model ClassLevel {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  label     String
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model ExamCentre {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  address   String
+  city      String
+  district  String
+  state     String
+  pinCode   String
+  capacity  Int      @default(300)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  admitCards AdmitCard[]
+}
+
+model Examination {
+  id                   String    @id @default(cuid())
+  code                 String    @unique
+  slug                 String    @unique
+  title                String
+  shortTitle           String
+  description          String
+  academicSession      String    @default("2026-27")
+  subject              String
+  eligibleClasses      String
+  fee                  Float     @default(250)
+  registrationOpenAt   DateTime
+  registrationCloseAt  DateTime
+  examDate             DateTime
+  examTimeSlot         String    @default("10:00 AM - 11:00 AM IST")
+  durationMinutes      Int       @default(60)
+  totalMarks           Int       @default(100)
+  totalQuestions       Int       @default(50)
+  negativeMarking      Float     @default(0)
+  passingPercentage    Float     @default(40)
+  examMode             String    @default("HYBRID") // OFFLINE | ONLINE | HYBRID
+  patternSummary       String?
+  guidelinesText       String?
+  syllabusUrl          String?
+  samplePaperUrl       String?
+  guidelinesUrl        String?
+  tieBreakerRule       String?
+  answerKeyReleased    Boolean   @default(false)
+  resultsPublished     Boolean   @default(false)
+  admitCardsPublished  Boolean   @default(false)
+  status               String    @default("PUBLISHED") // DRAFT | PUBLISHED | ARCHIVED
+  featured             Boolean   @default(false)
+  colorAccent          String?   @default("#1C386A")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  registrations        Registration[]
+  admitCards           AdmitCard[]
+  examQuestions        ExamQuestion[]
+  attempts             ExamAttempt[]
+  results              Result[]
+  certificates         Certificate[]
+  resources            Resource[]
+  awards               Award[]
+
+  @@index([status, academicSession])
+  @@index([subject])
+}
+
+model Coupon {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  description   String?
+  discountType  String    @default("FIXED") // FIXED | PERCENT
+  discountValue Float
+  minAmount     Float     @default(0)
+  maxUses       Int       @default(500)
+  usedCount     Int       @default(0)
+  expiresAt     DateTime?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+}
+
+model Registration {
+  id              String    @id @default(cuid())
+  regNumber       String    @unique
+  studentId       String
+  student         StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  examinationId   String
+  examination     Examination @relation(fields: [examinationId], references: [id], onDelete: Restrict)
+  schoolId        String?
+  school          School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  classLevel      String
+  section         String?   @default("A")
+  academicSession String    @default("2026-27")
+  mode            String    @default("INDIVIDUAL") // INDIVIDUAL | SCHOOL_BULK
+  batchRef        String?
+  baseFee         Float
+  discountAmount  Float     @default(0)
+  finalFee        Float
+  couponCode      String?
+  status          String    @default("PENDING_PAYMENT") // PENDING_PAYMENT | PENDING_APPROVAL | APPROVED | HOLD | REJECTED | CANCELLED
+  paymentStatus   String    @default("UNPAID") // UNPAID | PAID | FAILED | REFUNDED
+  remarks         String?
+  approvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  payments        Payment[]
+  admitCard       AdmitCard?
+  result          Result?
+  attempts        ExamAttempt[]
+
+  @@unique([studentId, examinationId, academicSession])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([schoolId])
+  @@index([batchRef])
+}
+
+model Payment {
+  id              String    @id @default(cuid())
+  orderRef        String    @unique
+  transactionRef  String?
+  registrationId  String?
+  registration    Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  schoolId        String?
+  school          School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  batchRef        String?
+  payerName       String
+  payerEmail      String
+  amount          Float
+  currency        String    @default("INR")
+  gateway         String    @default("SANDBOX") // RAZORPAY | SANDBOX | BANK_TRANSFER
+  method          String?   // UPI | CARD | NETBANKING | SANDBOX
+  status          String    @default("CREATED") // CREATED | SUCCESS | FAILED | REFUNDED
+  gatewayPayload  String?
+  verifiedAt      DateTime?
+  refundedAt      DateTime?
+  refundAmount    Float?
+  refundReason    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status])
+  @@index([registrationId])
+  @@index([schoolId])
+  @@index([batchRef])
+}
+
+model AdmitCard {
+  id              String    @id @default(cuid())
+  rollNumber      String    @unique
+  registrationId  String    @unique
+  registration    Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  studentId       String
+  student         StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  examinationId   String
+  examination     Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  centreId        String?
+  centre          ExamCentre? @relation(fields: [centreId], references: [id], onDelete: SetNull)
+  seatNumber      String?
+  qrCodeToken     String    @unique
+  published       Boolean   @default(false)
+  downloadedCount Int       @default(0)
+  generatedAt     DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([examinationId, published])
+}
+
+model Question {
+  id             String    @id @default(cuid())
+  subject        String
+  classLevel     String
+  topic          String
+  difficulty     String    @default("MEDIUM") // EASY | MEDIUM | HARD
+  questionText   String
+  imageUrl       String?
+  options        String
+  correctOption  Int
+  explanation    String?
+  marks          Float     @default(2)
+  negativeMarks  Float     @default(0)
+  isActive       Boolean   @default(true)
+  createdById    String?
+  createdBy      User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  examQuestions  ExamQuestion[]
+
+  @@index([subject, classLevel, difficulty])
+}
+
+model ExamQuestion {
+  id            String      @id @default(cuid())
+  examinationId String
+  examination   Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  questionId    String
+  question      Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  sortOrder     Int         @default(0)
+  sectionLabel  String?     @default("Section A")
+
+  @@unique([examinationId, questionId])
+}
+
+model ExamAttempt {
+  id              String    @id @default(cuid())
+  studentId       String
+  student         StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  examinationId   String
+  examination     Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  registrationId  String?
+  registration    Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  isPractice      Boolean   @default(false)
+  startedAt       DateTime  @default(now())
+  expiresAt       DateTime
+  submittedAt     DateTime?
+  status          String    @default("IN_PROGRESS") // IN_PROGRESS | SUBMITTED | AUTO_SUBMITTED
+  questionOrder   String
+  optionOrders    String
+  answers         String    @default("{}")
+  markedForReview String    @default("[]")
+  score           Float?
+  maxScore        Float?
+  correctCount    Int?
+  wrongCount      Int?
+  unansweredCount Int?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([studentId, examinationId])
+  @@index([status])
+}
+
+model Result {
+  id                  String    @id @default(cuid())
+  registrationId      String    @unique
+  registration        Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  studentId           String
+  student             StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  examinationId       String
+  examination         Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  schoolId            String?
+  school              School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  rollNumber          String
+  classLevel          String
+  marksObtained       Float
+  totalMarks          Float
+  percentage          Float
+  subjectBreakdown    String?
+  schoolRank          Int?
+  classRank           Int?
+  districtRank        Int?
+  stateRank           Int?
+  nationalRank        Int?
+  achievementCategory String?
+  status              String    @default("PASS") // PASS | FAIL | ABSENT | MERIT | DISTINCTION
+  published           Boolean   @default(false)
+  publishedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  auditLogs           ResultAuditLog[]
+  certificates        Certificate[]
+
+  @@index([examinationId, published])
+  @@index([classLevel, nationalRank])
+  @@index([rollNumber])
+}
+
+model ResultAuditLog {
+  id            String   @id @default(cuid())
+  resultId      String
+  result        Result   @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  changedById   String?
+  changedBy     User?    @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  previousMarks Float
+  newMarks      Float
+  reason        String
+  createdAt     DateTime @default(now())
+}
+
+model CertificateTemplate {
+  id             String   @id @default(cuid())
+  name           String
+  category       String
+  primaryColor   String   @default("#0B1730")
+  accentColor    String   @default("#C59B38")
+  signatoryName  String   @default("Dr. Raghavendra Kulkarni")
+  signatoryTitle String   @default("Controller of Examinations")
+  secondSignName String?  @default("Prof. Meenakshi Nair")
+  secondSignRole String?  @default("Chairperson, Academic Council")
+  headerText     String?  @default("THE IMPERIAL EXPRESS")
+  bodyTemplate   String
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  certificates   Certificate[]
+}
+
+model Certificate {
+  id                String    @id @default(cuid())
+  certificateNumber String    @unique
+  verificationCode  String    @unique
+  studentId         String?
+  student           StudentProfile? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  schoolId          String?
+  school            School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  examinationId     String?
+  examination       Examination? @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  resultId          String?
+  result            Result?   @relation(fields: [resultId], references: [id], onDelete: SetNull)
+  templateId        String?
+  template          CertificateTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  category          String
+  recipientName     String
+  schoolName        String?
+  classLevel        String?
+  examinationTitle  String?
+  achievementText   String
+  rankText          String?
+  academicSession   String    @default("2026-27")
+  issueDate         DateTime  @default(now())
+  revoked           Boolean   @default(false)
+  revokedReason     String?
+  downloadCount     Int       @default(0)
+  createdAt         DateTime  @default(now())
+
+  @@index([category])
+  @@index([studentId])
+  @@index([schoolId])
+}
+
+model Award {
+  id              String    @id @default(cuid())
+  title           String
+  studentName     String
+  studentId       String?
+  student         StudentProfile? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  schoolName      String
+  schoolId        String?
+  school          School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  classLevel      String
+  examinationId   String?
+  examination     Examination? @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  examinationName String
+  category        String
+  rank            String
+  medal           String?
+  academicSession String    @default("2026-27")
+  photoUrl        String?
+  achievementText String?
+  approved        Boolean   @default(false)
+  featured        Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+
+  @@index([category, approved])
+}
+
+model Resource {
+  id            String    @id @default(cuid())
+  title         String
+  category      String
+  classLevel    String?
+  subject       String?
+  examinationId String?
+  examination   Examination? @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  fileUrl       String
+  fileName      String
+  fileSize      String?
+  description   String?
+  accessLevel   String    @default("PUBLIC")
+  downloads     Int       @default(0)
+  published     Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([category, classLevel, published])
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  category    String   @default("EXAM")
+  summary     String
+  content     String
+  important   Boolean  @default(false)
+  pinned      Boolean  @default(false)
+  imageUrl    String?
+  published   Boolean  @default(true)
+  publishedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([published, pinned])
+}
+
+model GalleryItem {
+  id        String   @id @default(cuid())
+  title     String
+  category  String   @default("CEREMONY")
+  imageUrl  String
+  caption   String?
+  eventDate String?
+  published Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model CmsPage {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  title           String
+  subtitle        String?
+  heroBadge       String?
+  content         String
+  metaTitle       String?
+  metaDescription String?
+  updatedAt       DateTime @updatedAt
+  createdAt       DateTime @default(now())
+}
+
+model Faq {
+  id        String   @id @default(cuid())
+  category  String   @default("General")
+  question  String
+  answer    String
+  sortOrder Int      @default(0)
+  published Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model ContactEnquiry {
+  id        String    @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  school    String?
+  subject   String
+  message   String
+  status    String    @default("NEW")
+  reply     String?
+  repliedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model SupportTicket {
+  id           String    @id @default(cuid())
+  ticketNumber String    @unique
+  userId       String?
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  role         String    @default("PUBLIC")
+  name         String
+  email        String
+  category     String    @default("GENERAL")
+  priority     String    @default("MEDIUM")
+  subject      String
+  message      String
+  status       String    @default("OPEN")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  replies      SupportTicketReply[]
+
+  @@index([status])
+  @@index([userId])
+}
+
+model SupportTicketReply {
+  id         String        @id @default(cuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  senderName String
+  senderRole String
+  message    String
+  createdAt  DateTime      @default(now())
+}
+
+model NotificationTemplate {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  channel   String   @default("EMAIL")
+  subject   String?
+  body      String
+  isActive  Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+}
+
+model NotificationLog {
+  id           String   @id @default(cuid())
+  channel      String
+  recipient    String
+  templateCode String?
+  subject      String?
+  message      String
+  status       String
+  error        String?
+  createdAt    DateTime @default(now())
+
+  @@index([channel, status])
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  group       String   @default("GENERAL")
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}

@@ -1,0 +1,543 @@
+'use client';
+
+import React, { useEffect, useState, Suspense } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { PublicLayout } from '@/components/PublicLayout';
+import { PageHero } from '@/components/PageHero';
+import {
+  CheckCircle2, AlertCircle, ArrowRight, ArrowLeft, ShieldCheck,
+  Download, CreditCard, Tag,
+} from 'lucide-react';
+import { INDIAN_STATES, SCHOOL_BOARDS, formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
+
+interface ExamItem {
+  id: string;
+  code: string;
+  shortTitle: string;
+  title: string;
+  subject: string;
+  eligibleClasses: string;
+  fee: number;
+  registrationCloseAt: string;
+  examDate: string;
+  academicSession: string;
+  guidelinesText: string | null;
+}
+
+const STEPS = [
+  'Personal Info',
+  'Academic Info',
+  'Select Exam',
+  'Review & Pay',
+  'Confirmation',
+];
+
+function StudentRegisterInner() {
+  const searchParams = useSearchParams();
+  const initialExamId = searchParams.get('exam') || '';
+
+  const [step, setStep] = useState(0);
+  const [exams, setExams] = useState<ExamItem[]>([]);
+  const [loadingExams, setLoadingExams] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [form, setForm] = useState({
+    fullName: '',
+    dateOfBirth: '',
+    gender: 'Male',
+    parentName: '',
+    parentMobile: '',
+    email: '',
+    password: '',
+    parentConsent: false,
+    currentClass: '8',
+    section: 'A',
+    academicSession: '2026-27',
+    schoolId: '',
+    schoolCode: '',
+    schoolName: '',
+    board: 'CBSE',
+    schoolAddress: '',
+    city: '',
+    district: '',
+    state: 'Delhi (NCT)',
+    pinCode: '',
+    examinationId: initialExamId,
+    couponCode: '',
+  });
+
+  const [couponState, setCouponState] = useState<{ valid?: boolean; code?: string; discountAmount: number; message?: string } | null>(null);
+  const [schoolQuery, setSchoolQuery] = useState('');
+  const [schoolResults, setSchoolResults] = useState<Array<{ id: string; schoolCode: string; schoolName: string; schoolBoard: string; schoolAddress: string; city: string; district: string; state: string; pinCode: string }>>([]);
+  const [searchingSchools, setSearchingSchools] = useState(false);
+  const [showSchoolDropdown, setShowSchoolDropdown] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
+  const [pendingOrder, setPendingOrder] = useState<any>(null);
+  const [confirmed, setConfirmed] = useState<any>(null);
+
+  useEffect(() => {
+    fetch('/api/examinations')
+      .then((r) => r.json())
+      .then((d) => {
+        const list = d.examinations || [];
+        setExams(list);
+        if (!initialExamId && list[0]) {
+          setForm((f) => ({ ...f, examinationId: list[0].id }));
+        }
+      })
+      .finally(() => setLoadingExams(false));
+  }, [initialExamId]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchingSchools(true);
+      fetch(`/api/schools/search?q=${encodeURIComponent(schoolQuery.trim())}`)
+        .then((r) => r.json())
+        .then((d) => setSchoolResults(d.schools || []))
+        .catch(() => setSchoolResults([]))
+        .finally(() => setSearchingSchools(false));
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [schoolQuery]);
+
+  const selectedExam = exams.find((e) => e.id === form.examinationId);
+  const baseFee = selectedExam?.fee || 0;
+  const discount = couponState?.valid ? couponState.discountAmount : 0;
+  const finalFee = Math.max(0, baseFee - discount);
+
+  async function applyCoupon() {
+    setError(null);
+    if (!form.couponCode.trim()) return;
+    const res = await fetch('/api/coupons/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: form.couponCode.trim(), amount: baseFee }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setCouponState({ valid: false, discountAmount: 0, message: data.error });
+    } else {
+      setCouponState({ valid: true, code: data.code, discountAmount: data.discountAmount, message: `${data.description} (-₹${data.discountAmount})` });
+    }
+  }
+
+  function validateStep(): boolean {
+    setError(null);
+    if (step === 0) {
+      if (form.fullName.trim().length < 2) { setError('Enter student full name.'); return false; }
+      if (!form.dateOfBirth) { setError('Select student date of birth.'); return false; }
+      if (form.parentName.trim().length < 2) { setError('Enter parent/guardian name.'); return false; }
+      if (!/^[6-9]\d{9}$/.test(form.parentMobile.replace(/\D/g, '').slice(-10))) { setError('Enter a valid 10-digit Indian mobile number.'); return false; }
+      if (!form.email.includes('@')) { setError('Enter a valid email address.'); return false; }
+      if (form.password && form.password.length < 6) { setError('Password must be at least 6 characters.'); return false; }
+      if (!form.parentConsent) { setError('Please confirm parental/guardian consent for registration.'); return false; }
+    }
+    if (step === 1) {
+      if (!form.schoolName.trim() || !form.schoolAddress.trim() || !form.city.trim()) { setError('Complete all school & address fields.'); return false; }
+      if (!/^\d{6}$/.test(form.pinCode)) { setError('Enter a valid 6-digit PIN code.'); return false; }
+    }
+    if (step === 2) {
+      if (!selectedExam) { setError('Select an examination.'); return false; }
+      const elig = safeJsonParse<string[]>(selectedExam.eligibleClasses, []);
+      if (elig.length && !elig.includes(form.currentClass)) {
+        setError(`Class ${form.currentClass} is not eligible for ${selectedExam.shortTitle}.`);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async function initiateAndPay(outcome: 'SUCCESS' | 'FAILED') {
+    setError(null);
+    setSubmitting(true);
+    try {
+      let order = pendingOrder;
+      if (!order) {
+        const regRes = await fetch('/api/register/student', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...form,
+            couponCode: couponState?.valid ? couponState.code : undefined,
+            password: form.password || undefined,
+          }),
+        });
+        const regData = await regRes.json();
+        if (!regRes.ok) {
+          setError(regData.error || 'Registration failed.');
+          setSubmitting(false);
+          return;
+        }
+        order = regData;
+        setPendingOrder(regData);
+      }
+
+      // Server-side payment verification
+      const payRes = await fetch('/api/payments/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderRef: order.payment.orderRef,
+          method: paymentMethod,
+          outcome,
+        }),
+      });
+      const payData = await payRes.json();
+      if (!payRes.ok || !payData.success) {
+        setError(payData.error || 'Payment failed. Registration has NOT been confirmed. You may retry.');
+        setSubmitting(false);
+        return;
+      }
+
+      setConfirmed({ ...order.registration, ...payData });
+      setStep(4);
+    } catch {
+      setError('Network error while completing registration.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <PublicLayout>
+      <PageHero
+        badge="5-Step Verified Enrolment"
+        title="Register as a Student"
+        subtitle="Register directly for national Olympiad assessments (Classes 4–9) with an instant unique Student ID, Registration Number, and QR-verified receipt."
+      />
+      <section className="py-12">
+        <div className="container-page max-w-4xl space-y-6">
+          {/* Stepper */}
+          <div className="flex items-center justify-between overflow-x-auto pb-2 gap-2">
+            {STEPS.map((label, i) => (
+              <div key={label} className="flex items-center gap-2 shrink-0">
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold border ${
+                    i < step
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : i === step
+                      ? 'bg-imperial-950 text-gold-300 border-gold-400'
+                      : 'bg-white text-imperial-400 border-ivory-300'
+                  }`}
+                >
+                  {i < step ? <CheckCircle2 className="h-4 w-4" /> : i + 1}
+                </div>
+                <span className={`text-xs font-semibold ${i === step ? 'text-imperial-950' : 'text-imperial-500'}`}>{label}</span>
+                {i < STEPS.length - 1 && <div className="hidden sm:block h-0.5 w-8 bg-ivory-300" />}
+              </div>
+            ))}
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 flex items-center gap-3 text-sm text-rose-800">
+              <AlertCircle className="h-5 w-5 shrink-0" /> {error}
+            </div>
+          )}
+
+          <div className="card p-6 sm:p-8 shadow-imperial">
+            {/* Step 1: Personal */}
+            {step === 0 && (
+              <div className="space-y-5">
+                <h2 className="font-serif text-2xl font-bold text-imperial-950">Step 1: Personal Information</h2>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div><label className="label">Student Full Name *</label><input className="input" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="e.g. Aarav Sharma" /></div>
+                  <div><label className="label">Date of Birth *</label><input type="date" className="input" value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} /></div>
+                  <div><label className="label">Gender *</label><select className="input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}><option>Male</option><option>Female</option><option>Other</option><option>Prefer not to say</option></select></div>
+                  <div><label className="label">Parent / Guardian Name *</label><input className="input" value={form.parentName} onChange={(e) => setForm({ ...form, parentName: e.target.value })} /></div>
+                  <div><label className="label">Parent Mobile Number *</label><input className="input" maxLength={10} placeholder="10-digit mobile" value={form.parentMobile} onChange={(e) => setForm({ ...form, parentMobile: e.target.value })} /></div>
+                  <div><label className="label">Email Address *</label><input type="email" className="input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+                  <div className="sm:col-span-2">
+                    <label className="label">Create Student Dashboard Password (Optional)</label>
+                    <input type="password" className="input" placeholder="Min 6 chars (leave blank for default IE@last6digits)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                  </div>
+                </div>
+                <label className="flex items-start gap-2.5 rounded-xl bg-ivory-100 border border-ivory-300 p-3.5 text-xs text-imperial-700 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5 accent-imperial-900" checked={form.parentConsent} onChange={(e) => setForm({ ...form, parentConsent: e.target.checked })} />
+                  <span>I confirm that I am the parent/guardian (or registering with explicit parental consent) and agree to the <Link href="/privacy" className="underline font-semibold">Privacy Policy</Link> &amp; minor data safeguards.</span>
+                </label>
+              </div>
+            )}
+
+            {/* Step 2: Academic */}
+            {step === 1 && (
+              <div className="space-y-5">
+                <h2 className="font-serif text-2xl font-bold text-imperial-950">Step 2: Academic Information</h2>
+
+                {/* Live Approved School Search by Code or Name */}
+                <div className="rounded-xl border border-gold-300 bg-gold-50/40 p-4 space-y-2.5 relative">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-imperial-900">
+                      Search Registered School (by School Code or Name)
+                    </label>
+                    {form.schoolId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm({ ...form, schoolId: '', schoolCode: '' });
+                          setSchoolQuery('');
+                        }}
+                        className="text-[11px] font-bold text-rose-700 hover:underline"
+                      >
+                        Unlink School
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    className="input bg-white"
+                    placeholder="Type school code (e.g. IE-SCH-DL-1042) or school name..."
+                    value={schoolQuery}
+                    onFocus={() => setShowSchoolDropdown(true)}
+                    onBlur={() => setTimeout(() => setShowSchoolDropdown(false), 180)}
+                    onChange={(e) => {
+                      setSchoolQuery(e.target.value);
+                      setShowSchoolDropdown(true);
+                    }}
+                  />
+                  {showSchoolDropdown && (
+                    <div className="absolute left-4 right-4 z-20 mt-1 max-h-60 overflow-y-auto rounded-xl border border-ivory-300 bg-white shadow-imperial-lg divide-y divide-ivory-200">
+                      {searchingSchools ? (
+                        <div className="px-4 py-3 text-xs text-imperial-500">Searching approved schools…</div>
+                      ) : schoolResults.length === 0 ? (
+                        <div className="px-4 py-3 text-xs text-imperial-500">
+                          No approved school matched. You can enter your school details manually below.
+                        </div>
+                      ) : (
+                        schoolResults.map((sch) => (
+                          <button
+                            key={sch.id}
+                            type="button"
+                            onMouseDown={() => {
+                              setForm((f) => ({
+                                ...f,
+                                schoolId: sch.id,
+                                schoolCode: sch.schoolCode,
+                                schoolName: sch.schoolName,
+                                board: sch.schoolBoard || f.board,
+                                schoolAddress: sch.schoolAddress || f.schoolAddress,
+                                city: sch.city || f.city,
+                                district: sch.district || f.district,
+                                state: sch.state || f.state,
+                                pinCode: sch.pinCode || f.pinCode,
+                              }));
+                              setSchoolQuery(`${sch.schoolName} (${sch.schoolCode})`);
+                              setShowSchoolDropdown(false);
+                            }}
+                            className="w-full px-4 py-3 text-left hover:bg-gold-50/70 transition flex items-center justify-between gap-3"
+                          >
+                            <div>
+                              <div className="text-sm font-bold text-imperial-950">{sch.schoolName}</div>
+                              <div className="text-xs text-imperial-500">
+                                {sch.city}, {sch.state} • {sch.schoolBoard}
+                              </div>
+                            </div>
+                            <span className="badge-gold font-mono shrink-0">{sch.schoolCode}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                  {form.schoolId ? (
+                    <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      Linked to School Portal: <b>{form.schoolName}</b> (<span className="font-mono">{form.schoolCode}</span>). Your registration details will appear automatically in your school’s dashboard.
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-imperial-600">
+                      Select an approved school above to automatically link your registration to your school portal. Not listed? Enter your school details manually below.
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div><label className="label">Current Class *</label><select className="input" value={form.currentClass} onChange={(e) => setForm({ ...form, currentClass: e.target.value })}>{['4', '5', '6', '7', '8', '9'].map((c) => <option key={c} value={c}>Class {c}</option>)}</select></div>
+                  <div><label className="label">Section</label><input className="input" value={form.section} onChange={(e) => setForm({ ...form, section: e.target.value })} /></div>
+                  <div><label className="label">Academic Session</label><input className="input" readOnly value={form.academicSession} /></div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div><label className="label">School Name *</label><input className="input" value={form.schoolName} onChange={(e) => setForm({ ...form, schoolName: e.target.value })} /></div>
+                  <div><label className="label">Board *</label><select className="input" value={form.board} onChange={(e) => setForm({ ...form, board: e.target.value })}>{SCHOOL_BOARDS.map((b) => <option key={b}>{b}</option>)}</select></div>
+                </div>
+                <div><label className="label">School Address *</label><input className="input" value={form.schoolAddress} onChange={(e) => setForm({ ...form, schoolAddress: e.target.value })} /></div>
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div><label className="label">City *</label><input className="input" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
+                  <div><label className="label">State *</label><select className="input" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })}>{INDIAN_STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
+                  <div><label className="label">PIN Code *</label><input className="input" maxLength={6} value={form.pinCode} onChange={(e) => setForm({ ...form, pinCode: e.target.value })} /></div>
+                </div>
+              </div>
+            )}
+
+            {/* Step 3: Exam Selection */}
+            {step === 2 && (
+              <div className="space-y-5">
+                <h2 className="font-serif text-2xl font-bold text-imperial-950">Step 3: Examination Selection</h2>
+                {loadingExams ? (
+                  <p className="text-sm text-imperial-500">Loading available examinations…</p>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {exams.map((ex) => {
+                      const active = form.examinationId === ex.id;
+                      const elig = safeJsonParse<string[]>(ex.eligibleClasses, []);
+                      const isEligible = elig.includes(form.currentClass);
+                      return (
+                        <button
+                          key={ex.id}
+                          type="button"
+                          onClick={() => { setForm({ ...form, examinationId: ex.id }); setCouponState(null); setPendingOrder(null); }}
+                          className={`text-left rounded-xl border p-4 transition ${
+                            active ? 'border-2 border-gold-500 bg-gold-50/50 shadow-sm' : 'border-ivory-300 hover:border-imperial-300'
+                          } ${!isEligible ? 'opacity-50' : ''}`}
+                        >
+                          <div className="flex justify-between items-center mb-1.5">
+                            <span className="badge-navy">{ex.shortTitle}</span>
+                            <span className="font-bold text-imperial-950">{formatCurrency(ex.fee)}</span>
+                          </div>
+                          <div className="font-serif text-lg font-bold text-imperial-950">{ex.title}</div>
+                          <div className="text-xs text-imperial-600 mt-1">{ex.subject} • Exam: {formatDate(ex.examDate)}</div>
+                          <div className="text-[11px] text-rose-700 mt-1">Deadline: {formatDate(ex.registrationCloseAt)}</div>
+                          {!isEligible && <div className="text-[11px] text-rose-600 font-bold mt-1">Not eligible for Class {form.currentClass}</div>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {selectedExam?.guidelinesText && (
+                  <div className="rounded-xl bg-ivory-100 border border-ivory-300 p-4 text-xs text-imperial-700">
+                    <div className="font-bold text-imperial-950 mb-1">Examination Guidelines ({selectedExam.shortTitle}):</div>
+                    {selectedExam.guidelinesText}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Step 4: Review & Pay */}
+            {step === 3 && selectedExam && (
+              <div className="space-y-6">
+                <h2 className="font-serif text-2xl font-bold text-imperial-950">Step 4: Review Summary &amp; Payment</h2>
+                <div className="grid sm:grid-cols-2 gap-4 rounded-xl bg-ivory-100 border border-ivory-300 p-4 text-sm">
+                  <div><span className="text-xs text-imperial-500 block">Student</span><b>{form.fullName}</b> (Class {form.currentClass}-{form.section})</div>
+                  <div><span className="text-xs text-imperial-500 block">School</span><b>{form.schoolName}</b></div>
+                  <div><span className="text-xs text-imperial-500 block">Examination</span><b>{selectedExam.title}</b></div>
+                  <div><span className="text-xs text-imperial-500 block">Contact</span><b>{form.email}</b> • {form.parentMobile}</div>
+                </div>
+
+                {/* Coupon */}
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <div className="relative flex-1">
+                    <Tag className="h-4 w-4 text-imperial-400 absolute left-3 top-3" />
+                    <input className="input pl-9 uppercase" placeholder="Coupon Code (e.g. IMPERIAL50)" value={form.couponCode} onChange={(e) => setForm({ ...form, couponCode: e.target.value })} />
+                  </div>
+                  <button type="button" onClick={applyCoupon} className="btn-outline">Apply Coupon</button>
+                </div>
+                {couponState?.message && (
+                  <div className={`text-xs font-semibold ${couponState.valid ? 'text-emerald-700' : 'text-rose-700'}`}>{couponState.message}</div>
+                )}
+
+                {/* Totals */}
+                <div className="rounded-xl border border-gold-300 bg-gold-50/40 p-4 space-y-2 text-sm">
+                  <div className="flex justify-between"><span className="text-imperial-600">Examination Fee</span><span>{formatCurrency(baseFee)}</span></div>
+                  <div className="flex justify-between"><span className="text-imperial-600">Coupon Discount</span><span className="text-emerald-700">- {formatCurrency(discount)}</span></div>
+                  <div className="flex justify-between border-t border-gold-300 pt-2 text-lg font-bold text-imperial-950"><span>Total Payable</span><span>{formatCurrency(finalFee)}</span></div>
+                </div>
+
+                {/* Payment Method */}
+                <div className="space-y-2">
+                  <div className="label">Select Payment Method</div>
+                  <div className="grid grid-cols-3 gap-3">
+                    {(['UPI', 'CARD', 'NETBANKING'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setPaymentMethod(m)}
+                        className={`rounded-xl border py-3 text-xs font-bold flex items-center justify-center gap-1.5 ${
+                          paymentMethod === m ? 'border-2 border-imperial-950 bg-imperial-950 text-gold-300' : 'border-ivory-300 bg-white text-imperial-800'
+                        }`}
+                      >
+                        <CreditCard className="h-4 w-4" /> {m}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                    <ShieldCheck className="h-3.5 w-3.5 inline mr-1" />
+                    <b>Sandbox Verification Mode Active:</b> Live Razorpay credentials are not configured in <code>.env</code>. Payments are verified server-side; you may test both Confirmed Payment and Failed Payment safeguards below.
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <button type="button" disabled={submitting} onClick={() => initiateAndPay('SUCCESS')} className="btn-gold flex-1 py-3">
+                    {submitting ? 'Verifying Server-Side…' : `Pay ${formatCurrency(finalFee)} & Confirm`}
+                  </button>
+                  <button type="button" disabled={submitting} onClick={() => initiateAndPay('FAILED')} className="btn-outline text-xs border-rose-200 text-rose-700 hover:bg-rose-50">
+                    Simulate Failed Payment
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Step 5: Confirmation */}
+            {step === 4 && confirmed && (
+              <div className="text-center py-4 space-y-5">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                  <CheckCircle2 className="h-9 w-9" />
+                </div>
+                <div>
+                  <span className="badge-emerald mb-2">PAYMENT VERIFIED &amp; REGISTRATION CONFIRMED</span>
+                  <h2 className="font-serif text-3xl font-bold text-imperial-950">Welcome, {confirmed.studentName}!</h2>
+                  <p className="text-sm text-imperial-600 mt-1">Your official enrolment receipt and student dashboard access are ready.</p>
+                </div>
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-left rounded-xl bg-ivory-100 border border-gold-300 p-5 text-sm">
+                  <div><div className="text-xs text-imperial-500">Unique Student ID</div><div className="font-mono font-bold text-imperial-950">{confirmed.studentUid}</div></div>
+                  <div><div className="text-xs text-imperial-500">Registration Number</div><div className="font-mono font-bold text-imperial-950">{confirmed.regNumber}</div></div>
+                  <div><div className="text-xs text-imperial-500">Assigned Roll Number</div><div className="font-mono font-bold text-gold-700">{confirmed.rollNumber || 'Ready in Dashboard'}</div></div>
+                  <div><div className="text-xs text-imperial-500">Transaction Ref</div><div className="font-mono font-bold text-emerald-700">{confirmed.transactionRef}</div></div>
+                </div>
+
+                <div className="flex flex-wrap justify-center gap-3">
+                  <a href={`/api/receipts/${encodeURIComponent(confirmed.regNumber)}/pdf`} className="btn-gold">
+                    <Download className="h-4 w-4" /> Download PDF Receipt
+                  </a>
+                  <Link href="/student" className="btn-primary">
+                    Open Student Dashboard <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {/* Footer Nav */}
+            {step < 4 && (
+              <div className="mt-8 pt-5 border-t border-ivory-200 flex items-center justify-between">
+                <button
+                  type="button"
+                  disabled={step === 0}
+                  onClick={() => setStep((s) => Math.max(0, s - 1))}
+                  className="btn-outline py-2 px-4 text-xs disabled:opacity-40"
+                >
+                  <ArrowLeft className="h-4 w-4" /> Previous
+                </button>
+                {step < 3 && (
+                  <button
+                    type="button"
+                    onClick={() => { if (validateStep()) setStep((s) => s + 1); }}
+                    className="btn-primary py-2.5 px-6 text-xs"
+                  >
+                    Continue <ArrowRight className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+    </PublicLayout>
+  );
+}
+
+export default function StudentRegisterPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center">Loading registration portal…</div>}>
+      <StudentRegisterInner />
+    </Suspense>
+  );
+}

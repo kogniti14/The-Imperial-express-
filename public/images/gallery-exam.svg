@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0E244B"/><stop offset="1" stop-color="#081326"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <g stroke="#C59B38" stroke-opacity="0.22" stroke-width="1">
+    <path d="M80 120H720M80 200H720M80 280H720M80 360H720"/>
+    <path d="M160 60V420M320 60V420M480 60V420M640 60V420"/>
+  </g>
+  <rect x="230" y="135" width="340" height="220" rx="14" fill="#142A52" stroke="#E2BD59" stroke-width="2"/>
+  <rect x="265" y="170" width="270" height="14" rx="4" fill="#E2BD59" fill-opacity="0.8"/>
+  <rect x="265" y="205" width="210" height="10" rx="3" fill="#AEC1E1" fill-opacity="0.5"/>
+  <rect x="265" y="232" width="250" height="10" rx="3" fill="#AEC1E1" fill-opacity="0.35"/>
+  <circle cx="285" cy="292" r="18" fill="#C59B38"/>
+  <circle cx="345" cy="292" r="18" stroke="#E2BD59" stroke-width="2"/>
+  <circle cx="405" cy="292" r="18" stroke="#E2BD59" stroke-width="2"/>
+  <text x="400" y="408" text-anchor="middle" fill="#F6EBC9" font-family="Georgia,serif" font-size="22" font-weight="bold" letter-spacing="3">EXAMINATION CENTRES</text>
+  <text x="400" y="436" text-anchor="middle" fill="#AEC1E1" font-family="system-ui,sans-serif" font-size="13" letter-spacing="3">STANDARDISED OMR &amp; ONLINE HALLS</text>
+</svg>

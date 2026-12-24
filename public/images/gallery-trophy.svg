@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#0B1730"/>
+  <path d="M320 120H480V195C480 245 444 282 400 282C356 282 320 245 320 195V120Z" fill="#C59B38"/>
+  <path d="M320 140H278C278 190 296 220 328 220" stroke="#E2BD59" stroke-width="10"/>
+  <path d="M480 140H522C522 190 504 220 472 220" stroke="#E2BD59" stroke-width="10"/>
+  <rect x="385" y="282" width="30" height="52" fill="#A67C24"/>
+  <rect x="330" y="334" width="140" height="22" rx="4" fill="#E2BD59"/>
+  <text x="400" y="412" text-anchor="middle" fill="#F6EBC9" font-family="Georgia,serif" font-size="22" font-weight="bold" letter-spacing="3">EXCELLENCE TROPHIES</text>
+  <text x="400" y="442" text-anchor="middle" fill="#AEC1E1" font-family="system-ui,sans-serif" font-size="13" letter-spacing="3">INSTITUTIONAL RECOGNITION AWARDS</text>
+</svg>

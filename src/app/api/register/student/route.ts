@@ -1,0 +1,295 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import prisma from '@/lib/prisma';
+import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog } from '@/lib/auth';
+import { generateRegNumber, generateStudentUid, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
+
+const schema = z.object({
+  // Step 1: Personal
+  fullName: z.string().min(2, 'Full name is required'),
+  dateOfBirth: z.string().min(4, 'Date of birth is required'),
+  gender: z.enum(['Male', 'Female', 'Other', 'Prefer not to say']),
+  parentName: z.string().min(2, 'Parent/Guardian name is required'),
+  parentMobile: z.string().refine(isValidIndianMobile, 'Enter a valid 10-digit Indian mobile number'),
+  email: z.string().email('Enter a valid email address'),
+  password: z.string().min(6, 'Password must be at least 6 characters').optional(),
+  parentConsent: z.literal(true, { errorMap: () => ({ message: 'Parental/guardian consent is required for registration.' }) }),
+
+  // Step 2: Academic
+  currentClass: z.string().min(1, 'Select current class'),
+  section: z.string().optional().default('A'),
+  academicSession: z.string().optional().default('2026-27'),
+  schoolId: z.string().optional(),
+  schoolCode: z.string().optional(),
+  schoolName: z.string().min(2, 'School name is required'),
+  board: z.string().min(2, 'Select school board'),
+  schoolAddress: z.string().min(3, 'School address is required'),
+  city: z.string().min(2, 'City is required'),
+  district: z.string().optional(),
+  state: z.string().min(2, 'State is required'),
+  pinCode: z.string().regex(/^\d{6}$/, 'Enter a valid 6-digit PIN code'),
+
+  // Step 3: Examination
+  examinationId: z.string().min(1, 'Select an examination'),
+  couponCode: z.string().optional(),
+});
+
+export async function POST(req: Request) {
+  try {
+    const modeSetting = await prisma.systemSetting.findUnique({ where: { key: 'allow_individual_registration' } });
+    if (modeSetting?.value === 'false') {
+      return NextResponse.json(
+        { error: 'Individual student registration is currently closed by the administrator. Please register through your school.' },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json();
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Validation failed' }, { status: 400 });
+    }
+    const d = parsed.data;
+    const email = d.email.trim().toLowerCase();
+
+    const exam = await prisma.examination.findUnique({ where: { id: d.examinationId } });
+    if (!exam || exam.status !== 'PUBLISHED') {
+      return NextResponse.json({ error: 'Selected examination is not available for registration.' }, { status: 404 });
+    }
+
+    const eligible = safeJsonParse<string[]>(exam.eligibleClasses, []);
+    if (eligible.length > 0 && !eligible.includes(d.currentClass)) {
+      return NextResponse.json(
+        { error: `Class ${d.currentClass} is not eligible for ${exam.title}. Eligible classes: ${eligible.join(', ')}.` },
+        { status: 400 }
+      );
+    }
+
+    if (new Date() > exam.registrationCloseAt) {
+      return NextResponse.json({ error: 'Registration deadline for this examination has passed.' }, { status: 400 });
+    }
+
+    // Create or find student account
+    const currentSession = await getSession();
+    let user = await prisma.user.findUnique({
+      where: { email },
+      include: { studentProfile: true },
+    });
+
+    if (user && (!currentSession || currentSession.userId !== user.id)) {
+      // Allow re-registering existing student only if they have no duplicate for this exam
+      // Check duplicate right below
+    }
+
+    if (!user) {
+      const pw = d.password || `IE@${d.parentMobile.slice(-6)}`;
+      user = await prisma.user.create({
+        data: {
+          email,
+          mobile: d.parentMobile.replace(/\D/g, '').slice(-10),
+          passwordHash: await hashPassword(pw),
+          name: d.fullName.trim(),
+          role: 'STUDENT',
+        },
+        include: { studentProfile: true },
+      });
+    }
+
+    // Link to approved school by ID, School Code, or exact School Name
+    let matchedSchool = null;
+    if (d.schoolId?.trim()) {
+      matchedSchool = await prisma.school.findFirst({
+        where: { id: d.schoolId.trim(), status: 'APPROVED' },
+        select: { id: true, schoolCode: true, schoolName: true },
+      });
+    }
+    if (!matchedSchool && d.schoolCode?.trim()) {
+      matchedSchool = await prisma.school.findFirst({
+        where: { schoolCode: d.schoolCode.trim().toUpperCase(), status: 'APPROVED' },
+        select: { id: true, schoolCode: true, schoolName: true },
+      });
+    }
+    if (!matchedSchool) {
+      matchedSchool = await prisma.school.findFirst({
+        where: { status: 'APPROVED', schoolName: { equals: d.schoolName.trim() } },
+        select: { id: true, schoolCode: true, schoolName: true },
+      });
+    }
+
+    let student = user.studentProfile;
+    if (!student) {
+      // Guaranteed-unique automatic Student ID
+      let studentUid = generateStudentUid();
+      for (let i = 0; i < 10; i++) {
+        const exists = await prisma.studentProfile.findUnique({ where: { studentUid } });
+        if (!exists) break;
+        studentUid = generateStudentUid();
+      }
+      student = await prisma.studentProfile.create({
+        data: {
+          userId: user.id,
+          studentUid,
+          schoolId: matchedSchool?.id || null,
+          fullName: d.fullName.trim(),
+          dateOfBirth: new Date(d.dateOfBirth),
+          gender: d.gender,
+          parentName: d.parentName.trim(),
+          parentMobile: d.parentMobile.replace(/\D/g, '').slice(-10),
+          currentClass: d.currentClass,
+          section: d.section || 'A',
+          academicSession: d.academicSession || exam.academicSession,
+          schoolName: matchedSchool?.schoolName || d.schoolName.trim(),
+          board: d.board,
+          schoolAddress: d.schoolAddress.trim(),
+          city: d.city.trim(),
+          district: d.district?.trim() || d.city.trim(),
+          state: d.state,
+          pinCode: d.pinCode,
+          parentConsentGiven: true,
+        },
+      });
+    } else if (matchedSchool && student.schoolId !== matchedSchool.id) {
+      student = await prisma.studentProfile.update({
+        where: { id: student.id },
+        data: { schoolId: matchedSchool.id, schoolName: matchedSchool.schoolName },
+      });
+    }
+
+    // Prevent duplicate registration for same student + exam + session
+    const duplicate = await prisma.registration.findFirst({
+      where: {
+        studentId: student.id,
+        examinationId: exam.id,
+        academicSession: exam.academicSession,
+        status: { notIn: ['CANCELLED', 'REJECTED'] },
+      },
+    });
+
+    if (duplicate && duplicate.paymentStatus === 'PAID') {
+      return NextResponse.json(
+        { error: `Duplicate registration blocked: this student is already registered for ${exam.shortTitle} (${duplicate.regNumber}).` },
+        { status: 409 }
+      );
+    }
+
+    // Fee + Coupon calculation strictly server-side
+    const baseFee = exam.fee;
+    let discountAmount = 0;
+    let appliedCoupon: string | null = null;
+
+    if (d.couponCode?.trim()) {
+      const couponEnabled = await prisma.systemSetting.findUnique({ where: { key: 'coupons_enabled' } });
+      if (couponEnabled?.value !== 'false') {
+        const cp = await prisma.coupon.findUnique({ where: { code: d.couponCode.trim().toUpperCase() } });
+        if (
+          cp &&
+          cp.isActive &&
+          (!cp.expiresAt || cp.expiresAt > new Date()) &&
+          cp.usedCount < cp.maxUses &&
+          baseFee >= cp.minAmount
+        ) {
+          discountAmount =
+            cp.discountType === 'PERCENT'
+              ? Math.min(baseFee, Math.round((baseFee * cp.discountValue) / 100))
+              : Math.min(baseFee, cp.discountValue);
+          appliedCoupon = cp.code;
+        }
+      }
+    }
+
+    const finalFee = Math.max(0, baseFee - discountAmount);
+
+    const registration = duplicate
+      ? await prisma.registration.update({
+          where: { id: duplicate.id },
+          data: {
+            baseFee,
+            discountAmount,
+            finalFee,
+            couponCode: appliedCoupon,
+            status: 'PENDING_PAYMENT',
+            paymentStatus: 'UNPAID',
+          },
+        })
+      : await prisma.registration.create({
+          data: {
+            regNumber: generateRegNumber(exam.code, d.currentClass),
+            studentId: student.id,
+            examinationId: exam.id,
+            schoolId: matchedSchool?.id || null,
+            classLevel: d.currentClass,
+            section: d.section || 'A',
+            academicSession: exam.academicSession,
+            mode: 'INDIVIDUAL',
+            baseFee,
+            discountAmount,
+            finalFee,
+            couponCode: appliedCoupon,
+            status: 'PENDING_PAYMENT',
+            paymentStatus: 'UNPAID',
+          },
+        });
+
+    const orderRef = generateOrderRef();
+    const payment = await prisma.payment.create({
+      data: {
+        orderRef,
+        registrationId: registration.id,
+        payerName: d.parentName.trim(),
+        payerEmail: email,
+        amount: finalFee,
+        currency: 'INR',
+        gateway: process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
+        status: 'CREATED',
+      },
+    });
+
+    await writeAuditLog({
+      userId: user.id,
+      action: 'STUDENT_REGISTRATION_INITIATED',
+      entity: 'Registration',
+      entityId: registration.id,
+      details: { regNumber: registration.regNumber, exam: exam.code, finalFee },
+    });
+
+    const res = NextResponse.json({
+      success: true,
+      registration: {
+        id: registration.id,
+        regNumber: registration.regNumber,
+        studentUid: student.studentUid,
+        studentName: student.fullName,
+        examTitle: exam.title,
+        examCode: exam.code,
+        baseFee,
+        discountAmount,
+        finalFee,
+        couponCode: appliedCoupon,
+      },
+      payment: {
+        id: payment.id,
+        orderRef: payment.orderRef,
+        amount: payment.amount,
+        currency: payment.currency,
+        gateway: payment.gateway,
+      },
+    });
+
+    // Establish student session if user isn't logged in yet
+    if (!currentSession) {
+      const token = await signSessionToken({
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role: 'STUDENT',
+        studentId: student.id,
+      });
+      attachSessionCookie(res, token);
+    }
+
+    return res;
+  } catch (err) {
+    console.error('Student registration error:', err);
+    return NextResponse.json({ error: 'Unable to submit registration. Please check your details and try again.' }, { status: 500 });
+  }
+}

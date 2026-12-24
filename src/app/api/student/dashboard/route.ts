@@ -1,0 +1,89 @@
+import { NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
+import { requireAuth } from '@/lib/auth';
+
+export async function GET() {
+  const { session, errorResponse } = await requireAuth(['STUDENT', 'PARENT', 'SUPER_ADMIN', 'ADMIN']);
+  if (errorResponse) return errorResponse;
+
+  const student = await prisma.studentProfile.findFirst({
+    where: { userId: session.userId },
+    include: {
+      user: { select: { email: true, mobile: true, name: true } },
+      school: { select: { schoolName: true, schoolCode: true, city: true, state: true } },
+      registrations: {
+        include: {
+          examination: true,
+          payments: { orderBy: { createdAt: 'desc' } },
+          admitCard: { include: { centre: true } },
+          result: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      },
+      results: {
+        where: { published: true },
+        include: { examination: true },
+        orderBy: { publishedAt: 'desc' },
+      },
+      certificates: {
+        where: { revoked: false },
+        orderBy: { issueDate: 'desc' },
+      },
+      attempts: {
+        include: { examination: { select: { title: true, code: true, shortTitle: true } } },
+        orderBy: { createdAt: 'desc' },
+      },
+    },
+  });
+
+  if (!student) {
+    return NextResponse.json({ error: 'Student profile not found.' }, { status: 404 });
+  }
+
+  const [resources, announcements, exams, tickets] = await Promise.all([
+    prisma.resource.findMany({
+      where: { published: true },
+      orderBy: { createdAt: 'desc' },
+      take: 24,
+    }),
+    prisma.announcement.findMany({
+      where: { published: true },
+      orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }],
+      take: 10,
+    }),
+    prisma.examination.findMany({
+      where: { status: 'PUBLISHED' },
+      include: { _count: { select: { examQuestions: true } } },
+      orderBy: { examDate: 'asc' },
+    }),
+    prisma.supportTicket.findMany({
+      where: { userId: session.userId },
+      include: { replies: { orderBy: { createdAt: 'asc' } } },
+      orderBy: { updatedAt: 'desc' },
+    }),
+  ]);
+
+  return NextResponse.json({ student, resources, announcements, examinations: exams, tickets });
+}
+
+export async function PATCH(req: Request) {
+  const { session, errorResponse } = await requireAuth(['STUDENT', 'PARENT']);
+  if (errorResponse) return errorResponse;
+
+  const body = await req.json();
+  const student = await prisma.studentProfile.findFirst({ where: { userId: session.userId } });
+  if (!student) return NextResponse.json({ error: 'Profile not found.' }, { status: 404 });
+
+  const updated = await prisma.studentProfile.update({
+    where: { id: student.id },
+    data: {
+      section: typeof body.section === 'string' ? body.section.slice(0, 10) : student.section,
+      parentName: typeof body.parentName === 'string' && body.parentName.length >= 2 ? body.parentName.trim() : student.parentName,
+      city: typeof body.city === 'string' && body.city.length >= 2 ? body.city.trim() : student.city,
+      state: typeof body.state === 'string' && body.state.length >= 2 ? body.state.trim() : student.state,
+      pinCode: typeof body.pinCode === 'string' && /^\d{6}$/.test(body.pinCode) ? body.pinCode : student.pinCode,
+    },
+  });
+
+  return NextResponse.json({ success: true, student: updated });
+}

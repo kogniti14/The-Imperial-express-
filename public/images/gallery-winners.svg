@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#142A52"/>
+  <path d="M0 500L320 0H480L800 500H0Z" fill="#0B1730" fill-opacity="0.55"/>
+  <rect x="275" y="240" width="80" height="130" rx="6" fill="#7B98CA" fill-opacity="0.45" stroke="#C59B38"/>
+  <rect x="360" y="185" width="80" height="185" rx="6" fill="#C59B38" fill-opacity="0.9"/>
+  <rect x="445" y="265" width="80" height="105" rx="6" fill="#496DAE" fill-opacity="0.55" stroke="#C59B38"/>
+  <text x="400" y="255" text-anchor="middle" fill="#0B1730" font-family="Georgia,serif" font-size="40" font-weight="bold">1</text>
+  <text x="315" y="295" text-anchor="middle" fill="#FAF9F6" font-family="Georgia,serif" font-size="30" font-weight="bold">2</text>
+  <text x="485" y="315" text-anchor="middle" fill="#FAF9F6" font-family="Georgia,serif" font-size="28" font-weight="bold">3</text>
+  <text x="400" y="422" text-anchor="middle" fill="#F6EBC9" font-family="Georgia,serif" font-size="22" font-weight="bold" letter-spacing="3">NATIONAL MEDALISTS</text>
+  <text x="400" y="448" text-anchor="middle" fill="#AEC1E1" font-family="system-ui,sans-serif" font-size="13" letter-spacing="3">HALL OF FAME HONOREES</text>
+</svg>

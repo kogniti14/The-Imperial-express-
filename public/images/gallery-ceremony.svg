@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0B1730"/><stop offset="1" stop-color="#1C386A"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#E2BD59"/><stop offset="1" stop-color="#A67C24"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <circle cx="400" cy="240" r="170" stroke="url(#gold)" stroke-width="1.5" stroke-opacity="0.35"/>
+  <circle cx="400" cy="240" r="130" stroke="url(#gold)" stroke-width="1" stroke-dasharray="6 6" stroke-opacity="0.4"/>
+  <path d="M400 115L428 190H506L442 234L466 310L400 264L334 310L358 234L294 190H372L400 115Z" fill="url(#gold)" fill-opacity="0.9"/>
+  <rect x="250" y="348" width="300" height="6" rx="3" fill="url(#gold)" fill-opacity="0.65"/>
+  <text x="400" y="395" text-anchor="middle" fill="#F6EBC9" font-family="Georgia,serif" font-size="24" font-weight="bold" letter-spacing="3">ANNUAL FELICITATION</text>
+  <text x="400" y="425" text-anchor="middle" fill="#AEC1E1" font-family="system-ui,sans-serif" font-size="14" letter-spacing="4">NEW DELHI • SESSION 2026–27</text>
+</svg>
