@@ -97,7 +97,7 @@ export default function AdminDashboardPage() {
     { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
     { id: 'students', label: 'Students', icon: Users, badge: a.totalStudents },
     { id: 'schools', label: 'Schools', icon: Building2, badge: a.pendingSchools || undefined },
-    { id: 'users', label: 'Admin & Staff Users', icon: UserCog },
+    { id: 'users', label: 'All Users & Accounts', icon: UserCog },
     { id: 'examinations', label: 'Examinations', icon: BookOpen },
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
     { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
@@ -617,13 +617,100 @@ export default function AdminDashboardPage() {
 
       {tab === 'users' && isTabReady && (
         <div className="space-y-5">
-          <form onSubmit={async (e) => { e.preventDefault(); const r = await adminCall({ entity: 'users', action: 'create', data: quickForm }); if (r.success) { notify('User created!'); setQuickForm({}); loadTab('users'); } else notify(r.error || 'Error'); }} className="card grid sm:grid-cols-4 gap-3">
-            <input required className="input" placeholder="Full Name" value={quickForm.name || ''} onChange={(e) => setQuickForm({ ...quickForm, name: e.target.value })} />
-            <input required type="email" className="input" placeholder="Email" value={quickForm.email || ''} onChange={(e) => setQuickForm({ ...quickForm, email: e.target.value })} />
-            <select className="input" value={quickForm.role || 'EXAM_MANAGER'} onChange={(e) => setQuickForm({ ...quickForm, role: e.target.value })}><option>SUPER_ADMIN</option><option>ADMIN</option><option>EXAM_MANAGER</option><option>TEACHER</option></select>
-            <button type="submit" className="btn-gold">Add Staff User</button>
-          </form>
-          <div className="card overflow-x-auto p-0"><table className="w-full text-sm text-left"><thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Active</th></tr></thead><tbody className="divide-y divide-ivory-200">{(entityData?.items || []).map((u: any) => <tr key={u.id}><td className="px-4 py-3 font-semibold">{u.name}</td><td className="px-4 py-3 text-xs">{u.email}</td><td className="px-4 py-3"><span className="badge-navy">{u.role}</span></td><td className="px-4 py-3 text-xs">{u.isActive ? 'YES' : 'NO'}</td></tr>)}</tbody></table></div>
+          <div className="rounded-xl border border-gold-300 bg-gold-50/50 px-4 py-3 text-xs text-imperial-800">
+            <b>Security Notice:</b> All user passwords are stored using one-way <b>bcrypt hashing</b> (never plaintext) to protect minor &amp; institutional accounts. Super Admin can inspect every account’s login ID, linked Student/School code, status, last login, lockout state, and securely <b>Reset Password</b>, <b>Unlock</b>, or <b>Block</b> any account anytime.
+          </div>
+          {overview?.role === 'SUPER_ADMIN' && (
+            <form onSubmit={async (e) => { e.preventDefault(); const r = await adminCall({ entity: 'users', action: 'create', data: quickForm }); if (r.success) { notify('Staff user created!'); setQuickForm({}); loadTab('users'); } else notify(r.error || 'Error'); }} className="card grid sm:grid-cols-5 gap-3">
+              <input required className="input" placeholder="Full Name" value={quickForm.name || ''} onChange={(e) => setQuickForm({ ...quickForm, name: e.target.value })} />
+              <input required type="email" className="input" placeholder="Email" value={quickForm.email || ''} onChange={(e) => setQuickForm({ ...quickForm, email: e.target.value })} />
+              <input className="input" type="password" placeholder="Initial Password (min 8)" value={quickForm.password || ''} onChange={(e) => setQuickForm({ ...quickForm, password: e.target.value })} />
+              <select className="input" value={quickForm.role || 'EXAM_MANAGER'} onChange={(e) => setQuickForm({ ...quickForm, role: e.target.value })}><option>SUPER_ADMIN</option><option>ADMIN</option><option>EXAM_MANAGER</option><option>TEACHER</option></select>
+              <button type="submit" className="btn-gold text-xs">Add Staff User</button>
+            </form>
+          )}
+          <div className="card overflow-x-auto p-0">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-imperial-950 text-ivory-50 uppercase">
+                <tr>
+                  <th className="px-4 py-3">User &amp; Login ID</th>
+                  <th className="px-4 py-3">Role / Linked Code</th>
+                  <th className="px-4 py-3">Password Security</th>
+                  <th className="px-4 py-3">Last Login / Updated</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Super Admin Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {safeItems.map((u: any) => {
+                  const locked = u.lockedUntil && new Date(u.lockedUntil) > new Date();
+                  return (
+                    <tr key={u.id} className="hover:bg-ivory-100/60">
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-imperial-950">{u.name}</div>
+                        <div className="font-mono text-imperial-700">{u.email}</div>
+                        {u.mobile && <div className="text-imperial-400">Mobile: {u.mobile}</div>}
+                      </td>
+                      <td className="px-4 py-3 space-y-1">
+                        <span className="badge-navy">{u.role}</span>
+                        {u.studentProfile?.studentUid && <div className="font-mono text-[11px] font-bold text-gold-700">{u.studentProfile.studentUid}</div>}
+                        {u.school?.schoolCode && <div className="font-mono text-[11px] font-bold text-emerald-700">{u.school.schoolCode}</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="badge-emerald">Bcrypt Hashed</span>
+                        {u.failedLoginCount > 0 && <div className="text-rose-600 mt-0.5">{u.failedLoginCount} failed tries</div>}
+                      </td>
+                      <td className="px-4 py-3 text-imperial-600">
+                        <div>Login: {u.lastLoginAt ? formatDate(u.lastLoginAt) : 'Never'}</div>
+                        <div className="text-[11px] text-imperial-400">Updated: {formatDate(u.updatedAt)}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={u.isActive ? (locked ? 'badge-amber' : 'badge-emerald') : 'badge-rose'}>
+                          {!u.isActive ? 'BLOCKED' : locked ? 'LOCKED' : 'ACTIVE'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap font-bold">
+                        {overview?.role === 'SUPER_ADMIN' ? (
+                          <>
+                            <button
+                              onClick={async () => {
+                                const pw = window.prompt(`Enter new password (min 8 chars) for ${u.email}:`);
+                                if (!pw) return;
+                                const r = await adminCall({ entity: 'users', action: 'reset_password', id: u.id, data: { newPassword: pw } });
+                                if (r.success) { notify(`Password reset securely for ${u.email}.`); loadTab('users'); }
+                                else notify(r.error || 'Reset failed.');
+                              }}
+                              className="text-imperial-700 hover:underline"
+                            >
+                              Reset Password
+                            </button>
+                            {locked && (
+                              <button
+                                onClick={async () => { await adminCall({ entity: 'users', action: 'unlock', id: u.id }); notify('Account unlocked.'); loadTab('users'); }}
+                                className="text-amber-700 hover:underline"
+                              >
+                                Unlock
+                              </button>
+                            )}
+                            {u.role !== 'SUPER_ADMIN' && (
+                              <button
+                                onClick={async () => { await adminCall({ entity: 'users', action: 'toggle_active', id: u.id, data: { isActive: !u.isActive } }); notify(u.isActive ? 'User blocked.' : 'User unblocked.'); loadTab('users'); }}
+                                className={u.isActive ? 'text-rose-700 hover:underline' : 'text-emerald-700 hover:underline'}
+                              >
+                                {u.isActive ? 'Block' : 'Unblock'}
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-imperial-400">Super Admin Only</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

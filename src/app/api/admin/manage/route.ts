@@ -38,9 +38,24 @@ export async function GET(req: Request) {
       case 'users':
         return NextResponse.json({
           items: await prisma.user.findMany({
-            select: { id: true, name: true, email: true, mobile: true, role: true, isActive: true, lastLoginAt: true, createdAt: true },
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              mobile: true,
+              role: true,
+              isActive: true,
+              emailVerified: true,
+              failedLoginCount: true,
+              lockedUntil: true,
+              lastLoginAt: true,
+              createdAt: true,
+              updatedAt: true,
+              studentProfile: { select: { studentUid: true, currentClass: true, schoolName: true } },
+              school: { select: { schoolCode: true, schoolName: true, status: true } },
+            },
             orderBy: { createdAt: 'desc' },
-            take: 200,
+            take: 400,
           }),
         });
       case 'examinations':
@@ -864,13 +879,58 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, ...res });
     }
 
-    // ADMIN USERS (Super Admin / Admin only)
+    // ALL USERS MANAGEMENT (Super Admin only for reset/block/unlock/create)
     if (entity === 'users') {
-      if (!SUPER_ONLY.includes(session.role as typeof SUPER_ONLY[number])) {
-        return NextResponse.json({ error: 'Only Super Admin or Admin can manage admin users.' }, { status: 403 });
+      if (session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json({ error: 'Only the Super Admin can manage user credentials, lockouts, and access.' }, { status: 403 });
       }
       if (action === 'toggle_active') {
-        return NextResponse.json({ success: true, item: await prisma.user.update({ where: { id }, data: { isActive: Boolean(data.isActive) } }) });
+        const updated = await prisma.user.update({
+          where: { id },
+          data: { isActive: Boolean(data.isActive) },
+          select: { id: true, email: true, isActive: true },
+        });
+        await writeAuditLog({
+          userId: session.userId,
+          action: data.isActive ? 'USER_UNBLOCKED' : 'USER_BLOCKED',
+          entity: 'User',
+          entityId: id,
+          details: { email: updated.email },
+        });
+        return NextResponse.json({ success: true, item: updated });
+      }
+      if (action === 'unlock') {
+        const updated = await prisma.user.update({
+          where: { id },
+          data: { failedLoginCount: 0, lockedUntil: null },
+          select: { id: true, email: true },
+        });
+        await writeAuditLog({ userId: session.userId, action: 'USER_UNLOCKED', entity: 'User', entityId: id, details: { email: updated.email } });
+        return NextResponse.json({ success: true, item: updated });
+      }
+      if (action === 'reset_password') {
+        const newPw = String(data.newPassword || '').trim();
+        if (newPw.length < 8) {
+          return NextResponse.json({ error: 'New password must be at least 8 characters.' }, { status: 400 });
+        }
+        const updated = await prisma.user.update({
+          where: { id },
+          data: { passwordHash: await hashPassword(newPw), failedLoginCount: 0, lockedUntil: null },
+          select: { id: true, email: true, name: true },
+        });
+        await writeAuditLog({
+          userId: session.userId,
+          action: 'ADMIN_PASSWORD_RESET',
+          entity: 'User',
+          entityId: id,
+          details: { email: updated.email },
+        });
+        await sendEmailNotification({
+          to: updated.email,
+          subject: 'Your Account Password Has Been Reset | THE IMPERIAL EXPRESS',
+          message: `Dear ${updated.name},\n\nYour password for THE IMPERIAL EXPRESS portal was reset by the Super Admin.\nIf you did not request this change, please contact info@theimperialexpress.com immediately.`,
+        });
+        return NextResponse.json({ success: true, item: updated });
       }
       const user = await prisma.user.create({
         data: {
@@ -878,11 +938,12 @@ export async function POST(req: Request) {
           email: String(data.email).toLowerCase().trim(),
           mobile: data.mobile || null,
           role: data.role || 'EXAM_MANAGER',
-          passwordHash: await hashPassword(data.password || 'Imperial@123'),
+          passwordHash: await hashPassword(data.password || 'Imperial@2026'),
           emailVerified: true,
         },
         select: { id: true, name: true, email: true, role: true },
       });
+      await writeAuditLog({ userId: session.userId, action: 'STAFF_USER_CREATED', entity: 'User', entityId: user.id, details: { email: user.email, role: user.role } });
       return NextResponse.json({ success: true, item: user });
     }
 

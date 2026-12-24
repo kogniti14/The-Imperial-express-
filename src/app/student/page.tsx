@@ -20,6 +20,7 @@ export default function StudentDashboardPage() {
   const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [profileForm, setProfileForm] = useState<any>({});
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
   const [ticketForm, setTicketForm] = useState({ subject: '', category: 'GENERAL', message: '' });
 
   const load = useCallback(async () => {
@@ -195,22 +196,42 @@ export default function StudentDashboardPage() {
       )}
 
       {tab === 'profile' && (
-        <form onSubmit={saveProfile} className="card max-w-2xl space-y-4">
-          <h2 className="font-serif text-2xl font-bold text-imperial-950">My Student Profile</h2>
-          <div className="grid sm:grid-cols-2 gap-4 text-sm bg-ivory-100 rounded-xl p-4">
-            <div><span className="text-xs text-imperial-500 block">Full Name</span><b>{student.fullName}</b></div>
-            <div><span className="text-xs text-imperial-500 block">Student UID</span><b className="font-mono">{student.studentUid}</b></div>
-            <div><span className="text-xs text-imperial-500 block">Email</span><b>{student.user.email}</b></div>
-            <div><span className="text-xs text-imperial-500 block">School</span><b>{student.schoolName}</b></div>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div><label className="label">Section</label><input className="input" value={profileForm.section} onChange={(e) => setProfileForm({ ...profileForm, section: e.target.value })} /></div>
-            <div><label className="label">Parent/Guardian Name</label><input className="input" value={profileForm.parentName} onChange={(e) => setProfileForm({ ...profileForm, parentName: e.target.value })} /></div>
-            <div><label className="label">City</label><input className="input" value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })} /></div>
-            <div><label className="label">PIN Code</label><input className="input" value={profileForm.pinCode} onChange={(e) => setProfileForm({ ...profileForm, pinCode: e.target.value })} /></div>
-          </div>
-          <button type="submit" className="btn-gold">Save Changes</button>
-        </form>
+        <div className="space-y-6 max-w-2xl">
+          <form onSubmit={saveProfile} className="card space-y-4">
+            <h2 className="font-serif text-2xl font-bold text-imperial-950">My Student Profile</h2>
+            <div className="grid sm:grid-cols-2 gap-4 text-sm bg-ivory-100 rounded-xl p-4">
+              <div><span className="text-xs text-imperial-500 block">Full Name</span><b>{student.fullName}</b></div>
+              <div><span className="text-xs text-imperial-500 block">Student UID</span><b className="font-mono">{student.studentUid}</b></div>
+              <div><span className="text-xs text-imperial-500 block">Email</span><b>{student.user.email}</b></div>
+              <div><span className="text-xs text-imperial-500 block">School</span><b>{student.schoolName}</b></div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div><label className="label">Section</label><input className="input" value={profileForm.section} onChange={(e) => setProfileForm({ ...profileForm, section: e.target.value })} /></div>
+              <div><label className="label">Parent/Guardian Name</label><input className="input" value={profileForm.parentName} onChange={(e) => setProfileForm({ ...profileForm, parentName: e.target.value })} /></div>
+              <div><label className="label">City</label><input className="input" value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })} /></div>
+              <div><label className="label">PIN Code</label><input className="input" value={profileForm.pinCode} onChange={(e) => setProfileForm({ ...profileForm, pinCode: e.target.value })} /></div>
+            </div>
+            <button type="submit" className="btn-gold">Save Changes</button>
+          </form>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await fetch('/api/auth/change-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pwForm) });
+              const d = await res.json();
+              if (res.ok) { setMsg('Password changed securely!'); setPwForm({ currentPassword: '', newPassword: '' }); }
+              else setMsg(d.error || 'Could not update password.');
+            }}
+            className="card space-y-4"
+          >
+            <h3 className="font-serif text-xl font-bold text-imperial-950">Change Account Password</h3>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div><label className="label">Current Password</label><input required type="password" className="input" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} /></div>
+              <div><label className="label">New Password (min 8 chars)</label><input required type="password" minLength={8} className="input" value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} /></div>
+            </div>
+            <button type="submit" className="btn-primary text-xs">Update Password</button>
+          </form>
+        </div>
       )}
 
       {tab === 'registrations' && (
