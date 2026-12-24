@@ -13,6 +13,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { AdminExamsPanel, AdminQuestionsPanel, AdminResultsPanel, AdminReportsPanel } from '@/components/admin/AdminSubPanels';
 import { AdminCmsPanel } from '@/components/admin/AdminCmsPanel';
+import { AdminSchoolRoster } from '@/components/admin/AdminSchoolRoster';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -34,6 +35,7 @@ export default function AdminDashboardPage() {
   const [admitList, setAdmitList] = useState<any[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [selectedExamId, setSelectedExamId] = useState('');
+  const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const [quickForm, setQuickForm] = useState<Record<string, any>>({});
 
   const notify = (m: string) => { setToast(m); setTimeout(() => setToast(null), 4000); };
@@ -50,6 +52,7 @@ export default function AdminDashboardPage() {
   }, [router, selectedExamId]);
 
   const loadTab = useCallback(async (t: string) => {
+    setSelectedSchoolId(null);
     setTabLoading(true);
     setEntityData(null);
     setEntityTab('');
@@ -263,34 +266,68 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* SCHOOLS APPROVAL WORKFLOW */}
+      {/* SCHOOLS APPROVAL WORKFLOW + SCHOOL-WISE STUDENT EVALUATION ROSTER */}
       {tab === 'schools' && isTabReady && (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">School</th><th className="px-4 py-3">City/State</th><th className="px-4 py-3">Board</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
-            <tbody className="divide-y divide-ivory-200">
-              {(entityData?.items || []).map((s: any) => (
-                <tr key={s.id}>
-                  <td className="px-4 py-3 font-mono text-xs">{s.schoolCode}</td>
-                  <td className="px-4 py-3"><b>{s.schoolName}</b><br /><span className="text-xs text-imperial-500">{s.principalName} • {s.schoolEmail}</span></td>
-                  <td className="px-4 py-3 text-xs">{s.city}, {s.state}</td>
-                  <td className="px-4 py-3 text-xs">{s.schoolBoard}</td>
-                  <td className="px-4 py-3"><span className={s.status === 'APPROVED' ? 'badge-emerald' : s.status === 'REJECTED' ? 'badge-rose' : 'badge-amber'}>{s.status}</span></td>
-                  <td className="px-4 py-3 text-right space-x-2">
-                    {overview?.role === 'SUPER_ADMIN' ? (
-                      <>
-                        {s.status !== 'APPROVED' && <button onClick={async () => { const r = await adminCall({ entity: 'schools', action: 'approve', id: s.id }); if (r.success) { notify('School approved & confirmation email dispatched!'); loadTab('schools'); } else notify(r.error || 'Error'); }} className="text-xs font-bold text-emerald-700 hover:underline">Approve</button>}
-                        {s.status !== 'REJECTED' && <button onClick={async () => { const r = await adminCall({ entity: 'schools', action: 'reject', id: s.id }); if (r.success) { notify('School rejected.'); loadTab('schools'); } else notify(r.error || 'Error'); }} className="text-xs font-bold text-rose-700 hover:underline">Reject</button>}
-                      </>
-                    ) : (
-                      <span className="badge-amber">Super Admin Only</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        selectedSchoolId ? (
+          <AdminSchoolRoster
+            schoolId={selectedSchoolId}
+            onBack={() => { setSelectedSchoolId(null); loadTab('schools'); }}
+            notify={notify}
+          />
+        ) : (
+          <div className="card overflow-x-auto p-0">
+            <div className="px-5 py-3.5 border-b border-ivory-200 flex flex-wrap items-center justify-between gap-2 bg-ivory-100/60">
+              <div className="text-xs font-semibold text-imperial-700">
+                Click any school name or <b>View Students</b> to evaluate answer scripts, enter/update marks, and issue certificates for all students of that school.
+              </div>
+              <span className="badge-gold">Evaluation Team &amp; Super Admin Only</span>
+            </div>
+            <table className="w-full text-sm text-left">
+              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">School</th><th className="px-4 py-3">Students</th><th className="px-4 py-3">Board</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
+              <tbody className="divide-y divide-ivory-200">
+                {(entityData?.items || []).map((s: any) => (
+                  <tr key={s.id} className="hover:bg-gold-50/40 transition">
+                    <td className="px-4 py-3 font-mono text-xs">{s.schoolCode}</td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSchoolId(s.id)}
+                        className="text-left group"
+                      >
+                        <b className="text-imperial-950 group-hover:text-gold-700 underline-offset-2 group-hover:underline">{s.schoolName}</b>
+                        <br />
+                        <span className="text-xs text-imperial-500">{s.principalName} • {s.city}, {s.state}</span>
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 text-xs font-semibold">
+                      {s._count?.students ?? 0} students<br />
+                      <span className="text-imperial-400 font-normal">{s._count?.registrations ?? 0} forms</span>
+                    </td>
+                    <td className="px-4 py-3 text-xs">{s.schoolBoard}</td>
+                    <td className="px-4 py-3"><span className={s.status === 'APPROVED' ? 'badge-emerald' : s.status === 'REJECTED' ? 'badge-rose' : 'badge-amber'}>{s.status}</span></td>
+                    <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSchoolId(s.id)}
+                        className="inline-flex items-center rounded-lg bg-imperial-900 px-2.5 py-1.5 text-xs font-semibold text-ivory-50 hover:bg-imperial-800"
+                      >
+                        View Students
+                      </button>
+                      {overview?.role === 'SUPER_ADMIN' ? (
+                        <>
+                          {s.status !== 'APPROVED' && <button onClick={async () => { const r = await adminCall({ entity: 'schools', action: 'approve', id: s.id }); if (r.success) { notify('School approved & confirmation email dispatched!'); loadTab('schools'); } else notify(r.error || 'Error'); }} className="text-xs font-bold text-emerald-700 hover:underline">Approve</button>}
+                          {s.status !== 'REJECTED' && <button onClick={async () => { const r = await adminCall({ entity: 'schools', action: 'reject', id: s.id }); if (r.success) { notify('School rejected.'); loadTab('schools'); } else notify(r.error || 'Error'); }} className="text-xs font-bold text-rose-700 hover:underline">Reject</button>}
+                        </>
+                      ) : (
+                        <span className="badge-amber">Super Admin Only</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
       )}
 
       {/* REGISTRATIONS APPROVAL / HOLD / REJECT */}

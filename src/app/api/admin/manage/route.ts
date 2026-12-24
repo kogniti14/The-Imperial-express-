@@ -170,12 +170,23 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { session, errorResponse } = await requireAuth([...WRITE_ADMINS]);
+  const { session, errorResponse } = await requireAuth(['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER']);
   if (errorResponse) return errorResponse;
 
   try {
     const body = await req.json();
     const { entity, action = 'create', id, data = {} } = body;
+
+    // Evaluation team (TEACHER) is strictly scoped to copy-checking/marks & certificate issuance
+    if (
+      session.role === 'TEACHER' &&
+      !(['results', 'certificates'].includes(entity) && ['create_manual', 'correct_marks', 'issue_for_registration'].includes(action))
+    ) {
+      return NextResponse.json(
+        { error: 'Evaluation staff may only enter/update marks and issue certificates.' },
+        { status: 403 }
+      );
+    }
 
     // STUDENT BLOCK / UNBLOCK FOR DISCIPLINE — STRICTLY SUPER_ADMIN ONLY
     if (entity === 'students' && (action === 'block' || action === 'unblock')) {
@@ -433,7 +444,13 @@ export async function POST(req: Request) {
           }),
           prisma.result.update({
             where: { id },
-            data: { marksObtained: newMarks, percentage: pct },
+            data: {
+              marksObtained: newMarks,
+              percentage: pct,
+              ...(typeof data.published === 'boolean'
+                ? { published: data.published, publishedAt: data.published ? new Date() : null }
+                : {}),
+            },
           }),
         ]);
         await recalculateRanksForExamination(existing.examinationId);
@@ -482,8 +499,65 @@ export async function POST(req: Request) {
       }
     }
 
-    // CERTIFICATES: single issue, bulk issue for exam, revoke
+    // CERTIFICATES: single issue, issue for specific registration, bulk issue, revoke
     if (entity === 'certificates') {
+      if (action === 'issue_for_registration') {
+        const reg = await prisma.registration.findUnique({
+          where: { id: String(data.registrationId || '') },
+          include: {
+            student: { include: { user: true } },
+            examination: true,
+            result: true,
+          },
+        });
+        if (!reg) return NextResponse.json({ error: 'Registration not found.' }, { status: 404 });
+
+        const cat = String(data.category || 'MERIT').toUpperCase();
+        const certNo = generateCertificateNumber(cat);
+        const verifyCode = generateVerificationCode();
+        const pctText = reg.result
+          ? `${reg.result.percentage}% (${reg.result.marksObtained}/${reg.result.totalMarks})`
+          : 'verified participation';
+
+        const item = await prisma.certificate.create({
+          data: {
+            certificateNumber: certNo,
+            verificationCode: verifyCode,
+            studentId: reg.studentId,
+            schoolId: reg.schoolId,
+            examinationId: reg.examinationId,
+            resultId: reg.result?.id || null,
+            category: cat,
+            recipientName: reg.student.fullName,
+            schoolName: reg.student.schoolName,
+            classLevel: reg.classLevel,
+            examinationTitle: reg.examination.title,
+            achievementText: `For demonstrating commendable scholastic performance (${pctText}) in ${reg.examination.title} (Session ${reg.academicSession}).`,
+            rankText: reg.result?.nationalRank ? `National Rank #${reg.result.nationalRank}` : null,
+            academicSession: reg.academicSession,
+          },
+        });
+
+        await sendEmailNotification({
+          to: reg.student.user.email,
+          templateCode: 'CERT_ISSUED',
+          vars: {
+            name: reg.student.fullName,
+            category: cat,
+            certNumber: certNo,
+            verifyCode,
+          },
+        });
+
+        await writeAuditLog({
+          userId: session.userId,
+          action: 'CERTIFICATE_ISSUED',
+          entity: 'Certificate',
+          entityId: item.id,
+          details: { studentUid: reg.student.studentUid, regNumber: reg.regNumber, category: cat, verifyCode },
+        });
+        return NextResponse.json({ success: true, item });
+      }
       if (action === 'revoke') {
         const item = await prisma.certificate.update({
           where: { id },

@@ -290,7 +290,11 @@ export default function SchoolDashboardPage() {
       )}
 
       {tab === 'results' && (
-        <div className="card overflow-x-auto p-0">
+        <div className="space-y-3">
+          <div className="rounded-xl border border-gold-300 bg-gold-50/50 px-4 py-2.5 text-xs font-semibold text-imperial-800">
+            Read-only view: Answer script checking, marks updates, result publication, and certificate issuance are performed exclusively by The Imperial Express Super Admin &amp; Evaluation Team.
+          </div>
+          <div className="card overflow-x-auto p-0">
           <table className="w-full text-sm text-left">
             <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">School Rank</th><th className="px-4 py-3">Student</th><th className="px-4 py-3">Examination</th><th className="px-4 py-3">Score</th><th className="px-4 py-3">National Rank</th></tr></thead>
             <tbody className="divide-y divide-ivory-200">
@@ -299,6 +303,7 @@ export default function SchoolDashboardPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
