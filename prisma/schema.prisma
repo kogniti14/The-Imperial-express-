@@ -164,7 +164,7 @@ model Examination {
   academicSession      String    @default("2026-27")
   subject              String
   eligibleClasses      String
-  fee                  Float     @default(250)
+  fee                  Float     @default(600)
   registrationOpenAt   DateTime
   registrationCloseAt  DateTime
   examDate             DateTime

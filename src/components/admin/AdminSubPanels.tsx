@@ -14,7 +14,7 @@ async function adminPost(payload: Record<string, unknown>) {
 }
 
 export function AdminExamsPanel({ items, onRefresh, notify }: { items: any[]; onRefresh: () => void; notify: (m: string) => void }) {
-  const [form, setForm] = useState({ code: '', title: '', shortTitle: '', subject: 'Mathematics', fee: '250', durationMinutes: '60', totalMarks: '100', totalQuestions: '50', examMode: 'HYBRID', examDate: '2027-04-25', registrationCloseAt: '2027-04-01', description: '' });
+  const [form, setForm] = useState({ code: '', title: '', shortTitle: '', subject: 'Mathematics', fee: '600', durationMinutes: '60', totalMarks: '100', totalQuestions: '50', examMode: 'HYBRID', examDate: '2027-04-25', registrationCloseAt: '2027-04-01', description: '' });
 
   async function createExam(e: React.FormEvent) {
     e.preventDefault();

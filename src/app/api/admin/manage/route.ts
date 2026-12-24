@@ -344,7 +344,7 @@ export async function POST(req: Request) {
         academicSession: String(data.academicSession || '2026-27'),
         subject: String(data.subject || 'Mathematics'),
         eligibleClasses: typeof data.eligibleClasses === 'string' ? data.eligibleClasses : JSON.stringify(data.eligibleClasses || ['4', '5', '6', '7', '8', '9']),
-        fee: Number(data.fee || 250),
+        fee: Number(data.fee || 600),
         registrationOpenAt: new Date(data.registrationOpenAt || Date.now()),
         registrationCloseAt: new Date(data.registrationCloseAt || Date.now() + 60 * 86400_000),
         examDate: new Date(data.examDate || Date.now() + 90 * 86400_000),
