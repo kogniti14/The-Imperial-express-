@@ -11,6 +11,8 @@ build
 # Environment
 .env
 .env*.local
+serviceAccountKey.json
+*firebase-adminsdk*.json
 
 # Database
 prisma/*.db
