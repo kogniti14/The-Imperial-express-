@@ -93,15 +93,25 @@ async function isMaintenanceLocked(request: NextRequest): Promise<boolean> {
   return cached?.isLocked ?? false;
 }
 
-export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+function buildPublicUrl(request: NextRequest, targetPath: string, forceHost?: string): URL {
+  const fwdProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  const fwdHost = (forceHost || request.headers.get('x-forwarded-host') || request.headers.get('host') || '').split(',')[0].trim();
+  const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(fwdHost);
+  if (fwdHost && !isLocal) {
+    const cleanHost = fwdHost.replace(/:\d+$/, '');
+    const proto = fwdProto || 'https';
+    return new URL(targetPath, `${proto}://${cleanHost}`);
+  }
+  return new URL(targetPath, request.url);
+}
 
-  // Canonicalize www.theimperialexpress.com -> theimperialexpress.com so session cookies are never split!
-  const host = request.headers.get('host') || '';
-  if (host.toLowerCase() === 'www.theimperialexpress.com' && request.method === 'GET' && !pathname.startsWith('/api/')) {
-    const apexUrl = new URL(request.url);
-    apexUrl.host = 'theimperialexpress.com';
-    return NextResponse.redirect(apexUrl, 308);
+export async function middleware(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+
+  // Canonicalize www.theimperialexpress.com -> theimperialexpress.com (without internal :3000 port!)
+  const host = (request.headers.get('x-forwarded-host') || request.headers.get('host') || '').split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+  if (host === 'www.theimperialexpress.com' && request.method === 'GET' && !pathname.startsWith('/api/')) {
+    return NextResponse.redirect(buildPublicUrl(request, `${pathname}${search}`, 'theimperialexpress.com'), 308);
   }
 
   const isApi = pathname.startsWith('/api/');
@@ -123,7 +133,7 @@ export async function middleware(request: NextRequest) {
           { status: 503 }
         );
       }
-      return NextResponse.redirect(new URL('/maintenance', request.url));
+      return NextResponse.redirect(buildPublicUrl(request, '/maintenance'));
     }
   }
 
@@ -134,19 +144,19 @@ export async function middleware(request: NextRequest) {
 
   if (!role) {
     const loginPath = isSchoolRoute ? '/login/school' : isStudentRoute || isExamRunner ? '/login/student' : '/login';
-    const url = new URL(loginPath, request.url);
+    const url = buildPublicUrl(request, loginPath);
     url.searchParams.set('next', pathname);
     return NextResponse.redirect(url);
   }
 
   if (isAdminRoute && !['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) {
-    return NextResponse.redirect(new URL('/', request.url));
+    return NextResponse.redirect(buildPublicUrl(request, '/'));
   }
   if (isSchoolRoute && !['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN'].includes(role)) {
-    return NextResponse.redirect(new URL('/', request.url));
+    return NextResponse.redirect(buildPublicUrl(request, '/'));
   }
   if ((isStudentRoute || isExamRunner) && !['STUDENT', 'PARENT', 'SUPER_ADMIN', 'ADMIN'].includes(role)) {
-    return NextResponse.redirect(new URL('/', request.url));
+    return NextResponse.redirect(buildPublicUrl(request, '/'));
   }
 
   return NextResponse.next();
