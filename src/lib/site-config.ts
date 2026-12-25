@@ -52,13 +52,17 @@ export type SiteConfig = { [K in keyof typeof SITE_CONTENT_DEFAULTS]: string };
 
 export async function getSiteConfig(): Promise<SiteConfig> {
   const keys = Object.keys(SITE_CONTENT_DEFAULTS);
-  const rows = await prisma.systemSetting.findMany({ where: { key: { in: keys } } });
   const map: Record<string, string> = {};
   for (const [k, def] of Object.entries(SITE_CONTENT_DEFAULTS)) {
     map[k] = def.value;
   }
-  for (const r of rows) {
-    if (r.value) map[r.key] = r.value;
+  try {
+    const rows = await prisma.systemSetting.findMany({ where: { key: { in: keys } } });
+    for (const r of rows) {
+      if (r.value) map[r.key] = r.value;
+    }
+  } catch (err) {
+    console.error('getSiteConfig fallback to defaults:', err instanceof Error ? err.message : err);
   }
   return map as SiteConfig;
 }

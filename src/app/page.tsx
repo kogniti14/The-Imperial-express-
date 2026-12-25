@@ -16,36 +16,50 @@ import { AdSenseSlot } from '@/components/AdSenseSlot';
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [
-    exams,
-    announcements,
-    awards,
-    schools,
-    faqs,
-    resources,
-    latestResults,
-    studentCount,
-    schoolCount,
-    certCount,
-    siteConfig,
-  ] = await Promise.all([
-    prisma.examination.findMany({ where: { status: 'PUBLISHED' }, orderBy: [{ featured: 'desc' }, { examDate: 'asc' }] }),
-    prisma.announcement.findMany({ where: { published: true }, orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }], take: 4 }),
-    prisma.award.findMany({ where: { approved: true }, orderBy: [{ featured: 'desc' }, { createdAt: 'desc' }], take: 6 }),
-    prisma.school.findMany({ where: { status: 'APPROVED' }, orderBy: { totalStudentStrength: 'desc' }, take: 6 }),
-    prisma.faq.findMany({ where: { published: true }, orderBy: { sortOrder: 'asc' }, take: 6 }),
-    prisma.resource.findMany({ where: { published: true }, orderBy: { downloads: 'desc' }, take: 6 }),
-    prisma.result.findMany({
-      where: { published: true },
-      include: { student: { select: { fullName: true, schoolName: true } }, examination: { select: { shortTitle: true } } },
-      orderBy: [{ percentage: 'desc' }],
-      take: 5,
-    }),
-    prisma.studentProfile.count(),
-    prisma.school.count({ where: { status: 'APPROVED' } }),
-    prisma.certificate.count({ where: { revoked: false } }),
-    getSiteConfig(),
-  ]);
+  let exams: any[] = [];
+  let announcements: any[] = [];
+  let awards: any[] = [];
+  let schools: any[] = [];
+  let faqs: any[] = [];
+  let resources: any[] = [];
+  let latestResults: any[] = [];
+  let studentCount = 0;
+  let schoolCount = 0;
+  let certCount = 0;
+  const siteConfig = await getSiteConfig();
+
+  try {
+    [
+      exams,
+      announcements,
+      awards,
+      schools,
+      faqs,
+      resources,
+      latestResults,
+      studentCount,
+      schoolCount,
+      certCount,
+    ] = await Promise.all([
+      prisma.examination.findMany({ where: { status: 'PUBLISHED' }, orderBy: [{ featured: 'desc' }, { examDate: 'asc' }] }),
+      prisma.announcement.findMany({ where: { published: true }, orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }], take: 4 }),
+      prisma.award.findMany({ where: { approved: true }, orderBy: [{ featured: 'desc' }, { createdAt: 'desc' }], take: 6 }),
+      prisma.school.findMany({ where: { status: 'APPROVED' }, orderBy: { totalStudentStrength: 'desc' }, take: 6 }),
+      prisma.faq.findMany({ where: { published: true }, orderBy: { sortOrder: 'asc' }, take: 6 }),
+      prisma.resource.findMany({ where: { published: true }, orderBy: { downloads: 'desc' }, take: 6 }),
+      prisma.result.findMany({
+        where: { published: true },
+        include: { student: { select: { fullName: true, schoolName: true } }, examination: { select: { shortTitle: true } } },
+        orderBy: [{ percentage: 'desc' }],
+        take: 5,
+      }),
+      prisma.studentProfile.count(),
+      prisma.school.count({ where: { status: 'APPROVED' } }),
+      prisma.certificate.count({ where: { revoked: false } }),
+    ]);
+  } catch (err) {
+    console.error('HomePage database query fallback (ensure DATABASE_URL and prisma db push are configured):', err instanceof Error ? err.message : err);
+  }
 
   return (
     <PublicLayout>

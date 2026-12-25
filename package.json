@@ -5,8 +5,8 @@
   "description": "THE IMPERIAL EXPRESS – Complete Olympiad & Scholastic Assessment Platform",
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
-    "start": "next start",
+    "build": "prisma generate && node scripts/prepare-hostinger.mjs && next build",
+    "start": "node scripts/prepare-hostinger.mjs && next start",
     "lint": "next lint",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
