@@ -16,6 +16,7 @@ import { AdminCmsPanel } from '@/components/admin/AdminCmsPanel';
 import { AdminSchoolRoster } from '@/components/admin/AdminSchoolRoster';
 import { AdminMasterPanel } from '@/components/admin/AdminMasterPanel';
 import { AdminMonetizationPanel } from '@/components/admin/AdminMonetizationPanel';
+import { AdminAuthSettingsPanel } from '@/components/admin/AdminAuthSettingsPanel';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -73,7 +74,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings') {
         setEntityTab(t);
         return;
       }
@@ -100,6 +101,7 @@ export default function AdminDashboardPage() {
     ...(overview?.role === 'SUPER_ADMIN'
       ? [
           { id: 'master', label: 'Master Control', icon: ShieldCheck },
+          { id: 'auth-settings', label: 'Auth & Security', icon: UserCog },
           { id: 'monetization', label: 'Monetization (AdSense)', icon: CreditCard },
         ]
       : []),
@@ -151,6 +153,11 @@ export default function AdminDashboardPage() {
       {/* 0B. MONETIZATION -> GOOGLE ADSENSE (SUPER ADMIN ONLY) */}
       {tab === 'monetization' && overview?.role === 'SUPER_ADMIN' && (
         <AdminMonetizationPanel notify={notify} />
+      )}
+
+      {/* 0C. AUTHENTICATION & SECURITY (SUPER ADMIN ONLY) */}
+      {tab === 'auth-settings' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminAuthSettingsPanel notify={notify} />
       )}
 
       {/* 1. ANALYTICS OVERVIEW */}

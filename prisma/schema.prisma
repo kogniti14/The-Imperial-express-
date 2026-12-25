@@ -16,6 +16,10 @@ model User {
   role               String    @default("STUDENT") // SUPER_ADMIN | ADMIN | EXAM_MANAGER | SCHOOL_COORDINATOR | TEACHER | STUDENT | PARENT
   isActive           Boolean   @default(true)
   emailVerified      Boolean   @default(false)
+  mobileVerified     Boolean   @default(false)
+  googleId           String?   @unique
+  authProvider       String    @default("EMAIL") // EMAIL | GOOGLE | MOBILE | LINKED
+  sessionVersion     Int       @default(1)
   otpCode            String?
   otpExpiresAt       DateTime?
   lastLoginAt        DateTime?
@@ -38,6 +42,8 @@ model User {
   resultAuditLogs    ResultAuditLog[]
   questionsCreated   Question[]
   ticketReplies      SupportTicketReply[]
+  otpChallenges      OtpChallenge[]
+  passwordResets     PasswordResetToken[]
 
   @@index([role])
   @@index([mobile])
@@ -767,4 +773,55 @@ model AdSenseReportSnapshot {
 
   @@unique([reportDate, periodType])
   @@index([periodType, reportDate])
+}
+
+model AuthSettings {
+  id                      String   @id @default("default")
+  emailLoginEnabled       Boolean  @default(true)
+  googleLoginEnabled      Boolean  @default(true)
+  mobileOtpEnabled        Boolean  @default(true)
+  forgotPasswordEnabled   Boolean  @default(true)
+  allowGoogleRegistration Boolean  @default(true)
+  otpExpiryMinutes        Int      @default(10)
+  otpMaxResends           Int      @default(3)
+  resetTokenExpiryMinutes Int      @default(30)
+  smsProvider             String   @default("NONE") // NONE | MSG91 | TWILIO
+  emailProvider           String   @default("SMTP") // SMTP | RESEND
+  updatedById             String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+}
+
+model OtpChallenge {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose       String    @default("MOBILE_LOGIN") // MOBILE_LOGIN | FORGOT_PASSWORD | VERIFY_MOBILE
+  smsCodeHash   String
+  emailCodeHash String
+  expiresAt     DateTime
+  resendCount   Int       @default(0)
+  attempts      Int       @default(0)
+  consumedAt    DateTime?
+  smsStatus     String    @default("PENDING")
+  emailStatus   String    @default("PENDING")
+  ipAddress     String?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ipAddress  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }

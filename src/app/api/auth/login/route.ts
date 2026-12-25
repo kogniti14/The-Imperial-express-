@@ -12,11 +12,13 @@ import {
   type UserRole,
 } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
+import { getOrCreateAuthSettings, getRoleRedirect } from '@/lib/auth-helpers';
 
 const loginSchema = z.object({
   identifier: z.string().min(3, 'Enter your registered email or mobile number'),
   password: z.string().min(4, 'Enter your password'),
   totpCode: z.string().optional(),
+  rememberMe: z.boolean().optional().default(true),
   portal: z.enum(['student', 'school', 'admin', 'any']).optional().default('any'),
 });
 
@@ -35,6 +37,11 @@ export async function POST(req: Request) {
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid credentials' }, { status: 400 });
+    }
+
+    const authSettings = await getOrCreateAuthSettings();
+    if (!authSettings.emailLoginEnabled && parsed.data.portal !== 'admin') {
+      return NextResponse.json({ error: 'Email & password login is currently disabled by the administrator.' }, { status: 403 });
     }
 
     const identifier = parsed.data.identifier.trim();
@@ -195,14 +202,19 @@ export async function POST(req: Request) {
       data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now, lastActivityAt: now },
     });
 
-    const token = await signSessionToken({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role as UserRole,
-      schoolId: user.school?.id || null,
-      studentId: user.studentProfile?.id || null,
-    });
+    const remember = Boolean(parsed.data.rememberMe);
+    const token = await signSessionToken(
+      {
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role as UserRole,
+        schoolId: user.school?.id || null,
+        studentId: user.studentProfile?.id || null,
+        sessionVersion: user.sessionVersion,
+      },
+      remember ? '30d' : '1d'
+    );
 
     await writeAuditLog({
       userId: user.id,
@@ -211,19 +223,13 @@ export async function POST(req: Request) {
       action: 'LOGIN',
       entity: 'User',
       entityId: user.id,
-      details: { portal: parsed.data.portal, role: user.role, mfaVerified: Boolean(user.mfaEnabled) },
+      details: { portal: parsed.data.portal, method: 'EMAIL_PASSWORD', rememberMe: remember, role: user.role, mfaVerified: Boolean(user.mfaEnabled) },
       status: 'SUCCESS',
       ipAddress: ip,
       userAgent: ua,
     });
 
-    const baseRedirect =
-      ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role)
-        ? '/admin'
-        : user.role === 'SCHOOL_COORDINATOR'
-        ? '/school'
-        : '/student';
-
+    const baseRedirect = getRoleRedirect(user.role);
     const redirectTo = user.mustChangePassword ? '/change-password' : baseRedirect;
 
     const res = NextResponse.json({
@@ -240,7 +246,7 @@ export async function POST(req: Request) {
       redirectTo,
     });
 
-    return attachSessionCookie(res, token);
+    return attachSessionCookie(res, token, remember ? 60 * 60 * 24 * 30 : 60 * 60 * 24);
   } catch (err) {
     console.error('Login error:', err);
     return NextResponse.json({ error: 'Unable to process login right now.' }, { status: 500 });

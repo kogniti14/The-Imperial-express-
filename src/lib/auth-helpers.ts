@@ -1,0 +1,88 @@
+import crypto from 'crypto';
+import prisma from './prisma';
+
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***@***';
+  const visible = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${visible}${'•'.repeat(Math.max(3, Math.min(6, local.length - visible.length)))}@${domain}`;
+}
+
+export function maskMobile(mobile: string): string {
+  const digits = mobile.replace(/\D/g, '');
+  if (digits.length < 4) return '••••••••••';
+  const last4 = digits.slice(-4);
+  return `+91 ••••••${last4}`;
+}
+
+export function hashOtpValue(salt: string, code: string): string {
+  const secret = process.env.JWT_SECRET || 'ie-otp-salt-dev';
+  return crypto.createHash('sha256').update(`${secret}:${salt}:${code.trim()}`).digest('hex');
+}
+
+export function hashResetToken(token: string): string {
+  return crypto.createHash('sha256').update(token.trim()).digest('hex');
+}
+
+export function safeHashEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function generateSixDigitOtp(): string {
+  return String(crypto.randomInt(100000, 999999));
+}
+
+export function getRoleRedirect(role: string): string {
+  if (['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) return '/admin';
+  if (role === 'SCHOOL_COORDINATOR') return '/school';
+  return '/student';
+}
+
+export async function getOrCreateAuthSettings() {
+  const existing = await prisma.authSettings.findUnique({ where: { id: 'default' } });
+  if (existing) return existing;
+  return prisma.authSettings.create({
+    data: {
+      id: 'default',
+      emailLoginEnabled: true,
+      googleLoginEnabled: true,
+      mobileOtpEnabled: true,
+      forgotPasswordEnabled: true,
+      allowGoogleRegistration: true,
+      otpExpiryMinutes: 10,
+      otpMaxResends: 3,
+      resetTokenExpiryMinutes: 30,
+      smsProvider: 'NONE',
+      emailProvider: 'SMTP',
+    },
+  });
+}
+
+export function getAuthProviderEnvStatus() {
+  const googleClientId = Boolean(process.env.GOOGLE_CLIENT_ID?.trim());
+  const googleClientSecret = Boolean(process.env.GOOGLE_CLIENT_SECRET?.trim());
+  const smtp = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  const resend = Boolean(process.env.RESEND_API_KEY?.trim());
+  const msg91 = Boolean(process.env.SMS_PROVIDER?.toUpperCase() === 'MSG91' && process.env.SMS_API_KEY?.trim());
+  const twilio = Boolean(
+    process.env.SMS_PROVIDER?.toUpperCase() === 'TWILIO' &&
+      process.env.TWILIO_ACCOUNT_SID?.trim() &&
+      process.env.TWILIO_AUTH_TOKEN?.trim() &&
+      process.env.TWILIO_FROM_NUMBER?.trim()
+  );
+
+  return {
+    googleOAuth: googleClientId && googleClientSecret,
+    smtp,
+    resend,
+    msg91,
+    twilio,
+    missingGoogleKeys: [
+      !googleClientId ? 'GOOGLE_CLIENT_ID' : null,
+      !googleClientSecret ? 'GOOGLE_CLIENT_SECRET' : null,
+    ].filter(Boolean) as string[],
+  };
+}

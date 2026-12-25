@@ -80,6 +80,7 @@ export interface SessionPayload {
   role: UserRole;
   schoolId?: string | null;
   studentId?: string | null;
+  sessionVersion?: number;
   impersonated?: boolean;
   impersonatorId?: string | null;
   impersonatorEmail?: string | null;
@@ -122,6 +123,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       role: String(payload.role) as UserRole,
       schoolId: payload.schoolId ? String(payload.schoolId) : null,
       studentId: payload.studentId ? String(payload.studentId) : null,
+      sessionVersion: payload.sessionVersion !== undefined ? Number(payload.sessionVersion) : 1,
       impersonated: Boolean(payload.impersonated),
       impersonatorId: payload.impersonatorId ? String(payload.impersonatorId) : null,
       impersonatorEmail: payload.impersonatorEmail ? String(payload.impersonatorEmail) : null,
@@ -182,10 +184,10 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
       errorResponse: NextResponse.json({ error: 'You do not have permission to perform this action.' }, { status: 403 }),
     };
   }
-  // Enforce immediate Super Admin discipline block / account deactivation
+  // Enforce immediate Super Admin discipline block / account deactivation & sessionVersion revocation
   const dbUser = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { isActive: true, role: true, lastActivityAt: true },
+    select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true },
   });
   if (!dbUser || !dbUser.isActive) {
     return {
@@ -193,6 +195,15 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
       errorResponse: NextResponse.json(
         { error: 'Your account has been blocked or deactivated by the Super Admin. Contact info@theimperialexpress.com.' },
         { status: 403 }
+      ),
+    };
+  }
+  if (!session.impersonated && session.sessionVersion !== undefined && dbUser.sessionVersion !== session.sessionVersion) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        { error: 'Your session has expired after a security or password change. Please sign in again.' },
+        { status: 401 }
       ),
     };
   }
