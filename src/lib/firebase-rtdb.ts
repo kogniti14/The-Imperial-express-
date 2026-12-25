@@ -200,6 +200,7 @@ export async function syncPublicSnapshotToFirebase() {
     faqs,
     resources,
     adSense,
+    maintenance,
     settings,
     paidRevenueAgg,
     openIncidents,
@@ -252,6 +253,9 @@ export async function syncPublicSnapshotToFirebase() {
     prisma.adSenseConfig.findUnique({
       where: { id: 'default' },
       select: { approvalStatus: true, adsEnabled: true, autoAdsEnabled: true, updatedAt: true },
+    }),
+    prisma.maintenanceConfig.findUnique({
+      where: { id: 'default' },
     }),
     prisma.systemSetting.findMany({
       where: { group: { in: ['PUBLIC', 'BRAND', 'SITE_CONTENT'] } },
@@ -318,6 +322,24 @@ export async function syncPublicSnapshotToFirebase() {
         approvalStatus: adSense?.approvalStatus || 'NOT_CONNECTED',
         adsEnabled: Boolean(adSense?.approvalStatus === 'APPROVED' && adSense?.adsEnabled),
         autoAdsEnabled: Boolean(adSense?.approvalStatus === 'APPROVED' && adSense?.autoAdsEnabled),
+        updatedAt: nowIso,
+      },
+      maintenance_status: {
+        state: maintenance?.emergencyLockdown
+          ? 'EMERGENCY_ACTIVE'
+          : maintenance?.enabled
+          ? 'MAINTENANCE_ACTIVE'
+          : maintenance?.scheduledStartAt && maintenance.scheduledStartAt > new Date()
+          ? 'SCHEDULED'
+          : 'ONLINE',
+        isLocked: Boolean(maintenance?.enabled || maintenance?.emergencyLockdown),
+        enabled: Boolean(maintenance?.enabled),
+        emergencyLockdown: Boolean(maintenance?.emergencyLockdown),
+        heading: maintenance?.heading || 'We Are Currently Under Maintenance',
+        message: maintenance?.message || 'Our website is temporarily undergoing scheduled maintenance.',
+        reason: maintenance?.reason || null,
+        scheduledStartAt: maintenance?.scheduledStartAt ? maintenance.scheduledStartAt.toISOString() : null,
+        scheduledEndAt: maintenance?.scheduledEndAt ? maintenance.scheduledEndAt.toISOString() : null,
         updatedAt: nowIso,
       },
     },

@@ -50,18 +50,26 @@ async function getSessionRole(request: NextRequest): Promise<string | null> {
 }
 
 async function isMaintenanceLocked(request: NextRequest): Promise<boolean> {
-  try {
-    const statusUrl = new URL('/api/public/maintenance-status', request.url);
-    const res = await fetch(statusUrl.toString(), {
-      cache: 'no-store',
-      headers: { 'x-maintenance-check': '1' },
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    return Boolean(data?.isLocked);
-  } catch {
-    return false;
+  const port = process.env.PORT || '3000';
+  const candidates = [
+    `http://127.0.0.1:${port}/api/public/maintenance-status`,
+    new URL('/api/public/maintenance-status', request.url).toString(),
+  ];
+
+  for (const statusUrl of candidates) {
+    try {
+      const res = await fetch(statusUrl, {
+        cache: 'no-store',
+        headers: { 'x-maintenance-check': '1' },
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      return Boolean(data?.isLocked);
+    } catch {
+      continue;
+    }
   }
+  return false;
 }
 
 export async function middleware(request: NextRequest) {
