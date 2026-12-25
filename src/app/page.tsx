@@ -11,6 +11,7 @@ import { BrandLogo } from '@/components/BrandCrest';
 import { FaqAccordion } from '@/components/FaqAccordion';
 import { formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { getSiteConfig } from '@/lib/site-config';
+import { AdSenseSlot } from '@/components/AdSenseSlot';
 
 export const dynamic = 'force-dynamic';
 
@@ -242,6 +243,8 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+
+      <AdSenseSlot placement="BETWEEN_SECTIONS" />
 
       {/* 7. HOW TO PARTICIPATE */}
       <section className="py-16 bg-imperial-950 text-ivory-50 relative overflow-hidden">

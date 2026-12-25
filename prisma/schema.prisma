@@ -707,3 +707,64 @@ model AuditLog {
   @@index([status])
   @@index([createdAt])
 }
+
+model AdSenseConfig {
+  id                    String    @id @default("default")
+  publisherId           String?
+  adClientId            String?
+  verificationMetaTag   String?
+  verificationCode      String?
+  adsTxtContent         String?
+  approvalStatus        String    @default("NOT_CONNECTED") // NOT_CONNECTED | PENDING_APPROVAL | APPROVED | DISAPPROVED | SUSPENDED
+  adsEnabled            Boolean   @default(false)
+  autoAdsEnabled        Boolean   @default(false)
+  manualAdsEnabled      Boolean   @default(false)
+  childDirectedMode     Boolean   @default(true)
+  requireConsent        Boolean   @default(true)
+  previewMode           Boolean   @default(false)
+  adFrequency           String    @default("BALANCED") // LOW | BALANCED | STANDARD
+  pageControls          String?   // JSON map of eligible page keys -> boolean
+  reportingApiConnected Boolean   @default(false)
+  lastCheckedAt         DateTime?
+  lastError             String?
+  updatedById           String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model AdSenseUnit {
+  id                  String   @id @default(cuid())
+  name                String
+  slotId              String
+  placement           String   // HEADER | FOOTER | SIDEBAR | IN_CONTENT | BETWEEN_SECTIONS | LISTING | ARTICLE
+  format              String   @default("auto") // auto | fluid | rectangle | horizontal | vertical
+  fullWidthResponsive Boolean  @default(true)
+  pageScope           String   @default("ALL_ELIGIBLE") // ALL_ELIGIBLE | home | assessments | news | article | resources
+  deviceTarget        String   @default("ALL") // ALL | DESKTOP | MOBILE
+  enabled             Boolean  @default(true)
+  sortOrder           Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([placement, enabled])
+}
+
+model AdSenseReportSnapshot {
+  id                String   @id @default(cuid())
+  reportDate        DateTime
+  periodType        String   @default("DAILY") // DAILY | WEEKLY | MONTHLY | YEARLY
+  estimatedEarnings Float    @default(0)
+  finalizedEarnings Float?
+  pageViews         Int      @default(0)
+  adImpressions     Int      @default(0)
+  adClicks          Int      @default(0)
+  pageRpm           Float    @default(0)
+  impressionRpm     Float    @default(0)
+  ctr               Float    @default(0)
+  currency          String   @default("INR")
+  source            String   @default("ADSENSE_API")
+  syncedAt          DateTime @default(now())
+
+  @@unique([reportDate, periodType])
+  @@index([periodType, reportDate])
+}

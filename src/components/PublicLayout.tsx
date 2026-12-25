@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { SiteHeader } from './SiteHeader';
 import { SiteFooter } from './SiteFooter';
+import { AdSenseProvider } from './AdSenseProvider';
+import { AdSenseSlot } from './AdSenseSlot';
 
 export function PublicLayout({ children }: { children: React.ReactNode }) {
   const [siteConfig, setSiteConfig] = useState<Record<string, string> | undefined>(undefined);
@@ -17,10 +19,14 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <SiteHeader siteConfig={siteConfig} />
-      <main className="flex-1">{children}</main>
-      <SiteFooter siteConfig={siteConfig} />
-    </div>
+    <AdSenseProvider>
+      <div className="min-h-screen flex flex-col">
+        <SiteHeader siteConfig={siteConfig} />
+        <AdSenseSlot placement="HEADER" />
+        <main className="flex-1">{children}</main>
+        <AdSenseSlot placement="FOOTER" />
+        <SiteFooter siteConfig={siteConfig} />
+      </div>
+    </AdSenseProvider>
   );
 }

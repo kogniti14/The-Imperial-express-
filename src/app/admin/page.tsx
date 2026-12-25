@@ -15,6 +15,7 @@ import { AdminExamsPanel, AdminQuestionsPanel, AdminResultsPanel, AdminReportsPa
 import { AdminCmsPanel } from '@/components/admin/AdminCmsPanel';
 import { AdminSchoolRoster } from '@/components/admin/AdminSchoolRoster';
 import { AdminMasterPanel } from '@/components/admin/AdminMasterPanel';
+import { AdminMonetizationPanel } from '@/components/admin/AdminMonetizationPanel';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -72,7 +73,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master') {
+      if (t === 'reports' || t === 'master' || t === 'monetization') {
         setEntityTab(t);
         return;
       }
@@ -96,7 +97,12 @@ export default function AdminDashboardPage() {
 
   const a = overview?.analytics || {};
   const navItems: NavItem[] = [
-    ...(overview?.role === 'SUPER_ADMIN' ? [{ id: 'master', label: 'Master Control', icon: ShieldCheck }] : []),
+    ...(overview?.role === 'SUPER_ADMIN'
+      ? [
+          { id: 'master', label: 'Master Control', icon: ShieldCheck },
+          { id: 'monetization', label: 'Monetization (AdSense)', icon: CreditCard },
+        ]
+      : []),
     { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
     { id: 'students', label: 'Students', icon: Users, badge: a.totalStudents },
     { id: 'schools', label: 'Schools', icon: Building2, badge: a.pendingSchools || undefined },
@@ -140,6 +146,11 @@ export default function AdminDashboardPage() {
       {/* 0. MASTER SUPER ADMIN CONTROL */}
       {tab === 'master' && overview?.role === 'SUPER_ADMIN' && (
         <AdminMasterPanel notify={notify} />
+      )}
+
+      {/* 0B. MONETIZATION -> GOOGLE ADSENSE (SUPER ADMIN ONLY) */}
+      {tab === 'monetization' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminMonetizationPanel notify={notify} />
       )}
 
       {/* 1. ANALYTICS OVERVIEW */}

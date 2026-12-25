@@ -5,6 +5,7 @@ import { PublicLayout } from '@/components/PublicLayout';
 import { PageHero } from '@/components/PageHero';
 import { formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { ArrowRight } from 'lucide-react';
+import { AdSenseSlot } from '@/components/AdSenseSlot';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,7 @@ export default async function AssessmentsPage() {
         title="Our Assessments"
         subtitle="Six flagship national Olympiads crafted to evaluate conceptual mastery, reasoning agility, and academic excellence for Classes 4 through 9."
       />
+      <AdSenseSlot placement="LISTING" />
       <section className="py-14">
         <div className="container-page grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {exams.map((exam) => {
