@@ -17,6 +17,8 @@ serviceAccountKey.json
 # Database
 prisma/*.db
 prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
 backups/
 
 # Uploads (runtime generated)
