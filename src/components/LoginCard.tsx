@@ -49,6 +49,7 @@ export function LoginCard({
   const [emailCode, setEmailCode] = useState('');
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [needsSetup, setNeedsSetup] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +58,13 @@ export function LoginCard({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setAuthCfg(d);
+      })
+      .catch(() => {});
+
+    fetch('/api/setup/bootstrap')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.needsSetup) setNeedsSetup(true);
       })
       .catch(() => {});
 
@@ -222,6 +230,15 @@ export function LoginCard({
             {error && (
               <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" /> <span>{error}</span>
+              </div>
+            )}
+            {needsSetup && (
+              <div className="mb-4 rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs text-amber-950 space-y-1.5">
+                <div className="font-bold">Fresh Database Detected (0 Accounts)</div>
+                <p>No Super Admin exists on this deployment yet.</p>
+                <Link href="/setup" className="inline-block font-bold text-gold-800 underline">
+                  Complete First-Time Super Admin Setup →
+                </Link>
               </div>
             )}
             {statusMsg && (
