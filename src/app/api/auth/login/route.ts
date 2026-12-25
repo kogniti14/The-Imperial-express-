@@ -13,6 +13,7 @@ import {
 } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
 import { getOrCreateAuthSettings, getRoleRedirect } from '@/lib/auth-helpers';
+import { evaluateMaintenanceState } from '@/lib/maintenance';
 
 const loginSchema = z.object({
   identifier: z.string().min(3, 'Enter your registered email or mobile number'),
@@ -93,6 +94,28 @@ export async function POST(req: Request) {
         { error: 'Your account has been blocked by the Super Admin. Please contact info@theimperialexpress.com.' },
         { status: 403 }
       );
+    }
+
+    // Enforce Global Maintenance Mode / Emergency Lockdown: ONLY SUPER_ADMIN may sign in!
+    if (user.role !== 'SUPER_ADMIN') {
+      const maint = await evaluateMaintenanceState();
+      if (maint.isLocked) {
+        await writeAuditLog({
+          userId: user.id,
+          targetUserId: user.id,
+          targetEmail: user.email,
+          action: 'LOGIN_BLOCKED',
+          entity: 'MaintenanceConfig',
+          details: { reason: maint.emergencyLockdown ? 'EMERGENCY_LOCKDOWN' : 'MAINTENANCE_MODE' },
+          status: 'BLOCKED',
+          ipAddress: ip,
+          userAgent: ua,
+        });
+        return NextResponse.json(
+          { error: maint.emergencyLockdown ? 'Website is in Emergency Lockdown. Only Super Admin access is permitted.' : 'Website is currently under scheduled maintenance. Please try again after maintenance completes.' },
+          { status: 503 }
+        );
+      }
     }
 
     if (user.lockedUntil && user.lockedUntil > new Date()) {

@@ -870,3 +870,34 @@ model DeploymentRecord {
 
   @@index([createdAt])
 }
+
+model MaintenanceConfig {
+  id                String    @id @default("default")
+  enabled           Boolean   @default(false)
+  emergencyLockdown Boolean   @default(false)
+  heading           String    @default("We Are Currently Under Maintenance")
+  message           String    @default("Our website is temporarily undergoing scheduled maintenance to improve your experience. We will be back shortly. Thank you for your patience.")
+  reason            String?
+  supportEmail      String    @default("info@theimperialexpress.com")
+  supportPhone      String    @default("+91-11-4088-2200")
+  scheduledStartAt  DateTime?
+  scheduledEndAt    DateTime?
+  autoDeactivate    Boolean   @default(true)
+  timezone          String    @default("Asia/Kolkata")
+  updatedById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+model MaintenanceHistory {
+  id        String    @id @default(cuid())
+  mode      String    // MAINTENANCE | EMERGENCY | SCHEDULED
+  action    String    // ENABLED | DISABLED | SCHEDULED | AUTO_ACTIVATED | AUTO_COMPLETED | EXTENDED
+  reason    String?
+  startedAt DateTime?
+  endedAt   DateTime?
+  actor     String?
+  createdAt DateTime  @default(now())
+
+  @@index([createdAt])
+}

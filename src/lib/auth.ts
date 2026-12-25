@@ -216,6 +216,22 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
       errorResponse: NextResponse.json({ error: 'Your role permissions have changed. Please sign in again.' }, { status: 403 }),
     };
   }
+  // Defense-in-depth: block non-SUPER_ADMIN API access during Maintenance Mode / Emergency Lockdown
+  if (dbUser.role !== 'SUPER_ADMIN') {
+    const maint = await prisma.maintenanceConfig.findUnique({
+      where: { id: 'default' },
+      select: { enabled: true, emergencyLockdown: true },
+    });
+    if (maint && (maint.enabled || maint.emergencyLockdown)) {
+      return {
+        session: null,
+        errorResponse: NextResponse.json(
+          { error: 'Website is currently under maintenance. Only authorized Super Admin access is permitted.' },
+          { status: 503 }
+        ),
+      };
+    }
+  }
   // Throttled live activity tracking (update at most once per minute per user, never during impersonation)
   if (!session.impersonated) {
     const now = Date.now();

@@ -18,6 +18,7 @@ import { AdminMasterPanel } from '@/components/admin/AdminMasterPanel';
 import { AdminMonetizationPanel } from '@/components/admin/AdminMonetizationPanel';
 import { AdminAuthSettingsPanel } from '@/components/admin/AdminAuthSettingsPanel';
 import { AdminSystemControlPanel } from '@/components/admin/AdminSystemControlPanel';
+import { AdminMaintenancePanel } from '@/components/admin/AdminMaintenancePanel';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -75,7 +76,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance') {
         setEntityTab(t);
         return;
       }
@@ -102,6 +103,7 @@ export default function AdminDashboardPage() {
     ...(overview?.role === 'SUPER_ADMIN'
       ? [
           { id: 'system-control', label: 'System Control Center', icon: BarChart3 },
+          { id: 'maintenance', label: 'Maintenance Mode', icon: Settings },
           { id: 'master', label: 'Master Control', icon: ShieldCheck },
           { id: 'auth-settings', label: 'Auth & Security', icon: UserCog },
           { id: 'monetization', label: 'Monetization (AdSense)', icon: CreditCard },
@@ -150,6 +152,11 @@ export default function AdminDashboardPage() {
       {/* 0. SYSTEM CONTROL CENTER (SUPER ADMIN ONLY) */}
       {tab === 'system-control' && overview?.role === 'SUPER_ADMIN' && (
         <AdminSystemControlPanel notify={notify} />
+      )}
+
+      {/* 0.1 WEBSITE MAINTENANCE MODE (SUPER ADMIN ONLY) */}
+      {tab === 'maintenance' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminMaintenancePanel notify={notify} />
       )}
 
       {/* 0A. MASTER SUPER ADMIN CONTROL */}
