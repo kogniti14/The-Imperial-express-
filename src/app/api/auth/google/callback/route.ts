@@ -6,6 +6,8 @@ import {
   hashPassword,
   signSessionToken,
   attachSessionCookie,
+  SESSION_TTL_JWT,
+  SESSION_TTL_SECONDS,
   writeAuditLog,
   getClientIp,
   getUserAgent,
@@ -164,7 +166,7 @@ export async function GET(req: Request) {
         studentId: user.studentProfile?.id || null,
         sessionVersion: user.sessionVersion,
       },
-      '30d'
+      SESSION_TTL_JWT
     );
 
     await writeAuditLog({
@@ -183,7 +185,7 @@ export async function GET(req: Request) {
     const redirectTo = getRoleRedirect(user.role);
     const res = NextResponse.redirect(`${origin}${redirectTo}`);
     res.cookies.set('ie_google_oauth_state', '', { maxAge: 0, path: '/' });
-    return attachSessionCookie(res, token, 60 * 60 * 24 * 30);
+    return attachSessionCookie(res, token, SESSION_TTL_SECONDS);
   } catch (err) {
     console.error('Google callback error:', err);
     return failRedirect('Unable to complete Google Sign-In. Please try again.');

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { hashPassword, writeAuditLog, getClientIp, getUserAgent, signSessionToken, attachSessionCookie, checkRateLimit } from '@/lib/auth';
+import { hashPassword, writeAuditLog, getClientIp, getUserAgent, signSessionToken, attachSessionCookie, SESSION_TTL_JWT, SESSION_TTL_SECONDS, checkRateLimit } from '@/lib/auth';
 import { ensureDatabaseHydratedFromVault } from '@/lib/firebase-vault';
 
 export const dynamic = 'force-dynamic';
@@ -107,7 +107,7 @@ export async function POST(req: Request) {
         studentId: null,
         sessionVersion: user.sessionVersion,
       },
-      '30d'
+      SESSION_TTL_JWT
     );
 
     const res = NextResponse.json({
@@ -115,7 +115,7 @@ export async function POST(req: Request) {
       message: 'Super Admin account created! Redirecting to your dashboard…',
       redirectTo: '/admin',
     });
-    return attachSessionCookie(res, token, 60 * 60 * 24 * 30);
+    return attachSessionCookie(res, token, SESSION_TTL_SECONDS);
   } catch (err) {
     console.error('Setup bootstrap error:', err);
     return NextResponse.json({ error: 'Unable to complete initial setup.' }, { status: 500 });

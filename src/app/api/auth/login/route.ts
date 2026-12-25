@@ -5,6 +5,8 @@ import {
   verifyPassword,
   signSessionToken,
   attachSessionCookie,
+  SESSION_TTL_JWT,
+  SESSION_TTL_SECONDS,
   checkRateLimit,
   getClientIp,
   getUserAgent,
@@ -247,7 +249,7 @@ export async function POST(req: Request) {
         studentId: user.studentProfile?.id || null,
         sessionVersion: user.sessionVersion,
       },
-      remember ? '30d' : '7d'
+      SESSION_TTL_JWT
     );
 
     await writeAuditLog({
@@ -280,7 +282,7 @@ export async function POST(req: Request) {
       redirectTo,
     });
 
-    return attachSessionCookie(res, token, remember ? 60 * 60 * 24 * 30 : 60 * 60 * 24 * 7);
+    return attachSessionCookie(res, token, SESSION_TTL_SECONDS);
   } catch (err) {
     console.error('Login error:', err);
     return NextResponse.json({ error: 'Unable to process login right now.' }, { status: 500 });

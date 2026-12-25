@@ -10,6 +10,8 @@ import { invalidatePublicWebsiteCache } from './cache-invalidate';
 import { evaluateMaintenanceState } from './maintenance';
 
 export const SESSION_COOKIE_NAME = 'ie_session';
+export const SESSION_TTL_SECONDS = 60 * 60 * 6; // 6 hours auto-logout for all accounts
+export const SESSION_TTL_JWT = '6h';
 
 export type UserRole =
   | 'SUPER_ADMIN'
@@ -105,7 +107,7 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
-export async function signSessionToken(payload: SessionPayload, expiresIn = '30d'): Promise<string> {
+export async function signSessionToken(payload: SessionPayload, expiresIn = SESSION_TTL_JWT): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -150,7 +152,7 @@ export async function getSession(): Promise<SessionPayload | null> {
   }
 }
 
-export function attachSessionCookie(res: NextResponse, token: string, maxAgeSeconds = 60 * 60 * 24 * 30): NextResponse {
+export function attachSessionCookie(res: NextResponse, token: string, maxAgeSeconds = SESSION_TTL_SECONDS): NextResponse {
   const isHttpsProd =
     process.env.NODE_ENV === 'production' && (process.env.APP_URL || '').startsWith('https://');
   res.cookies.set(SESSION_COOKIE_NAME, token, {
