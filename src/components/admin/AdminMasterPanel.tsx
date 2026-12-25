@@ -47,7 +47,7 @@ const MODULE_OPTIONS = [
   { key: 'audit', label: 'Master Audit Log' },
 ];
 
-type SubTab = 'users' | 'activity' | 'database' | 'audit' | 'security';
+type SubTab = 'users' | 'activity' | 'database' | 'audit' | 'security' | 'firebase';
 
 function fmtDateTime(val?: string | Date | null) {
   if (!val) return '—';
@@ -121,6 +121,12 @@ export function AdminMasterPanel({ notify }: { notify: (msg: string) => void }) 
   const [mfaCode, setMfaCode] = useState('');
   const [mfaDisablePw, setMfaDisablePw] = useState('');
 
+  // Firebase RTDB state
+  const [fbState, setFbState] = useState<any | null>(null);
+  const [fbLoading, setFbLoading] = useState(false);
+  const [fbNodePath, setFbNodePath] = useState('public/platform_stats');
+  const [fbNodeJson, setFbNodeJson] = useState<string | null>(null);
+
   const loadUsers = useCallback(async () => {
     setLoadingUsers(true);
     setError(null);
@@ -180,13 +186,26 @@ export function AdminMasterPanel({ notify }: { notify: (msg: string) => void }) 
     if (res.ok) setMfaState(d);
   }, []);
 
+  const loadFirebase = useCallback(async () => {
+    setFbLoading(true);
+    try {
+      const res = await fetch('/api/admin/master/firebase');
+      const d = await res.json();
+      if (res.ok) setFbState(d);
+      else setError(d.error || 'Unable to inspect Firebase RTDB.');
+    } finally {
+      setFbLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (subTab === 'users') loadUsers();
     if (subTab === 'activity') loadAudit('activity');
     if (subTab === 'audit') loadAudit('audit');
     if (subTab === 'database') loadDatabase();
     if (subTab === 'security') loadMfa();
-  }, [subTab, loadUsers, loadAudit, loadDatabase, loadMfa]);
+    if (subTab === 'firebase') loadFirebase();
+  }, [subTab, loadUsers, loadAudit, loadDatabase, loadMfa, loadFirebase]);
 
   async function openDossier(userId: string) {
     setDossierLoading(true);
@@ -253,6 +272,7 @@ export function AdminMasterPanel({ notify }: { notify: (msg: string) => void }) 
     { id: 'database', label: 'Database Explorer', icon: Database },
     { id: 'audit', label: 'Master Audit Log', icon: FileSearch },
     { id: 'security', label: 'Security & MFA', icon: KeyRound },
+    { id: 'firebase', label: 'Firebase RTDB', icon: Database },
   ];
 
   return (
@@ -635,6 +655,122 @@ export function AdminMasterPanel({ notify }: { notify: (msg: string) => void }) 
       )}
 
       {/* ==================== 5. SECURITY & MFA ==================== */}
+      {subTab === 'firebase' && (
+        <div className="space-y-4">
+          <div className="card space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-gold-700">Live Mirror · Non-PII Only</div>
+                <h3 className="font-serif text-xl font-bold text-imperial-950">Firebase Realtime Database Connection</h3>
+                <p className="text-xs font-mono text-imperial-600 mt-0.5">{fbState?.config?.databaseUrl || 'Not configured'}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusBadge status={fbState?.probe?.connected ? 'ACTIVE' : fbState?.probe?.status === 401 ? 'LOCKED' : 'INFO'} />
+                <span className="badge-navy text-[10px]">AUTH: {fbState?.config?.authMode || 'NONE'}</span>
+              </div>
+            </div>
+
+            {fbState?.probe && !fbState.probe.connected && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/80 px-4 py-3 text-xs text-amber-950 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+                <div>
+                  <b>Connection Status: HTTP {fbState.probe.status || 'ERR'}</b> — {fbState.probe.error}
+                </div>
+              </div>
+            )}
+
+            {fbState?.probe?.connected && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900 flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                Connected to Firebase Realtime Database! Top-level nodes: {(fbState.probe.topLevelKeys || []).join(', ') || '(empty)'}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={fbLoading}
+                onClick={async () => {
+                  setFbLoading(true);
+                  setError(null);
+                  try {
+                    const res = await fetch('/api/admin/master/firebase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test' }) });
+                    const d = await res.json();
+                    setFbState((prev: any) => ({ ...prev, probe: d.probe }));
+                    notify(d.probe?.connected ? 'Firebase RTDB connected!' : `Probe returned HTTP ${d.probe?.status || 'ERR'}`);
+                  } finally { setFbLoading(false); }
+                }}
+                className="btn-outline text-xs py-2 px-4 inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${fbLoading ? 'animate-spin' : ''}`} /> Test Connection
+              </button>
+              <button
+                type="button"
+                disabled={fbLoading}
+                onClick={async () => {
+                  setFbLoading(true);
+                  setError(null);
+                  try {
+                    const res = await fetch('/api/admin/master/firebase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync' }) });
+                    const d = await res.json();
+                    if (!res.ok) setError(d.error || 'Sync failed.');
+                    else notify(`Synced ${d.counts?.examinations || 0} exams, ${d.counts?.announcements || 0} announcements & ${d.counts?.partnerSchools || 0} schools to Firebase RTDB!`);
+                    loadFirebase();
+                  } finally { setFbLoading(false); }
+                }}
+                className="btn-gold text-xs py-2 px-4"
+              >
+                Sync Live Public Snapshot
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-ivory-200 bg-ivory-50 p-3 text-xs text-imperial-700">
+              <b>Privacy Safeguard:</b> {fbState?.privacyNotice || 'Only non-PII public catalog records and aggregate counts are synced. Passwords, emails, phones, OTPs, and payments remain strictly in Prisma/SQL.'}
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="card space-y-3 text-xs">
+              <h4 className="font-bold text-imperial-950">Inspect Firebase Node</h4>
+              <div className="flex gap-2">
+                <select className="input py-1.5 text-xs font-mono" value={fbNodePath} onChange={(e) => setFbNodePath(e.target.value)}>
+                  {(fbState?.safeSyncedNodes || []).map((n: string) => (
+                    <option key={n} value={n.replace(/^\/+/, '')}>{n}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch('/api/admin/master/firebase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'inspect', path: fbNodePath }) });
+                    const d = await res.json();
+                    setFbNodeJson(JSON.stringify(d, null, 2));
+                  }}
+                  className="btn-primary py-1.5 px-3 text-xs"
+                >
+                  Read
+                </button>
+              </div>
+              {fbNodeJson && (
+                <pre className="rounded-lg bg-imperial-950 text-gold-200 p-3 text-[10px] overflow-auto max-h-60 font-mono">{fbNodeJson}</pre>
+              )}
+            </div>
+
+            <div className="card space-y-2 text-xs">
+              <h4 className="font-bold text-imperial-950">How to Unlock Server-Side Writes (Keep DB Secure!)</h4>
+              <ol className="list-decimal list-inside space-y-1 text-imperial-700">
+                <li>Open <b>Firebase Console → Project Settings → Service Accounts</b>.</li>
+                <li>Click <b>Generate new private key</b> (downloads a JSON file).</li>
+                <li>Paste the minified JSON into <code>.env</code> as <code>FIREBASE_SERVICE_ACCOUNT_JSON</code> (or paste legacy secret in <code>FIREBASE_DATABASE_SECRET</code>).</li>
+                <li>Restart the server and click <b>Test Connection</b> → <b>Sync Live Public Snapshot</b>.</li>
+              </ol>
+              <div className="text-[11px] font-mono bg-ivory-100 rounded-lg p-2 border border-ivory-200 text-imperial-800">
+                {`{ "rules": { "public": { ".read": true, ".write": false }, ".read": false, ".write": false } }`}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {subTab === 'security' && (
         <div className="grid md:grid-cols-2 gap-5">
           <div className="card space-y-4">
