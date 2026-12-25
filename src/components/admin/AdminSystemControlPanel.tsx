@@ -32,6 +32,7 @@ export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => v
   const [sseConnected, setSseConnected] = useState(false);
   const [liveFeed, setLiveFeed] = useState<any[]>([]);
   const [busyBackup, setBusyBackup] = useState(false);
+  const [busySeed, setBusySeed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -141,6 +142,23 @@ export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => v
             </span>
             <button type="button" onClick={load} className="btn-outline py-1.5 px-3 text-xs bg-white/10 text-white border-white/20 inline-flex items-center gap-1">
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </button>
+            <button
+              type="button"
+              disabled={busySeed}
+              onClick={async () => {
+                setBusySeed(true);
+                setError(null);
+                try {
+                  const res = await fetch('/api/admin/master/seed-catalog', { method: 'POST' });
+                  const d = await res.json();
+                  if (!res.ok) setError(d.error || 'Catalog initialization failed.');
+                  else { notify(d.message); load(); }
+                } finally { setBusySeed(false); }
+              }}
+              className="btn-gold py-1.5 px-3 text-xs"
+            >
+              {busySeed ? 'Populating…' : 'Initialize Full Catalog'}
             </button>
           </div>
         </div>
