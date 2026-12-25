@@ -230,7 +230,7 @@ export async function seedProductionCatalog() {
   for (const st of [
     { key: 'site_name', value: 'THE IMPERIAL EXPRESS', group: 'GENERAL', description: 'Official organisation brand title' },
     { key: 'contact_email', value: 'info@theimperialexpress.com', group: 'GENERAL', description: 'Official helpdesk email' },
-    { key: 'contact_phone', value: '+91 11 4088 2200', group: 'GENERAL', description: 'Official helpline telephone' },
+    { key: 'contact_phone', value: '+91 9217106881', group: 'GENERAL', description: 'Official helpline telephone' },
     { key: 'active_session', value: '2026-27', group: 'GENERAL', description: 'Current academic examination cycle' },
     { key: 'allow_individual_registration', value: 'true', group: 'REGISTRATION', description: 'Allow direct student online registrations' },
     { key: 'allow_school_bulk_registration', value: 'true', group: 'REGISTRATION', description: 'Allow school-based bulk CSV/Excel registrations' },

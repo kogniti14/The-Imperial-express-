@@ -103,7 +103,7 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
-export async function signSessionToken(payload: SessionPayload, expiresIn = '7d'): Promise<string> {
+export async function signSessionToken(payload: SessionPayload, expiresIn = '30d'): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -148,11 +148,13 @@ export async function getSession(): Promise<SessionPayload | null> {
   }
 }
 
-export function attachSessionCookie(res: NextResponse, token: string, maxAgeSeconds = 60 * 60 * 24 * 7): NextResponse {
+export function attachSessionCookie(res: NextResponse, token: string, maxAgeSeconds = 60 * 60 * 24 * 30): NextResponse {
+  const isHttpsProd =
+    process.env.NODE_ENV === 'production' && (process.env.APP_URL || '').startsWith('https://');
   res.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsProd,
     path: '/',
     maxAge: maxAgeSeconds,
   });
@@ -160,10 +162,12 @@ export function attachSessionCookie(res: NextResponse, token: string, maxAgeSeco
 }
 
 export function clearSessionCookie(res: NextResponse): NextResponse {
+  const isHttpsProd =
+    process.env.NODE_ENV === 'production' && (process.env.APP_URL || '').startsWith('https://');
   res.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsProd,
     path: '/',
     maxAge: 0,
   });

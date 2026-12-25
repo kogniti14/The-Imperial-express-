@@ -105,6 +105,7 @@ export async function POST(req: Request) {
       role: user.role as UserRole,
       schoolId: user.school?.id || null,
       studentId: user.studentProfile?.id || null,
+      sessionVersion: user.sessionVersion,
     });
 
     const res = NextResponse.json({

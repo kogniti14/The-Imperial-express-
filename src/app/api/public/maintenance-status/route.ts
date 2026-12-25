@@ -20,7 +20,7 @@ export async function GET() {
         message: 'Our website is temporarily undergoing scheduled maintenance.',
         reason: null,
         supportEmail: 'info@theimperialexpress.com',
-        supportPhone: '+91-11-4088-2200',
+        supportPhone: '+91-9217106881',
         scheduledStartAt: null,
         scheduledEndAt: null,
         autoDeactivate: true,

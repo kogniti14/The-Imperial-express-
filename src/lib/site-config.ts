@@ -7,7 +7,7 @@ export const SITE_CONTENT_DEFAULTS: Record<string, { value: string; group: strin
   header_session_badge: { value: 'Session 2026–27 Open', group: 'CONTENT', description: 'Top bar session pill text' },
   header_banner_text: { value: 'National Olympiad Registrations for Classes 4 to 9', group: 'CONTENT', description: 'Top bar announcement text' },
   contact_email: { value: 'info@theimperialexpress.com', group: 'CONTENT', description: 'Official helpdesk email' },
-  contact_phone: { value: '+91 11 4088 2200 (Mon–Sat, 9:00 AM – 6:00 PM IST)', group: 'CONTENT', description: 'Official helpline phone' },
+  contact_phone: { value: '+91 9217106881 (Mon–Sat, 9:00 AM – 6:00 PM IST)', group: 'CONTENT', description: 'Official helpline phone' },
   office_address: { value: 'Imperial Academic Bhawan, Plot 14, Institutional Area, Vasant Kunj, New Delhi – 110070', group: 'CONTENT', description: 'Registered office address' },
   footer_tagline: { value: 'Advancing national scholastic excellence through rigorous, transparent, and globally benchmarked Olympiad assessments for Classes 4 to 9.', group: 'CONTENT', description: 'Footer organisation summary' },
 

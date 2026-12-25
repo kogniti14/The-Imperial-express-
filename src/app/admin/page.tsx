@@ -48,14 +48,21 @@ export default function AdminDashboardPage() {
   const notify = (m: string) => { setToast(m); setTimeout(() => setToast(null), 4000); };
 
   const loadOverview = useCallback(async () => {
-    const res = await fetch('/api/admin/overview');
-    if (res.status === 401 || res.status === 403) { router.push('/login'); return; }
-    const json = await res.json();
-    setOverview(json);
-    const exRes = await fetch('/api/examinations?all=true');
-    const exJson = await exRes.json();
-    setExamsList(exJson.examinations || []);
-    if (exJson.examinations?.[0] && !selectedExamId) setSelectedExamId(exJson.examinations[0].id);
+    try {
+      const res = await fetch('/api/admin/overview', { cache: 'no-store' });
+      if (res.status === 401) { router.push('/login'); return; }
+      if (!res.ok) return;
+      const json = await res.json();
+      setOverview(json);
+      const exRes = await fetch('/api/examinations?all=true', { cache: 'no-store' });
+      if (exRes.ok) {
+        const exJson = await exRes.json();
+        setExamsList(exJson.examinations || []);
+        if (exJson.examinations?.[0] && !selectedExamId) setSelectedExamId(exJson.examinations[0].id);
+      }
+    } catch {
+      // Do not log out on transient network error
+    }
   }, [router, selectedExamId]);
 
   const loadTab = useCallback(async (t: string) => {

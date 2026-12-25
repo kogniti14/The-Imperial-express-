@@ -65,7 +65,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     name: 'THE IMPERIAL EXPRESS',
     description: 'National Olympiad & Scholastic Assessment Council for Classes 4 to 9.',
     email: 'info@theimperialexpress.com',
-    telephone: '+91-11-4088-2200',
+    telephone: '+91-9217106881',
     address: {
       '@type': 'PostalAddress',
       streetAddress: 'Imperial Academic Bhawan, Plot 14, Institutional Area, Vasant Kunj',

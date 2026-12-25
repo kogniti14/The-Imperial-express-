@@ -41,7 +41,7 @@ export default function ContactPage() {
           <div className="space-y-4">
             {[
               { icon: MapPin, label: 'Registered Office', value: 'Imperial Academic Bhawan, Plot 14, Institutional Area, Vasant Kunj, New Delhi – 110070' },
-              { icon: Phone, label: 'Helpline', value: '+91 11 4088 2200 (Mon–Sat, 9 AM – 6 PM IST)' },
+              { icon: Phone, label: 'Helpline', value: '+91 9217106881 (Mon–Sat, 9 AM – 6 PM IST)' },
               { icon: Mail, label: 'Official Email', value: 'info@theimperialexpress.com' },
             ].map((c) => (
               <div key={c.label} className="card flex items-start gap-3.5">

@@ -22,7 +22,7 @@ export async function POST(req: Request) {
 
   const admin = await prisma.user.findUnique({
     where: { id: session.impersonatorId },
-    select: { id: true, email: true, name: true, role: true, isActive: true },
+    select: { id: true, email: true, name: true, role: true, isActive: true, sessionVersion: true },
   });
 
   await writeAuditLog({
@@ -50,6 +50,7 @@ export async function POST(req: Request) {
     role: admin.role as UserRole,
     schoolId: null,
     studentId: null,
+    sessionVersion: admin.sessionVersion,
   });
 
   const res = NextResponse.json({ success: true, redirectTo: '/admin' });

@@ -1014,7 +1014,7 @@ async function main() {
     { key: 'site_name', value: 'THE IMPERIAL EXPRESS', group: 'GENERAL', description: 'Official organisation brand title' },
     { key: 'site_tagline', value: 'National Olympiad & Scholastic Assessment Council', group: 'GENERAL', description: 'Subtitle shown across portal headers and PDFs' },
     { key: 'contact_email', value: 'info@theimperialexpress.com', group: 'GENERAL', description: 'Official helpdesk email' },
-    { key: 'contact_phone', value: '+91 11 4088 2200', group: 'GENERAL', description: 'Official helpline telephone' },
+    { key: 'contact_phone', value: '+91 9217106881', group: 'GENERAL', description: 'Official helpline telephone' },
     { key: 'office_address', value: 'Imperial Academic Bhawan, Plot 14, Institutional Area, Vasant Kunj, New Delhi – 110070', group: 'GENERAL', description: 'Registered office address' },
     { key: 'active_session', value: '2026-27', group: 'GENERAL', description: 'Current academic examination cycle' },
     { key: 'allow_individual_registration', value: 'true', group: 'REGISTRATION', description: 'Allow direct student online registrations' },

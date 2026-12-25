@@ -236,7 +236,7 @@ export async function POST(req: Request) {
         studentId: user.studentProfile?.id || null,
         sessionVersion: user.sessionVersion,
       },
-      remember ? '30d' : '1d'
+      remember ? '30d' : '7d'
     );
 
     await writeAuditLog({
@@ -269,7 +269,7 @@ export async function POST(req: Request) {
       redirectTo,
     });
 
-    return attachSessionCookie(res, token, remember ? 60 * 60 * 24 * 30 : 60 * 60 * 24);
+    return attachSessionCookie(res, token, remember ? 60 * 60 * 24 * 30 : 60 * 60 * 24 * 7);
   } catch (err) {
     console.error('Login error:', err);
     return NextResponse.json({ error: 'Unable to process login right now.' }, { status: 500 });

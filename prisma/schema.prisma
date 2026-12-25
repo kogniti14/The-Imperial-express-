@@ -879,7 +879,7 @@ model MaintenanceConfig {
   message           String    @default("Our website is temporarily undergoing scheduled maintenance to improve your experience. We will be back shortly. Thank you for your patience.")
   reason            String?
   supportEmail      String    @default("info@theimperialexpress.com")
-  supportPhone      String    @default("+91-11-4088-2200")
+  supportPhone      String    @default("+91-9217106881")
   scheduledStartAt  DateTime?
   scheduledEndAt    DateTime?
   autoDeactivate    Boolean   @default(true)

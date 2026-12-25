@@ -35,7 +35,7 @@ export async function getOrCreateMaintenanceConfig() {
       message:
         'Our website is temporarily undergoing scheduled maintenance to improve your experience. We will be back shortly. Thank you for your patience.',
       supportEmail: 'info@theimperialexpress.com',
-      supportPhone: '+91-11-4088-2200',
+      supportPhone: '+91-9217106881',
       autoDeactivate: true,
       timezone: 'Asia/Kolkata',
     },
