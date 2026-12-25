@@ -14,6 +14,7 @@ import {
 import { verifyTotpCode } from '@/lib/totp';
 import { getOrCreateAuthSettings, getRoleRedirect } from '@/lib/auth-helpers';
 import { evaluateMaintenanceState } from '@/lib/maintenance';
+import { ensureDatabaseHydratedFromVault } from '@/lib/firebase-vault';
 
 const loginSchema = z.object({
   identifier: z.string().min(3, 'Enter your registered email or mobile number'),
@@ -56,6 +57,9 @@ export async function POST(req: Request) {
         { status: 429 }
       );
     }
+
+    // Ensure wiped containers self-heal from encrypted Firebase Vault before looking up accounts
+    await ensureDatabaseHydratedFromVault();
 
     const user = await prisma.user.findFirst({
       where: {

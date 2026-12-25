@@ -299,3 +299,132 @@ export async function backupEncryptedDbToFirebase(force = false) {
     error: res.ok ? null : res.error || 'Vault upload failed',
   };
 }
+
+const gVaultRestore = globalThis as unknown as {
+  __ieVaultRestoreDone?: boolean;
+  __ieVaultRestorePromise?: Promise<boolean> | null;
+};
+
+async function restoreTableRows(model: any, rows: any[] | undefined, uniqueField: string): Promise<number> {
+  if (!Array.isArray(rows) || rows.length === 0) return 0;
+  let count = 0;
+  for (const row of rows) {
+    try {
+      const keyVal = row?.[uniqueField];
+      if (keyVal === undefined || keyVal === null) continue;
+      await model.upsert({
+        where: { [uniqueField]: keyVal },
+        update: {},
+        create: row,
+      });
+      count += 1;
+    } catch {
+      // Skip individual incompatible/duplicate row without aborting restore
+    }
+  }
+  return count;
+}
+
+/**
+ * Self-healing runtime guard:
+ * Even if Hostinger runs `next start` directly (skipping prepare-hostinger.mjs) or wipes SQLite
+ * on a container redeploy, the VERY FIRST request that sees an empty User table automatically
+ * restores ALL 37 tables from /_private_vault/db_snapshot in exact foreign-key order.
+ * Non-destructive (update: {}) — NEVER overwrites existing records!
+ */
+export async function ensureDatabaseHydratedFromVault(): Promise<boolean> {
+  const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
+  if (!dbUrl.startsWith('file:')) return false;
+
+  const status = getFirebaseConfigStatus();
+  if (!status.databaseUrl || !status.hasCredentials) return false;
+
+  if (gVaultRestoreDone()) return false;
+
+  if (gVaultRestore.__ieVaultRestorePromise) {
+    return gVaultRestore.__ieVaultRestorePromise;
+  }
+
+  gVaultRestore.__ieVaultRestorePromise = (async () => {
+    try {
+      const userCount = await prisma.user.count();
+      if (userCount > 0) {
+        gVaultRestore.__ieVaultRestoreDone = true;
+        return false; // Already populated — never overwrite!
+      }
+
+      const res = await firebaseRequest<any>('GET', '_private_vault/db_snapshot');
+      if (!res.ok || !res.data?.iv || !res.data?.tag || !res.data?.ct) {
+        return false;
+      }
+
+      const snap = decryptVaultPayload<{ version: number; savedAt: string; tables: Record<string, any[]> }>(res.data);
+      const t = snap?.tables;
+      if (!t || !Array.isArray(t.users) || t.users.length === 0) {
+        return false;
+      }
+
+      // Level 0
+      const usersN = await restoreTableRows(prisma.user, t.users, 'id');
+      await restoreTableRows(prisma.academicSession, t.academicSessions, 'id');
+      await restoreTableRows(prisma.classLevel, t.classLevels, 'id');
+      await restoreTableRows(prisma.subject, t.subjects, 'id');
+      await restoreTableRows(prisma.examCentre, t.examCentres, 'id');
+      await restoreTableRows(prisma.examination, t.examinations, 'id');
+      await restoreTableRows(prisma.coupon, t.coupons, 'id');
+      await restoreTableRows(prisma.certificateTemplate, t.certificateTemplates, 'id');
+      await restoreTableRows(prisma.announcement, t.announcements, 'id');
+      await restoreTableRows(prisma.galleryItem, t.galleryItems, 'id');
+      await restoreTableRows(prisma.cmsPage, t.cmsPages, 'id');
+      await restoreTableRows(prisma.faq, t.faqs, 'id');
+      await restoreTableRows(prisma.contactEnquiry, t.contactEnquiries, 'id');
+      await restoreTableRows(prisma.notificationTemplate, t.notificationTemplates, 'id');
+      await restoreTableRows(prisma.systemSetting, t.systemSettings, 'key');
+      await restoreTableRows(prisma.adSenseConfig, t.adSenseConfigs, 'id');
+      await restoreTableRows(prisma.adSenseUnit, t.adSenseUnits, 'id');
+      await restoreTableRows(prisma.adSenseReportSnapshot, t.adSenseReportSnapshots, 'id');
+      await restoreTableRows(prisma.authSettings, t.authSettings, 'id');
+      await restoreTableRows(prisma.maintenanceConfig, t.maintenanceConfigs, 'id');
+      await restoreTableRows(prisma.maintenanceHistory, t.maintenanceHistory, 'id');
+
+      // Level 1
+      await restoreTableRows(prisma.school, t.schools, 'id');
+      await restoreTableRows(prisma.schoolTeacher, t.schoolTeachers, 'id');
+      await restoreTableRows(prisma.studentProfile, t.studentProfiles, 'id');
+      await restoreTableRows(prisma.question, t.questions, 'id');
+      await restoreTableRows(prisma.supportTicket, t.supportTickets, 'id');
+
+      // Level 2
+      await restoreTableRows(prisma.examQuestion, t.examQuestions, 'id');
+      await restoreTableRows(prisma.registration, t.registrations, 'id');
+      await restoreTableRows(prisma.supportTicketReply, t.supportTicketReplies, 'id');
+
+      // Level 3
+      await restoreTableRows(prisma.payment, t.payments, 'id');
+      await restoreTableRows(prisma.admitCard, t.admitCards, 'id');
+      await restoreTableRows(prisma.result, t.results, 'id');
+      await restoreTableRows(prisma.examAttempt, t.examAttempts, 'id');
+
+      // Level 4
+      await restoreTableRows(prisma.resultAuditLog, t.resultAuditLogs, 'id');
+      await restoreTableRows(prisma.certificate, t.certificates, 'id');
+      await restoreTableRows(prisma.award, t.awards, 'id');
+      await restoreTableRows(prisma.resource, t.resources, 'id');
+
+      gVaultRestore.__ieVaultRestoreDone = true;
+      console.log(`[firebase-vault] Auto-hydrated ${usersN} users & all 37 tables on runtime boot!`);
+      return usersN > 0;
+    } catch (err) {
+      console.warn('[firebase-vault] Runtime hydration skipped:', err instanceof Error ? err.message : err);
+      return false;
+    } finally {
+      gVaultRestore.__ieVaultRestorePromise = null;
+    }
+  })();
+
+  return gVaultRestore.__ieVaultRestorePromise;
+}
+
+function gVaultRestoreDone(): boolean {
+  return Boolean(gVaultRestore.__ieVaultRestoreDone);
+}

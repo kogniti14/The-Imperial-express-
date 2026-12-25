@@ -47,10 +47,17 @@ export default function AdminDashboardPage() {
 
   const notify = (m: string) => { setToast(m); setTimeout(() => setToast(null), 4000); };
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (isRetry = false) => {
     try {
       const res = await fetch('/api/admin/overview', { cache: 'no-store' });
-      if (res.status === 401) { router.push('/login'); return; }
+      if (res.status === 401) {
+        if (!isRetry) {
+          await new Promise((r) => setTimeout(r, 500));
+          return loadOverview(true);
+        }
+        router.push('/login');
+        return;
+      }
       if (!res.ok) return;
       const json = await res.json();
       setOverview(json);

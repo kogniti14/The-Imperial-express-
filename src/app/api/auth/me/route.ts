@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { getSession, parseCustomPermissions, ROLE_DEFAULT_PERMISSIONS, type UserRole } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { ensureDatabaseHydratedFromVault } from '@/lib/firebase-vault';
 
 export async function GET() {
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ authenticated: false, user: null });
   }
-  const user = await prisma.user.findUnique({
+  let user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: {
       id: true,
@@ -25,6 +26,29 @@ export async function GET() {
       school: { select: { id: true, schoolCode: true, schoolName: true, status: true } },
     },
   });
+  if (!user) {
+    const hydrated = await ensureDatabaseHydratedFromVault();
+    if (hydrated) {
+      user = await prisma.user.findUnique({
+        where: { id: session.userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          mobile: true,
+          role: true,
+          isActive: true,
+          mustChangePassword: true,
+          mfaEnabled: true,
+          customPermissions: true,
+          lastLoginAt: true,
+          lastActivityAt: true,
+          studentProfile: { select: { id: true, studentUid: true, currentClass: true, schoolName: true } },
+          school: { select: { id: true, schoolCode: true, schoolName: true, status: true } },
+        },
+      });
+    }
+  }
   if (!user || (!user.isActive && !session.impersonated)) {
     return NextResponse.json({ authenticated: false, user: null });
   }

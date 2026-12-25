@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { hashPassword, writeAuditLog, getClientIp, getUserAgent, signSessionToken, attachSessionCookie, checkRateLimit } from '@/lib/auth';
+import { ensureDatabaseHydratedFromVault } from '@/lib/firebase-vault';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,7 @@ const setupSchema = z.object({
 
 export async function GET() {
   try {
+    await ensureDatabaseHydratedFromVault();
     const userCount = await prisma.user.count();
     return NextResponse.json({ needsSetup: userCount === 0, userCount });
   } catch (err) {
@@ -36,6 +38,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Too many setup attempts. Please wait a minute.' }, { status: 429 });
     }
 
+    await ensureDatabaseHydratedFromVault();
     const preCount = await prisma.user.count();
     if (preCount > 0) {
       return NextResponse.json(

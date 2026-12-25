@@ -4,7 +4,8 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import prisma from './prisma';
 import { broadcastEvent } from './realtime';
-import { scheduleFirebaseAutoSync } from './firebase-rtdb';
+import { flushFirebaseSyncNow } from './firebase-rtdb';
+import { ensureDatabaseHydratedFromVault } from './firebase-vault';
 import { invalidatePublicWebsiteCache } from './cache-invalidate';
 import { evaluateMaintenanceState } from './maintenance';
 
@@ -193,10 +194,32 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
     };
   }
   // Enforce immediate Super Admin discipline block / account deactivation & sessionVersion revocation
-  const dbUser = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true },
-  });
+  // Retry once & self-heal from encrypted Firebase Vault before ever rejecting/clearing a valid cookie!
+  let dbUser: { isActive: boolean; role: string; lastActivityAt: Date | null; sessionVersion: number } | null = null;
+  try {
+    dbUser = await prisma.user.findUnique({
+      where: { id: session.userId },
+      select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true },
+    });
+    if (!dbUser) {
+      const hydrated = await ensureDatabaseHydratedFromVault();
+      if (hydrated) {
+        dbUser = await prisma.user.findUnique({
+          where: { id: session.userId },
+          select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true },
+        });
+      }
+    }
+  } catch {
+    // Transient DB lock/restart — NEVER clear cookie or force logout!
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        { error: 'Temporary server restart in progress. Please retry in a moment.' },
+        { status: 503 }
+      ),
+    };
+  }
   if (!dbUser) {
     const res = NextResponse.json(
       { error: 'Your session expired because your account record was not found (e.g. fresh deployment database). Please sign in again.' },
@@ -317,8 +340,16 @@ export async function writeAuditLog(params: {
       summary: `${params.action} on ${params.entity}${params.targetEmail ? ` (${params.targetEmail})` : ''}`,
       status: params.status || 'SUCCESS',
     });
-    scheduleFirebaseAutoSync(params.entity);
     invalidatePublicWebsiteCache(params.entity);
+    // Immediate 0ms real-time cloud flush for all mutations (skip high-frequency login read-only events)
+    const isAuthReadEvent =
+      params.action === 'LOGIN' ||
+      params.action === 'LOGIN_FAILED' ||
+      params.action === 'LOGIN_BLOCKED' ||
+      params.action === 'LOGOUT';
+    if (!isAuthReadEvent) {
+      await flushFirebaseSyncNow(params.entity, 4500);
+    }
   } catch {
     // Non-blocking audit logging
   }

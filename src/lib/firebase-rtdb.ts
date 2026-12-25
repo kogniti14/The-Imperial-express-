@@ -394,11 +394,46 @@ const SYNC_ENTITIES = new Set([
   'SystemSetting', 'BackupRecord', 'DeploymentRecord', 'SystemIncident',
 ]);
 
-const gSync = globalThis as unknown as { __ieFbSyncTimer?: ReturnType<typeof setTimeout> | null };
+const gSync = globalThis as unknown as {
+  __ieFbSyncTimer?: ReturnType<typeof setTimeout> | null;
+  __ieFbSyncInFlight?: Promise<void> | null;
+};
 
 /**
- * Debounced (2s) real-time background mirror to Firebase RTDB whenever key DB entities change.
- * Non-blocking and safe — never throws into user requests.
+ * IMMEDIATELY mirrors public snapshot + AES-256-GCM encrypted 37-table vault to Firebase RTDB
+ * (0ms debounce) with a fast timeout so Super Admin mutations persist in real time BEFORE the
+ * HTTP response finishes — preventing data loss even if Hostinger sleeps/restarts immediately.
+ */
+export async function flushFirebaseSyncNow(entity: string, timeoutMs = 4500): Promise<void> {
+  if (!SYNC_ENTITIES.has(entity)) return;
+  const status = getFirebaseConfigStatus();
+  if (!status.databaseUrl || !status.hasCredentials) return;
+
+  if (gSync.__ieFbSyncTimer) {
+    clearTimeout(gSync.__ieFbSyncTimer);
+    gSync.__ieFbSyncTimer = null;
+  }
+
+  const work = (async () => {
+    try {
+      const { backupEncryptedDbToFirebase } = await import('./firebase-vault');
+      await Promise.allSettled([
+        syncPublicSnapshotToFirebase(),
+        backupEncryptedDbToFirebase(false),
+      ]);
+    } catch {
+      // Never break user/admin requests on transient network failure
+    }
+  })();
+
+  await Promise.race([
+    work,
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+}
+
+/**
+ * Kept for backwards compatibility — triggers immediate non-blocking sync when debounce isn't needed.
  */
 export function scheduleFirebaseAutoSync(entity: string) {
   if (!SYNC_ENTITIES.has(entity)) return;
@@ -406,18 +441,8 @@ export function scheduleFirebaseAutoSync(entity: string) {
   if (!status.databaseUrl || !status.hasCredentials) return;
 
   if (gSync.__ieFbSyncTimer) clearTimeout(gSync.__ieFbSyncTimer);
-  gSync.__ieFbSyncTimer = setTimeout(async () => {
+  gSync.__ieFbSyncTimer = setTimeout(() => {
     gSync.__ieFbSyncTimer = null;
-    try {
-      await syncPublicSnapshotToFirebase();
-    } catch {
-      // Non-blocking background sync
-    }
-    try {
-      const { backupEncryptedDbToFirebase } = await import('./firebase-vault');
-      await backupEncryptedDbToFirebase();
-    } catch {
-      // Non-blocking encrypted vault sync
-    }
-  }, 2000);
+    void flushFirebaseSyncNow(entity, 8000);
+  }, 500);
 }

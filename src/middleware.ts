@@ -96,6 +96,14 @@ async function isMaintenanceLocked(request: NextRequest): Promise<boolean> {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Canonicalize www.theimperialexpress.com -> theimperialexpress.com so session cookies are never split!
+  const host = request.headers.get('host') || '';
+  if (host.toLowerCase() === 'www.theimperialexpress.com' && request.method === 'GET' && !pathname.startsWith('/api/')) {
+    const apexUrl = new URL(request.url);
+    apexUrl.host = 'theimperialexpress.com';
+    return NextResponse.redirect(apexUrl, 308);
+  }
+
   const isApi = pathname.startsWith('/api/');
   const isAdminRoute = pathname.startsWith('/admin');
   const isStudentRoute = pathname.startsWith('/student');
