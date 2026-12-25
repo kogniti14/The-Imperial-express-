@@ -28,12 +28,23 @@ function fmtTime(val?: string | null) {
 
 export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => void }) {
   const [data, setData] = useState<any>(null);
+  const [liveSync, setLiveSync] = useState<any>(null);
+  const [view, setView] = useState<'overview' | 'sync'>('sync');
   const [loading, setLoading] = useState(true);
   const [sseConnected, setSseConnected] = useState(false);
   const [liveFeed, setLiveFeed] = useState<any[]>([]);
   const [busyBackup, setBusyBackup] = useState(false);
   const [busySeed, setBusySeed] = useState(false);
+  const [busySync, setBusySync] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const loadLiveSync = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/master/live-sync');
+      const d = await res.json();
+      if (res.ok) setLiveSync(d);
+    } catch { /* ignore */ }
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -45,12 +56,13 @@ export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => v
         setData(d);
         setLiveFeed((prev) => (prev.length ? prev : d.realtimeEvents || []));
       }
+      await loadLiveSync();
     } catch {
       setError('Network error fetching System Control telemetry.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadLiveSync]);
 
   useEffect(() => {
     load();
@@ -169,6 +181,168 @@ export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => v
           <AlertCircle className="h-4 w-4 shrink-0" /> {error}
         </div>
       )}
+
+      {/* Sub-view Switcher */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setView('sync')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${view === 'sync' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-700 hover:bg-ivory-200'}`}
+        >
+          Live Synchronization (GitHub · Hostinger · DB · Website)
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('overview')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${view === 'overview' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-700 hover:bg-ivory-200'}`}
+        >
+          Backups, Incidents &amp; SSE Feed
+        </button>
+      </div>
+
+      {view === 'sync' && liveSync && (
+        <div className="space-y-5">
+          <div className="grid md:grid-cols-2 gap-4 text-xs">
+            {/* GitHub */}
+            <div className="card space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-serif text-lg font-bold text-imperial-950">GitHub Repository</span>
+                <span className={liveSync.github.inSync ? 'badge-emerald' : liveSync.github.connected ? 'badge-amber' : 'badge-navy'}>
+                  {liveSync.github.inSync ? 'IN SYNC' : liveSync.github.connected ? 'SYNC PENDING' : 'LOCAL ONLY'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div><span className="text-imperial-500">Branch:</span> <b className="font-mono">{liveSync.github.branch}</b></div>
+                <div><span className="text-imperial-500">Local HEAD:</span> <b className="font-mono">{liveSync.github.headSha}</b></div>
+                <div><span className="text-imperial-500">Remote main:</span> <b className="font-mono">{liveSync.github.remoteMainSha || '—'}</b></div>
+                <div><span className="text-imperial-500">Pending files:</span> <b>{liveSync.github.uncommittedCount}</b></div>
+              </div>
+              <div className="text-[11px] text-imperial-600 truncate">{liveSync.github.headMsg}</div>
+              <div className="text-[10px] text-imperial-400">CI/CD Workflow: {liveSync.github.workflowReady ? 'Active (.github/workflows/deploy.yml)' : 'Missing'}</div>
+            </div>
+
+            {/* Hostinger Server */}
+            <div className="card space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-serif text-lg font-bold text-imperial-950">Hostinger Production Server</span>
+                <span className={liveSync.hostinger.reachable ? 'badge-emerald' : 'badge-amber'}>
+                  {liveSync.hostinger.reachable ? 'ONLINE' : 'UNREACHABLE'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="col-span-2 truncate"><span className="text-imperial-500">URL:</span> <b className="font-mono">{liveSync.hostinger.url}</b></div>
+                <div><span className="text-imperial-500">HTTP Status:</span> <b>{liveSync.hostinger.httpStatus || 'ERR'}</b></div>
+                <div><span className="text-imperial-500">Latency:</span> <b>{liveSync.hostinger.latencyMs} ms</b></div>
+                <div><span className="text-imperial-500">Live Users:</span> <b>{liveSync.hostinger.health?.counts?.users ?? '—'}</b></div>
+                <div><span className="text-imperial-500">Live Exams:</span> <b>{liveSync.hostinger.health?.counts?.exams ?? '—'}</b></div>
+              </div>
+              <div className="text-[10px] text-imperial-400">Deploy Webhook: {liveSync.hostinger.deploymentWebhookConfigured ? 'Configured' : 'Set DEPLOY_WEBHOOK_SECRET in .env'}</div>
+            </div>
+
+            {/* Production DB & Firebase RTDB */}
+            <div className="card space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-serif text-lg font-bold text-imperial-950">Database &amp; Firebase RTDB</span>
+                <span className={liveSync.database.firebase.connected ? 'badge-emerald' : 'badge-amber'}>
+                  {liveSync.database.firebase.connected ? 'REAL-TIME CONNECTED' : `FB: ${liveSync.database.firebase.authMode}`}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div><span className="text-imperial-500">SQL Latency:</span> <b>{liveSync.database.latencyMs} ms</b></div>
+                <div><span className="text-imperial-500">Open Incidents:</span> <b>{liveSync.database.openIncidents}</b></div>
+                <div><span className="text-imperial-500">Firebase Auth:</span> <b className="font-mono">{liveSync.database.firebase.authMode}</b></div>
+                <div><span className="text-imperial-500">Last Backup:</span> <b>{liveSync.database.lastBackup ? fmtTime(liveSync.database.lastBackup.createdAt) : 'None'}</b></div>
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busySync}
+                  onClick={async () => {
+                    setBusySync(true);
+                    try {
+                      const r = await fetch('/api/admin/master/live-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'force_firebase_sync' }) });
+                      const d = await r.json();
+                      if (!r.ok) setError(d.error || 'Sync failed.');
+                      else notify(d.message);
+                      loadLiveSync();
+                    } finally { setBusySync(false); }
+                  }}
+                  className="btn-gold py-1.5 px-3 text-[11px]"
+                >
+                  Force Firebase Sync
+                </button>
+              </div>
+            </div>
+
+            {/* Live Website & Cache */}
+            <div className="card space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-serif text-lg font-bold text-imperial-950">Live Website &amp; Cache</span>
+                <span className={liveSync.liveWebsite.apiHealthy ? 'badge-emerald' : 'badge-amber'}>
+                  {liveSync.liveWebsite.apiHealthy ? 'HEALTHY' : 'CHECK API'}
+                </span>
+              </div>
+              <div className="text-[11px] text-imperial-700 space-y-1">
+                <div><b>Domain:</b> <span className="font-mono">{liveSync.liveWebsite.domain}</span></div>
+                <div><b>Version:</b> <span className="font-mono">{liveSync.liveWebsite.version}</span></div>
+                <div><b>Cache Policy:</b> {liveSync.liveWebsite.cachePolicy}</div>
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busySync}
+                  onClick={async () => {
+                    setBusySync(true);
+                    try {
+                      const r = await fetch('/api/admin/master/live-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'purge_cache' }) });
+                      const d = await r.json();
+                      if (r.ok) notify(d.message);
+                      else setError(d.error || 'Cache purge failed.');
+                      loadLiveSync();
+                    } finally { setBusySync(false); }
+                  }}
+                  className="btn-primary py-1.5 px-3 text-[11px]"
+                >
+                  Purge Live Website Cache
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Change-Classified Real-Time Audit Log */}
+          <div className="table-wrap bg-white">
+            <div className="px-4 py-3 border-b border-ivory-200 font-serif text-lg font-bold text-imperial-950">Change-Classified Real-Time Synchronization Log</div>
+            <table className="w-full text-xs text-left">
+              <thead className="bg-ivory-200 uppercase text-[10px] text-imperial-600">
+                <tr>
+                  <th className="px-4 py-2.5">Timestamp</th>
+                  <th className="px-4 py-2.5">Classification</th>
+                  <th className="px-4 py-2.5">Action / Entity</th>
+                  <th className="px-4 py-2.5">Actor</th>
+                  <th className="px-4 py-2.5">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {(liveSync.classifiedAudit || []).map((row: any) => (
+                  <tr key={row.id}>
+                    <td className="px-4 py-2 whitespace-nowrap text-[11px]">{fmtTime(row.createdAt)}</td>
+                    <td className="px-4 py-2">
+                      <span className={row.category === 'CRITICAL_SECURITY' ? 'badge-amber' : row.category === 'CODE_DEPLOY' ? 'badge-navy' : 'badge-emerald'}>
+                        {row.category.replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 font-mono text-[11px]"><b>{row.action}</b> · {row.entity}</td>
+                    <td className="px-4 py-2 text-imperial-600">{row.actor}</td>
+                    <td className="px-4 py-2"><span className={row.status === 'SUCCESS' ? 'badge-emerald' : 'badge-amber'}>{row.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {view === 'overview' && (<div className="space-y-5">
 
       {/* Live Telemetry KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
@@ -332,6 +506,7 @@ export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => v
           </div>
         )}
       </div>
+      </div>)}
     </div>
   );
 }

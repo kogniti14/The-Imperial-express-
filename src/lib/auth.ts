@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import prisma from './prisma';
 import { broadcastEvent } from './realtime';
 import { scheduleFirebaseAutoSync } from './firebase-rtdb';
+import { invalidatePublicWebsiteCache } from './cache-invalidate';
 
 export const SESSION_COOKIE_NAME = 'ie_session';
 
@@ -307,6 +308,7 @@ export async function writeAuditLog(params: {
       status: params.status || 'SUCCESS',
     });
     scheduleFirebaseAutoSync(params.entity);
+    invalidatePublicWebsiteCache(params.entity);
   } catch {
     // Non-blocking audit logging
   }
