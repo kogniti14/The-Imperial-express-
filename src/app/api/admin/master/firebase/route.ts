@@ -6,6 +6,7 @@ import {
   syncPublicSnapshotToFirebase,
   firebaseRequest,
 } from '@/lib/firebase-rtdb';
+import { backupEncryptedDbToFirebase, getFirebaseVaultStatus } from '@/lib/firebase-vault';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,20 +15,25 @@ export async function GET() {
   if (errorResponse) return errorResponse;
 
   const status = getFirebaseConfigStatus();
-  const probe = status.databaseUrl ? await testFirebaseConnection() : null;
+  const [probe, vault] = status.databaseUrl
+    ? await Promise.all([testFirebaseConnection(), getFirebaseVaultStatus()])
+    : [null, null];
   return NextResponse.json({
     config: status,
     probe,
+    vault,
     safeSyncedNodes: [
       '/public/platform_stats',
       '/public/examinations',
       '/public/announcements',
       '/public/partner_schools',
       '/public/adsense_status',
+      '/public/maintenance_status',
+      '/public/site_config',
       '/admin_metrics/summary',
     ],
     privacyNotice:
-      'Only non-PII public catalog records and aggregate counts are synced to Firebase RTDB. Passwords, hashes, OTPs, student emails, mobile numbers, and payment credentials remain strictly inside your primary relational database.',
+      'Only non-PII public catalog records and aggregate counts are stored under /public. Full disaster-recovery snapshots under /_private_vault/db_snapshot are AES-256-GCM encrypted ciphertext protected by Firebase rules.',
   });
 }
 
@@ -61,6 +67,23 @@ export async function POST(req: Request) {
       await writeAuditLog({
         userId: session.userId,
         action: 'FIREBASE_RTDB_SYNC',
+        entity: 'FirebaseRTDB',
+        details: { ok: res.ok, status: res.status, counts: res.counts, error: res.error },
+        status: res.ok ? 'SUCCESS' : 'FAILED',
+        ipAddress: ip,
+        userAgent: ua,
+      });
+      return NextResponse.json(
+        { success: res.ok, ...res },
+        { status: res.ok ? 200 : res.status === 401 ? 401 : 502 }
+      );
+    }
+
+    if (action === 'backup_vault') {
+      const res = await backupEncryptedDbToFirebase(true);
+      await writeAuditLog({
+        userId: session.userId,
+        action: 'FIREBASE_VAULT_BACKUP',
         entity: 'FirebaseRTDB',
         details: { ok: res.ok, status: res.status, counts: res.counts, error: res.error },
         status: res.ok ? 'SUCCESS' : 'FAILED',

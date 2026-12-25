@@ -258,7 +258,7 @@ export async function syncPublicSnapshotToFirebase() {
       where: { id: 'default' },
     }),
     prisma.systemSetting.findMany({
-      where: { group: { in: ['PUBLIC', 'BRAND', 'SITE_CONTENT'] } },
+      where: { group: { in: ['PUBLIC', 'BRAND', 'SITE_CONTENT', 'GENERAL', 'CONTENT'] } },
       select: { key: true, value: true },
     }),
     prisma.payment.aggregate({ _sum: { amount: true }, where: { status: 'SUCCESS' } }),
@@ -383,10 +383,15 @@ export async function syncPublicSnapshotToFirebase() {
 }
 
 const SYNC_ENTITIES = new Set([
-  'Examination', 'Announcement', 'School', 'StudentProfile', 'Registration',
-  'Payment', 'Result', 'Certificate', 'Award', 'Resource', 'Faq', 'CmsPage',
-  'AdSenseConfig', 'AdSenseUnit', 'SystemSetting', 'SupportTicket', 'BackupRecord',
-  'DeploymentRecord', 'SystemIncident', 'User',
+  'User', 'School', 'SchoolTeacher', 'StudentProfile',
+  'AcademicSession', 'ClassLevel', 'Subject', 'ExamCentre', 'Examination', 'Coupon',
+  'Registration', 'Payment', 'AdmitCard', 'Question', 'ExamQuestion', 'ExamAttempt',
+  'Result', 'CertificateTemplate', 'Certificate', 'Award', 'Resource',
+  'Announcement', 'GalleryItem', 'CmsPage', 'Faq', 'ContactEnquiry',
+  'SupportTicket', 'SupportTicketReply', 'NotificationTemplate',
+  'AdSenseConfig', 'AdSenseUnit', 'AuthSettings',
+  'MaintenanceConfig', 'MaintenanceHistory',
+  'SystemSetting', 'BackupRecord', 'DeploymentRecord', 'SystemIncident',
 ]);
 
 const gSync = globalThis as unknown as { __ieFbSyncTimer?: ReturnType<typeof setTimeout> | null };
@@ -401,10 +406,18 @@ export function scheduleFirebaseAutoSync(entity: string) {
   if (!status.databaseUrl || !status.hasCredentials) return;
 
   if (gSync.__ieFbSyncTimer) clearTimeout(gSync.__ieFbSyncTimer);
-  gSync.__ieFbSyncTimer = setTimeout(() => {
+  gSync.__ieFbSyncTimer = setTimeout(async () => {
     gSync.__ieFbSyncTimer = null;
-    syncPublicSnapshotToFirebase().catch(() => {
+    try {
+      await syncPublicSnapshotToFirebase();
+    } catch {
       // Non-blocking background sync
-    });
+    }
+    try {
+      const { backupEncryptedDbToFirebase } = await import('./firebase-vault');
+      await backupEncryptedDbToFirebase();
+    } catch {
+      // Non-blocking encrypted vault sync
+    }
   }, 2000);
 }

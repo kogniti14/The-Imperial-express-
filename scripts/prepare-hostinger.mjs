@@ -1,57 +1,213 @@
 import { execSync } from 'child_process';
+import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 /**
- * Ensures Prisma schema tables exist automatically during Hostinger / cloud deploys
- * when using SQLite (file:./dev.db), so fresh deploys never crash with missing tables.
- *
- * Also safely bootstraps the initial SUPER_ADMIN account ONLY when the database has
- * zero users AND SUPER_ADMIN_EMAIL + SUPER_ADMIN_PASSWORD are provided via environment variables.
+ * Hostinger / Production Startup Guard:
+ * 1. Safely pushes Prisma schema tables (additive only — NEVER resets or drops data!).
+ * 2. On an EMPTY SQLite database (e.g. fresh Hostinger container after redeploy):
+ *    a) If FIREBASE_SERVICE_ACCOUNT_JSON / FIREBASE_DATABASE_SECRET is set, automatically
+ *       restores the AES-256-GCM encrypted snapshot from /_private_vault/db_snapshot in
+ *       exact foreign-key order so ALL existing users, staff, schools, teachers, students,
+ *       registrations, payments, admit cards, results, certificates & settings survive redeploys!
+ *    b) Ensures the initial SUPER_ADMIN from SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD exists.
+ *    c) Ensures official helpline contact_phone (+91 9217106881) exists if missing.
  */
 const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
-if (dbUrl.startsWith('file:')) {
-  try {
-    console.log('[prepare-hostinger] Syncing SQLite schema via prisma db push...');
-    execSync('npx prisma db push --skip-generate', {
-      stdio: 'inherit',
-      env: { ...process.env, DATABASE_URL: dbUrl },
-    });
-  } catch (err) {
-    console.warn('[prepare-hostinger] Non-fatal schema push warning:', err instanceof Error ? err.message : err);
-  }
-} else {
-  console.log('[prepare-hostinger] External database detected; skipping auto SQLite push.');
+try {
+  console.log(
+    dbUrl.startsWith('file:')
+      ? '[prepare-hostinger] Syncing SQLite schema (additive, no data loss)...'
+      : '[prepare-hostinger] External persistent DB detected; syncing additive schema...'
+  );
+  execSync('npx prisma db push --skip-generate', {
+    stdio: 'inherit',
+    env: { ...process.env, DATABASE_URL: dbUrl },
+  });
+} catch (err) {
+  console.warn('[prepare-hostinger] Non-fatal schema push warning:', err instanceof Error ? err.message : err);
 }
 
-async function bootstrapFirstSuperAdmin() {
-  const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
-  const password = process.env.SUPER_ADMIN_PASSWORD || '';
-  if (!email || password.length < 8) return;
+function getVaultKey() {
+  const secret =
+    process.env.BACKUP_ENCRYPTION_KEY?.trim() ||
+    process.env.JWT_SECRET?.trim() ||
+    'imperial-express-dev-fallback-secret-change-in-production';
+  return crypto.createHash('sha256').update(`ie-vault-v1:${secret}`).digest();
+}
 
-  const prisma = new PrismaClient({
-    datasources: { db: { url: dbUrl } },
-  });
-  try {
-    const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
-    if (existing) return;
-    const passwordHash = await bcrypt.hash(password, 12);
-    await prisma.user.create({
-      data: {
-        email,
-        name: 'Super Administrator – THE IMPERIAL EXPRESS',
-        passwordHash,
-        role: 'SUPER_ADMIN',
-        isActive: true,
-        emailVerified: true,
-      },
+function b64u(s) {
+  return Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function getFirebaseAuthQuery() {
+  const saRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (saRaw) {
+    const sa = JSON.parse(saRaw);
+    const now = Math.floor(Date.now() / 1000);
+    const h = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+    const c = b64u(
+      JSON.stringify({
+        iss: sa.client_email,
+        scope: 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email',
+        aud: 'https://oauth2.googleapis.com/token',
+        iat: now,
+        exp: now + 3600,
+      })
+    );
+    const sig = b64u(crypto.createSign('RSA-SHA256').update(`${h}.${c}`).sign(String(sa.private_key).replace(/\\n/g, '\n')));
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${h}.${c}.${sig}` }),
     });
-    console.log(`[prepare-hostinger] Bootstrapped SUPER_ADMIN account: ${email}`);
+    const tok = await res.json();
+    if (tok.access_token) return `access_token=${encodeURIComponent(tok.access_token)}`;
+  }
+  const secret = process.env.FIREBASE_DATABASE_SECRET?.trim();
+  if (secret) return `auth=${encodeURIComponent(secret)}`;
+  return null;
+}
+
+async function restoreTable(model, rows, uniqueField, label) {
+  if (!Array.isArray(rows) || rows.length === 0) return 0;
+  let restored = 0;
+  for (const row of rows) {
+    try {
+      const keyVal = row[uniqueField];
+      if (keyVal === undefined || keyVal === null) continue;
+      await model.upsert({
+        where: { [uniqueField]: keyVal },
+        update: {},
+        create: row,
+      });
+      restored += 1;
+    } catch (err) {
+      console.warn(`[prepare-hostinger] Skip row in ${label}:`, err instanceof Error ? err.message.split('\n')[0] : err);
+    }
+  }
+  return restored;
+}
+
+async function restoreFromFirebaseVaultIfEmpty(prisma) {
+  if (!dbUrl.startsWith('file:')) return false;
+  const fbUrl = (process.env.FIREBASE_DATABASE_URL || process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '');
+  if (!fbUrl) return false;
+
+  const userCount = await prisma.user.count();
+  if (userCount > 0) return false; // Never overwrite existing data!
+
+  const authQ = await getFirebaseAuthQuery();
+  if (!authQ) return false;
+
+  try {
+    const res = await fetch(`${fbUrl}/_private_vault/db_snapshot.json?${authQ}`);
+    if (!res.ok) return false;
+    const env = await res.json();
+    if (!env?.iv || !env?.tag || !env?.ct) return false;
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getVaultKey(), Buffer.from(env.iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(env.tag, 'base64'));
+    const dec = Buffer.concat([decipher.update(Buffer.from(env.ct, 'base64')), decipher.final()]);
+    const snap = JSON.parse(dec.toString('utf8'));
+    const t = snap?.tables;
+    if (!t) return false;
+
+    // Non-destructive upsert restore in exact foreign-key dependency order (37 tables)
+    const usersN = await restoreTable(prisma.user, t.users, 'id', 'users');
+    await restoreTable(prisma.academicSession, t.academicSessions, 'id', 'academicSessions');
+    await restoreTable(prisma.classLevel, t.classLevels, 'id', 'classLevels');
+    await restoreTable(prisma.subject, t.subjects, 'id', 'subjects');
+    await restoreTable(prisma.examCentre, t.examCentres, 'id', 'examCentres');
+    const examsN = await restoreTable(prisma.examination, t.examinations, 'id', 'examinations');
+    await restoreTable(prisma.coupon, t.coupons, 'id', 'coupons');
+    await restoreTable(prisma.certificateTemplate, t.certificateTemplates, 'id', 'certificateTemplates');
+    await restoreTable(prisma.announcement, t.announcements, 'id', 'announcements');
+    await restoreTable(prisma.galleryItem, t.galleryItems, 'id', 'galleryItems');
+    await restoreTable(prisma.cmsPage, t.cmsPages, 'id', 'cmsPages');
+    await restoreTable(prisma.faq, t.faqs, 'id', 'faqs');
+    await restoreTable(prisma.contactEnquiry, t.contactEnquiries, 'id', 'contactEnquiries');
+    await restoreTable(prisma.notificationTemplate, t.notificationTemplates, 'id', 'notificationTemplates');
+    await restoreTable(prisma.systemSetting, t.systemSettings, 'key', 'systemSettings');
+    await restoreTable(prisma.adSenseConfig, t.adSenseConfigs, 'id', 'adSenseConfigs');
+    await restoreTable(prisma.adSenseUnit, t.adSenseUnits, 'id', 'adSenseUnits');
+    await restoreTable(prisma.adSenseReportSnapshot, t.adSenseReportSnapshots, 'id', 'adSenseReportSnapshots');
+    await restoreTable(prisma.authSettings, t.authSettings, 'id', 'authSettings');
+    await restoreTable(prisma.maintenanceConfig, t.maintenanceConfigs, 'id', 'maintenanceConfigs');
+    await restoreTable(prisma.maintenanceHistory, t.maintenanceHistory, 'id', 'maintenanceHistory');
+
+    // Level 1
+    const schoolsN = await restoreTable(prisma.school, t.schools, 'id', 'schools');
+    await restoreTable(prisma.schoolTeacher, t.schoolTeachers, 'id', 'schoolTeachers');
+    const studentsN = await restoreTable(prisma.studentProfile, t.studentProfiles, 'id', 'studentProfiles');
+    await restoreTable(prisma.question, t.questions, 'id', 'questions');
+    await restoreTable(prisma.supportTicket, t.supportTickets, 'id', 'supportTickets');
+
+    // Level 2
+    await restoreTable(prisma.examQuestion, t.examQuestions, 'id', 'examQuestions');
+    const regsN = await restoreTable(prisma.registration, t.registrations, 'id', 'registrations');
+    await restoreTable(prisma.supportTicketReply, t.supportTicketReplies, 'id', 'supportTicketReplies');
+
+    // Level 3
+    const payN = await restoreTable(prisma.payment, t.payments, 'id', 'payments');
+    await restoreTable(prisma.admitCard, t.admitCards, 'id', 'admitCards');
+    const resN = await restoreTable(prisma.result, t.results, 'id', 'results');
+    await restoreTable(prisma.examAttempt, t.examAttempts, 'id', 'examAttempts');
+
+    // Level 4
+    await restoreTable(prisma.resultAuditLog, t.resultAuditLogs, 'id', 'resultAuditLogs');
+    const certN = await restoreTable(prisma.certificate, t.certificates, 'id', 'certificates');
+    await restoreTable(prisma.award, t.awards, 'id', 'awards');
+    await restoreTable(prisma.resource, t.resources, 'id', 'resources');
+
+    console.log(
+      `[prepare-hostinger] Restored from encrypted Firebase Vault (savedAt=${snap.savedAt}): ` +
+        `users=${usersN}, schools=${schoolsN}, students=${studentsN}, exams=${examsN}, regs=${regsN}, payments=${payN}, results=${resN}, certs=${certN}`
+    );
+    return true;
   } catch (err) {
-    console.warn('[prepare-hostinger] Bootstrap skipped:', err instanceof Error ? err.message : err);
+    console.warn('[prepare-hostinger] Firebase vault restore skipped:', err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+async function runStartupHooks() {
+  const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
+  try {
+    await restoreFromFirebaseVaultIfEmpty(prisma);
+
+    // Bootstrap SUPER_ADMIN from env vars if provided and missing
+    const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+    const password = process.env.SUPER_ADMIN_PASSWORD || '';
+    if (email && password.length >= 8) {
+      const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+      if (!existing) {
+        await prisma.user.create({
+          data: {
+            email,
+            name: 'Super Administrator – THE IMPERIAL EXPRESS',
+            passwordHash: await bcrypt.hash(password, 12),
+            role: 'SUPER_ADMIN',
+            isActive: true,
+            emailVerified: true,
+          },
+        });
+        console.log(`[prepare-hostinger] Bootstrapped SUPER_ADMIN: ${email}`);
+      }
+    }
+
+    // Ensure official contact phone is set if missing
+    await prisma.systemSetting.upsert({
+      where: { key: 'contact_phone' },
+      update: {},
+      create: { key: 'contact_phone', value: '+91 9217106881', group: 'GENERAL', description: 'Official helpline telephone' },
+    });
+  } catch (err) {
+    console.warn('[prepare-hostinger] Startup hook note:', err instanceof Error ? err.message : err);
   } finally {
     await prisma.$disconnect();
   }
 }
 
-bootstrapFirstSuperAdmin().catch(() => {});
+runStartupHooks().catch(() => {});
