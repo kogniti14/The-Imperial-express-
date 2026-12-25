@@ -16,16 +16,26 @@ const sansFont = Plus_Jakarta_Sans({
   variable: '--font-sans',
 });
 
+const gMeta = globalThis as unknown as {
+  __ieAdSenseMetaCache?: { value: string | null; expiresAt: number };
+};
+
 export async function generateMetadata(): Promise<Metadata> {
   let adsenseMeta: string | null = null;
-  try {
-    const cfg = await prisma.adSenseConfig.findUnique({
-      where: { id: 'default' },
-      select: { verificationMetaTag: true, adClientId: true },
-    });
-    adsenseMeta = cfg?.verificationMetaTag || cfg?.adClientId || null;
-  } catch {
-    // Non-blocking during initial build before DB exists
+  const now = Date.now();
+  if (gMeta.__ieAdSenseMetaCache && gMeta.__ieAdSenseMetaCache.expiresAt > now) {
+    adsenseMeta = gMeta.__ieAdSenseMetaCache.value;
+  } else {
+    try {
+      const cfg = await prisma.adSenseConfig.findUnique({
+        where: { id: 'default' },
+        select: { verificationMetaTag: true, adClientId: true },
+      });
+      adsenseMeta = cfg?.verificationMetaTag || cfg?.adClientId || null;
+      gMeta.__ieAdSenseMetaCache = { value: adsenseMeta, expiresAt: now + 60_000 };
+    } catch {
+      // Non-blocking during initial build before DB exists
+    }
   }
 
   return {

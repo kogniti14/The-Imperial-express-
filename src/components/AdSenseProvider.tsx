@@ -68,10 +68,13 @@ export function useAdSense() {
 }
 
 const CONSENT_STORAGE_KEY = 'ie_ad_consent_v1';
+let adsenseClientCache: { data: PublicAdSenseState; expiresAt: number } | null = null;
 
 export function AdSenseProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
-  const [state, setState] = useState<PublicAdSenseState>(DEFAULT_STATE);
+  const [state, setState] = useState<PublicAdSenseState>(
+    () => adsenseClientCache?.data || DEFAULT_STATE
+  );
   const [consent, setConsent] = useState<ConsentValue>(null);
   const [consentChecked, setConsentChecked] = useState(false);
 
@@ -92,10 +95,17 @@ export function AdSenseProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (prohibited) return;
+    if (adsenseClientCache && adsenseClientCache.expiresAt > Date.now()) {
+      setState(adsenseClientCache.data);
+      return;
+    }
     fetch('/api/public/adsense')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d) setState(d);
+        if (d) {
+          adsenseClientCache = { data: d, expiresAt: Date.now() + 60_000 };
+          setState(d);
+        }
       })
       .catch(() => {});
   }, [prohibited]);

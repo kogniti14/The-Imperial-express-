@@ -50,6 +50,13 @@ export async function POST(req: Request) {
     const idUpper = identifier.toUpperCase();
     const digitsOnly = identifier.replace(/\D/g, '');
 
+    if (!checkRateLimit(`login-id:${ip}:${idLower}`, 12, 60_000)) {
+      return NextResponse.json(
+        { error: 'Too many attempts for this account. Please wait a minute and try again.' },
+        { status: 429 }
+      );
+    }
+
     const user = await prisma.user.findFirst({
       where: {
         OR: [

@@ -1,4 +1,6 @@
 import { revalidatePath } from 'next/cache';
+import { invalidateSiteConfigCache } from './site-config';
+import { invalidateMaintenanceCache } from './maintenance';
 
 const PUBLIC_CACHE_ENTITIES = new Set([
   'Examination',
@@ -35,6 +37,8 @@ const KEY_PATHS = [
 ];
 
 export function invalidatePublicWebsiteCache(entity?: string) {
+  if (!entity || entity === 'SystemSetting') invalidateSiteConfigCache();
+  if (!entity || entity === 'MaintenanceConfig' || entity === 'MaintenanceHistory') invalidateMaintenanceCache();
   if (entity && !PUBLIC_CACHE_ENTITIES.has(entity)) return false;
   try {
     revalidatePath('/', 'layout');

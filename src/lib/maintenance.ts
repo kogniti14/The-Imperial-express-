@@ -42,17 +42,41 @@ export async function getOrCreateMaintenanceConfig() {
   });
 }
 
+const gMaintState = globalThis as unknown as {
+  __ieMaintStateCache?: { snap: MaintenanceSnapshot; expiresAt: number };
+};
+const MAINT_STATE_TTL_MS = 5_000;
+
+export function invalidateMaintenanceCache() {
+  gMaintState.__ieMaintStateCache = undefined;
+  const gMw = globalThis as unknown as { __ieMwMaintCache?: { isLocked: boolean; expiresAt: number } };
+  gMw.__ieMwMaintCache = undefined;
+}
+
 /**
  * Evaluates live maintenance state INCLUDING automatic server-side scheduling & auto-shutdown.
- * Persists transitions in the database across restarts and instances.
+ * Uses a fast 5s memory cache (instantly busted on admin updates) to eliminate per-request DB lag.
  */
 export async function evaluateMaintenanceState(): Promise<MaintenanceSnapshot> {
+  const nowMs = Date.now();
+  const cached = gMaintState.__ieMaintStateCache;
+  if (cached && cached.expiresAt > nowMs) {
+    // Re-check scheduled boundary transitions strictly if a future timestamp just passed
+    const startPassed = cached.snap.scheduledStartAt && nowMs >= Date.parse(cached.snap.scheduledStartAt) && !cached.snap.enabled;
+    const endPassed = cached.snap.autoDeactivate && cached.snap.scheduledEndAt && nowMs >= Date.parse(cached.snap.scheduledEndAt) && cached.snap.enabled;
+    if (!startPassed && !endPassed) {
+      return cached.snap;
+    }
+  }
+
   const now = new Date();
   let cfg = await getOrCreateMaintenanceConfig();
 
   // 1. Emergency Lockdown always overrides scheduled windows
   if (cfg.emergencyLockdown) {
-    return toSnapshot(cfg, 'EMERGENCY_ACTIVE', true);
+    const snap = toSnapshot(cfg, 'EMERGENCY_ACTIVE', true);
+    gMaintState.__ieMaintStateCache = { snap, expiresAt: nowMs + MAINT_STATE_TTL_MS };
+    return snap;
   }
 
   // 2. Auto-deactivate if maintenance is ON and autoDeactivate end time has passed
@@ -76,12 +100,17 @@ export async function evaluateMaintenanceState(): Promise<MaintenanceSnapshot> {
       summary: 'Scheduled maintenance completed automatically — website is back ONLINE.',
       status: 'SUCCESS',
     });
-    return toSnapshot(cfg, 'ONLINE', false);
+    invalidateMaintenanceCache();
+    const snap = toSnapshot(cfg, 'ONLINE', false);
+    gMaintState.__ieMaintStateCache = { snap, expiresAt: nowMs + MAINT_STATE_TTL_MS };
+    return snap;
   }
 
   // 3. Manually enabled maintenance
   if (cfg.enabled) {
-    return toSnapshot(cfg, 'MAINTENANCE_ACTIVE', true);
+    const snap = toSnapshot(cfg, 'MAINTENANCE_ACTIVE', true);
+    gMaintState.__ieMaintStateCache = { snap, expiresAt: nowMs + MAINT_STATE_TTL_MS };
+    return snap;
   }
 
   // 4. Scheduled start window reached -> auto-activate!
@@ -107,7 +136,10 @@ export async function evaluateMaintenanceState(): Promise<MaintenanceSnapshot> {
         summary: 'Scheduled maintenance activated automatically — non-Super Admin access locked.',
         status: 'INFO',
       });
-      return toSnapshot(cfg, 'MAINTENANCE_ACTIVE', true);
+      invalidateMaintenanceCache();
+      const snap = toSnapshot(cfg, 'MAINTENANCE_ACTIVE', true);
+      gMaintState.__ieMaintStateCache = { snap, expiresAt: nowMs + MAINT_STATE_TTL_MS };
+      return snap;
     }
     // Past both start & end with autoDeactivate
     if (cfg.autoDeactivate) {
@@ -116,15 +148,21 @@ export async function evaluateMaintenanceState(): Promise<MaintenanceSnapshot> {
         data: { scheduledStartAt: null, scheduledEndAt: null },
       });
     }
-    return toSnapshot(cfg, 'ONLINE', false);
+    const snap = toSnapshot(cfg, 'ONLINE', false);
+    gMaintState.__ieMaintStateCache = { snap, expiresAt: nowMs + MAINT_STATE_TTL_MS };
+    return snap;
   }
 
   // 5. Future scheduled maintenance
   if (cfg.scheduledStartAt && now < cfg.scheduledStartAt) {
-    return toSnapshot(cfg, 'SCHEDULED', false);
+    const snap = toSnapshot(cfg, 'SCHEDULED', false);
+    gMaintState.__ieMaintStateCache = { snap, expiresAt: nowMs + MAINT_STATE_TTL_MS };
+    return snap;
   }
 
-  return toSnapshot(cfg, 'ONLINE', false);
+  const snap = toSnapshot(cfg, 'ONLINE', false);
+  gMaintState.__ieMaintStateCache = { snap, expiresAt: nowMs + MAINT_STATE_TTL_MS };
+  return snap;
 }
 
 function toSnapshot(cfg: any, state: EffectiveMaintenanceState, isLocked: boolean): MaintenanceSnapshot {

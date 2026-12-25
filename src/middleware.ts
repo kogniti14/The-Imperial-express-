@@ -10,6 +10,13 @@ function getSecret() {
   );
 }
 
+// Fast in-memory TTL cache for maintenance status inside the server process.
+// Eliminates loopback HTTP fetch lag on every single page/API request!
+const gMaint = globalThis as unknown as {
+  __ieMwMaintCache?: { isLocked: boolean; expiresAt: number };
+};
+const MAINT_CACHE_TTL_MS = 5_000;
+
 // Essential infrastructure routes that remain operational during Maintenance / Emergency Lockdown
 function isMaintenanceExempt(pathname: string): boolean {
   if (
@@ -22,12 +29,14 @@ function isMaintenanceExempt(pathname: string): boolean {
     pathname === '/sitemap.xml' ||
     pathname === '/maintenance' ||
     pathname === '/login' ||
+    pathname === '/setup' ||
     pathname === '/api/health' ||
     pathname === '/api/webhooks/deploy' ||
     pathname === '/api/payments/webhook' ||
     pathname === '/api/public/maintenance-status' ||
     pathname === '/api/public/auth-config' ||
     pathname === '/api/public/site-config' ||
+    pathname === '/api/public/adsense' ||
     pathname === '/api/auth/login' ||
     pathname === '/api/auth/logout' ||
     pathname === '/api/auth/me' ||
@@ -50,26 +59,38 @@ async function getSessionRole(request: NextRequest): Promise<string | null> {
 }
 
 async function isMaintenanceLocked(request: NextRequest): Promise<boolean> {
-  const port = process.env.PORT || '3000';
-  const candidates = [
-    `http://127.0.0.1:${port}/api/public/maintenance-status`,
-    new URL('/api/public/maintenance-status', request.url).toString(),
-  ];
-
-  for (const statusUrl of candidates) {
-    try {
-      const res = await fetch(statusUrl, {
-        cache: 'no-store',
-        headers: { 'x-maintenance-check': '1' },
-      });
-      if (!res.ok) continue;
-      const data = await res.json();
-      return Boolean(data?.isLocked);
-    } catch {
-      continue;
-    }
+  const now = Date.now();
+  const cached = gMaint.__ieMwMaintCache;
+  if (cached && cached.expiresAt > now) {
+    return cached.isLocked;
   }
-  return false;
+
+  const port = process.env.PORT || '3000';
+  const statusUrl = `http://127.0.0.1:${port}/api/public/maintenance-status`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 800);
+    const res = await fetch(statusUrl, {
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: { 'x-maintenance-check': '1' },
+    }).finally(() => clearTimeout(timer));
+
+    if (res.ok) {
+      const data = await res.json();
+      const locked = Boolean(data?.isLocked);
+      gMaint.__ieMwMaintCache = { isLocked: locked, expiresAt: now + MAINT_CACHE_TTL_MS };
+      return locked;
+    }
+  } catch {
+    // Do NOT stall requests with a slow hairpin HTTPS fallback on every page load
+    // Client-side PublicLayout + backend requireAuth() provide defense-in-depth!
+  }
+
+  // Fallback check: cache briefly (3s) on error so we never hammer loopback during startup
+  gMaint.__ieMwMaintCache = { isLocked: cached?.isLocked ?? false, expiresAt: now + 3_000 };
+  return cached?.isLocked ?? false;
 }
 
 export async function middleware(request: NextRequest) {
@@ -84,10 +105,10 @@ export async function middleware(request: NextRequest) {
   const role = await getSessionRole(request);
   const isSuperAdmin = role === 'SUPER_ADMIN';
 
-  // 1. Check Global Maintenance Mode / Emergency Lockdown (skipping exempt routes & static files)
-  if (!isMaintenanceExempt(pathname)) {
+  // 1. Check Global Maintenance Mode / Emergency Lockdown (fast 5s cached check)
+  if (!isMaintenanceExempt(pathname) && !isSuperAdmin) {
     const locked = await isMaintenanceLocked(request);
-    if (locked && !isSuperAdmin) {
+    if (locked) {
       if (isApi) {
         return NextResponse.json(
           { error: 'Website is currently under maintenance. Only authorized Super Admin access is permitted.' },
@@ -124,5 +145,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|images/).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.png|images/|robots.txt|sitemap.xml|ads.txt).*)'],
 };

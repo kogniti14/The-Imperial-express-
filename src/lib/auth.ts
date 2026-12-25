@@ -6,6 +6,7 @@ import prisma from './prisma';
 import { broadcastEvent } from './realtime';
 import { scheduleFirebaseAutoSync } from './firebase-rtdb';
 import { invalidatePublicWebsiteCache } from './cache-invalidate';
+import { evaluateMaintenanceState } from './maintenance';
 
 export const SESSION_COOKIE_NAME = 'ie_session';
 
@@ -229,13 +230,10 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
       errorResponse: NextResponse.json({ error: 'Your role permissions have changed. Please sign in again.' }, { status: 403 }),
     };
   }
-  // Defense-in-depth: block non-SUPER_ADMIN API access during Maintenance Mode / Emergency Lockdown
+  // Defense-in-depth: block non-SUPER_ADMIN API access during Maintenance Mode / Emergency Lockdown (5s cached)
   if (dbUser.role !== 'SUPER_ADMIN') {
-    const maint = await prisma.maintenanceConfig.findUnique({
-      where: { id: 'default' },
-      select: { enabled: true, emergencyLockdown: true },
-    });
-    if (maint && (maint.enabled || maint.emergencyLockdown)) {
+    const maint = await evaluateMaintenanceState();
+    if (maint.isLocked) {
       return {
         session: null,
         errorResponse: NextResponse.json(

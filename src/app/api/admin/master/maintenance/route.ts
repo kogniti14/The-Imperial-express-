@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireSuperAdmin, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
-import { evaluateMaintenanceState, getOrCreateMaintenanceConfig } from '@/lib/maintenance';
+import { evaluateMaintenanceState, getOrCreateMaintenanceConfig, invalidateMaintenanceCache } from '@/lib/maintenance';
 import { broadcastEvent } from '@/lib/realtime';
 
 export const dynamic = 'force-dynamic';
@@ -65,6 +65,7 @@ export async function POST(req: Request) {
         userAgent: ua,
       });
       broadcastEvent({ type: 'MAINTENANCE_ENABLED', entity: 'MaintenanceConfig', summary: 'Website Maintenance Mode ACTIVATED by Super Admin', status: 'INFO' });
+      invalidateMaintenanceCache();
       return NextResponse.json({ success: true, status: await evaluateMaintenanceState(), message: 'Global Maintenance Mode ACTIVATED. Only Super Admin has access.' });
     }
 
@@ -94,6 +95,7 @@ export async function POST(req: Request) {
         userAgent: ua,
       });
       broadcastEvent({ type: 'MAINTENANCE_DISABLED', entity: 'MaintenanceConfig', summary: 'Website restored ONLINE by Super Admin', status: 'SUCCESS' });
+      invalidateMaintenanceCache();
       return NextResponse.json({ success: true, status: await evaluateMaintenanceState(), message: 'Website is back ONLINE for all visitors.' });
     }
 
@@ -117,6 +119,7 @@ export async function POST(req: Request) {
         userAgent: ua,
       });
       broadcastEvent({ type: 'EMERGENCY_LOCKDOWN', entity: 'MaintenanceConfig', summary: `EMERGENCY LOCKDOWN: ${reason}`, status: 'FAILED' });
+      invalidateMaintenanceCache();
       return NextResponse.json({ success: true, status: await evaluateMaintenanceState(), message: 'EMERGENCY LOCKDOWN ACTIVATED! All non-Super Admin access blocked immediately.' });
     }
 
@@ -152,6 +155,7 @@ export async function POST(req: Request) {
         ipAddress: ip,
         userAgent: ua,
       });
+      invalidateMaintenanceCache();
       return NextResponse.json({ success: true, status: await evaluateMaintenanceState(), message: 'Maintenance window scheduled successfully.' });
     }
 
@@ -166,6 +170,7 @@ export async function POST(req: Request) {
       await prisma.maintenanceHistory.create({
         data: { mode: 'MAINTENANCE', action: 'EXTENDED', reason: `Extended by ${minutes} minutes`, endedAt: newEnd, actor: session.email },
       });
+      invalidateMaintenanceCache();
       return NextResponse.json({ success: true, status: await evaluateMaintenanceState(), message: `Maintenance extended by ${minutes} minutes.` });
     }
 
@@ -192,6 +197,7 @@ export async function POST(req: Request) {
         ipAddress: ip,
         userAgent: ua,
       });
+      invalidateMaintenanceCache();
       return NextResponse.json({ success: true, status: await evaluateMaintenanceState(), message: 'Maintenance page content saved.' });
     }
 

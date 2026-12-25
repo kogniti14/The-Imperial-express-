@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { hashPassword, writeAuditLog, getClientIp, getUserAgent, signSessionToken, attachSessionCookie } from '@/lib/auth';
+import { hashPassword, writeAuditLog, getClientIp, getUserAgent, signSessionToken, attachSessionCookie, checkRateLimit } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,8 +31,13 @@ export async function GET() {
  */
 export async function POST(req: Request) {
   try {
-    const userCount = await prisma.user.count();
-    if (userCount > 0) {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`setup:${ip}`, 10, 60_000)) {
+      return NextResponse.json({ error: 'Too many setup attempts. Please wait a minute.' }, { status: 429 });
+    }
+
+    const preCount = await prisma.user.count();
+    if (preCount > 0) {
       return NextResponse.json(
         { error: 'Initial setup is already completed and permanently locked. Please sign in at /login.' },
         { status: 403 }
@@ -49,18 +54,32 @@ export async function POST(req: Request) {
     }
 
     const email = parsed.data.email.trim().toLowerCase();
-    const user = await prisma.user.create({
-      data: {
-        name: parsed.data.name.trim(),
-        email,
-        passwordHash: await hashPassword(parsed.data.password),
-        role: 'SUPER_ADMIN',
-        isActive: true,
-        emailVerified: true,
-        sessionVersion: 1,
-      },
-      select: { id: true, email: true, name: true, role: true, sessionVersion: true },
+    const passwordHash = await hashPassword(parsed.data.password);
+
+    // Atomic check-and-create inside a transaction to prevent concurrent race conditions
+    const user = await prisma.$transaction(async (tx) => {
+      const count = await tx.user.count();
+      if (count > 0) return null;
+      return tx.user.create({
+        data: {
+          name: parsed.data.name.trim(),
+          email,
+          passwordHash,
+          role: 'SUPER_ADMIN',
+          isActive: true,
+          emailVerified: true,
+          sessionVersion: 1,
+        },
+        select: { id: true, email: true, name: true, role: true, sessionVersion: true },
+      });
     });
+
+    if (!user) {
+      return NextResponse.json(
+        { error: 'Initial setup is already completed and permanently locked. Please sign in at /login.' },
+        { status: 403 }
+      );
+    }
 
     await writeAuditLog({
       userId: user.id,

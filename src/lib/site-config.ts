@@ -50,7 +50,21 @@ export const SITE_CONTENT_DEFAULTS: Record<string, { value: string; group: strin
 
 export type SiteConfig = { [K in keyof typeof SITE_CONTENT_DEFAULTS]: string };
 
+const gSiteCfg = globalThis as unknown as {
+  __ieSiteCfgCache?: { data: SiteConfig; expiresAt: number };
+};
+const SITE_CFG_TTL_MS = 15_000;
+
+export function invalidateSiteConfigCache() {
+  gSiteCfg.__ieSiteCfgCache = undefined;
+}
+
 export async function getSiteConfig(): Promise<SiteConfig> {
+  const now = Date.now();
+  if (gSiteCfg.__ieSiteCfgCache && gSiteCfg.__ieSiteCfgCache.expiresAt > now) {
+    return gSiteCfg.__ieSiteCfgCache.data;
+  }
+
   const keys = Object.keys(SITE_CONTENT_DEFAULTS);
   const map: Record<string, string> = {};
   for (const [k, def] of Object.entries(SITE_CONTENT_DEFAULTS)) {
@@ -61,6 +75,9 @@ export async function getSiteConfig(): Promise<SiteConfig> {
     for (const r of rows) {
       if (r.value) map[r.key] = r.value;
     }
+    const cfg = map as SiteConfig;
+    gSiteCfg.__ieSiteCfgCache = { data: cfg, expiresAt: now + SITE_CFG_TTL_MS };
+    return cfg;
   } catch (err) {
     console.error('getSiteConfig fallback to defaults:', err instanceof Error ? err.message : err);
   }

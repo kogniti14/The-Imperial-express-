@@ -7,7 +7,7 @@ export async function GET() {
   try {
     const snap = await evaluateMaintenanceState();
     return NextResponse.json(snap, {
-      headers: { 'Cache-Control': 'no-store, max-age=0' },
+      headers: { 'Cache-Control': 'public, max-age=5, s-maxage=5, stale-while-revalidate=10' },
     });
   } catch {
     return NextResponse.json(
