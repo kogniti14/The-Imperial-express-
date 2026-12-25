@@ -32,6 +32,13 @@ async function adminCall(payload: Record<string, unknown>) {
 export default function AdminDashboardPage() {
   const router = useRouter();
   const [tab, setTab] = useState('overview');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const requested = new URLSearchParams(window.location.search).get('tab');
+      if (requested) setTab(requested);
+    }
+  }, []);
   const [overview, setOverview] = useState<any>(null);
   const [entityData, setEntityData] = useState<any>(null);
   const [entityTab, setEntityTab] = useState<string>('');

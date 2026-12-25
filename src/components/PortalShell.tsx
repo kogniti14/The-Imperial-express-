@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { BrandCrest } from './BrandCrest';
+import { MaintenanceModeBanner } from './MaintenanceModeBanner';
 import { LogOut, Menu, X, Home, ShieldAlert, ArrowLeftRight } from 'lucide-react';
 
 export interface NavItem {
@@ -38,12 +39,14 @@ export function PortalShell({
     impersonatorEmail?: string | null;
   }>({ active: false });
   const [exitingImp, setExitingImp] = useState(false);
+  const [viewerRole, setViewerRole] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/auth/me')
+    fetch('/api/auth/me', { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => {
         if (!d?.authenticated) return;
+        setViewerRole(d.user?.role || null);
         if (d.impersonated) {
           setImpersonation({
             active: true,
@@ -149,6 +152,14 @@ export function PortalShell({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
+        <MaintenanceModeBanner
+          role={viewerRole}
+          onManage={
+            portalLabel === 'Administration' && viewerRole === 'SUPER_ADMIN'
+              ? () => onTabChange('maintenance')
+              : undefined
+          }
+        />
         {impersonation.active && (
           <div className="bg-amber-600 text-white px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shadow-sm z-40">
             <div className="flex items-center gap-2">

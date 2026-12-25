@@ -3,12 +3,17 @@ import { evaluateMaintenanceState } from '@/lib/maintenance';
 
 export const dynamic = 'force-dynamic';
 
+const NO_CACHE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  Pragma: 'no-cache',
+  'CDN-Cache-Control': 'no-store',
+  'Vercel-CDN-Cache-Control': 'no-store',
+};
+
 export async function GET() {
   try {
     const snap = await evaluateMaintenanceState();
-    return NextResponse.json(snap, {
-      headers: { 'Cache-Control': 'public, max-age=5, s-maxage=5, stale-while-revalidate=10' },
-    });
+    return NextResponse.json(snap, { headers: NO_CACHE_HEADERS });
   } catch {
     return NextResponse.json(
       {
@@ -26,7 +31,7 @@ export async function GET() {
         autoDeactivate: true,
         timezone: 'Asia/Kolkata',
       },
-      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+      { headers: NO_CACHE_HEADERS }
     );
   }
 }

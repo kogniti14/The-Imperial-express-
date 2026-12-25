@@ -73,6 +73,9 @@ export function AdminMaintenancePanel({ notify }: { notify: (msg: string) => voi
     if (!res.ok) setError(d.error || 'Action failed.');
     else {
       if (d.message) notify(d.message);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('ie:maintenance-changed'));
+      }
       load();
     }
   }

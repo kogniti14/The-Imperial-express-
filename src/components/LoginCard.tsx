@@ -50,6 +50,7 @@ export function LoginCard({
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [maintNotice, setMaintNotice] = useState<{ isLocked: boolean; emergencyLockdown: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,6 +59,15 @@ export function LoginCard({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setAuthCfg(d);
+      })
+      .catch(() => {});
+
+    fetch('/api/public/maintenance-status', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.isLocked) {
+          setMaintNotice({ isLocked: true, emergencyLockdown: Boolean(d.emergencyLockdown) });
+        }
       })
       .catch(() => {});
 
@@ -227,6 +237,25 @@ export function LoginCard({
               </div>
             )}
 
+            {maintNotice?.isLocked && (
+              <div
+                className={`mb-4 rounded-xl border p-3 text-xs flex items-start gap-2 ${
+                  maintNotice.emergencyLockdown
+                    ? 'bg-rose-50 border-rose-300 text-rose-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold uppercase tracking-wide">
+                    {maintNotice.emergencyLockdown ? 'Emergency Lockdown Active' : 'Maintenance Mode Is ON'}
+                  </div>
+                  <p className="mt-0.5 leading-snug">
+                    Only authorised <strong>Super Admin</strong> accounts can sign in right now. All public, student, school, and staff access is temporarily paused across web, tablet, and mobile.
+                  </p>
+                </div>
+              </div>
+            )}
             {error && (
               <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" /> <span>{error}</span>
