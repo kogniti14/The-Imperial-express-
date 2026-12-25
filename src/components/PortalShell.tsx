@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { BrandCrest } from './BrandCrest';
-import { LogOut, Menu, X, Home } from 'lucide-react';
+import { LogOut, Menu, X, Home, ShieldAlert, ArrowLeftRight } from 'lucide-react';
 
 export interface NavItem {
   id: string;
@@ -32,6 +32,42 @@ export function PortalShell({
 }) {
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [impersonation, setImpersonation] = useState<{
+    active: boolean;
+    targetEmail?: string;
+    impersonatorEmail?: string | null;
+  }>({ active: false });
+  const [exitingImp, setExitingImp] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d?.authenticated) return;
+        if (d.impersonated) {
+          setImpersonation({
+            active: true,
+            targetEmail: d.user?.email,
+            impersonatorEmail: d.impersonatorEmail,
+          });
+        } else if (d.user?.mustChangePassword) {
+          router.push('/change-password');
+        }
+      })
+      .catch(() => {});
+  }, [router]);
+
+  async function exitImpersonation() {
+    setExitingImp(true);
+    try {
+      const res = await fetch('/api/admin/impersonate/exit', { method: 'POST' });
+      const data = await res.json();
+      router.push(data.redirectTo || '/admin');
+      router.refresh();
+    } finally {
+      setExitingImp(false);
+    }
+  }
 
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -113,6 +149,26 @@ export function PortalShell({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
+        {impersonation.active && (
+          <div className="bg-amber-600 text-white px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shadow-sm z-40">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>
+                AUDITED IMPERSONATION MODE: Viewing as <b>{impersonation.targetEmail}</b> (Super Admin: {impersonation.impersonatorEmail})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={exitImpersonation}
+              disabled={exitingImp}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white text-amber-900 hover:bg-amber-50 px-3 py-1 font-bold transition"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              {exitingImp ? 'Returning…' : 'Exit & Return to Super Admin'}
+            </button>
+          </div>
+        )}
+
         <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-ivory-300 bg-white/95 backdrop-blur px-4 sm:px-6 py-3">
           <div className="flex items-center gap-3 min-w-0">
             <button type="button" onClick={() => setSidebarOpen(true)} className="lg:hidden rounded-lg p-1.5 text-imperial-900 hover:bg-ivory-200">

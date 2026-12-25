@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { getSession, parseCustomPermissions, ROLE_DEFAULT_PERMISSIONS, type UserRole } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 
 export async function GET() {
@@ -15,10 +15,39 @@ export async function GET() {
       email: true,
       mobile: true,
       role: true,
+      isActive: true,
+      mustChangePassword: true,
+      mfaEnabled: true,
+      customPermissions: true,
+      lastLoginAt: true,
+      lastActivityAt: true,
       studentProfile: { select: { id: true, studentUid: true, currentClass: true, schoolName: true } },
       school: { select: { id: true, schoolCode: true, schoolName: true, status: true } },
     },
   });
-  if (!user) return NextResponse.json({ authenticated: false, user: null });
-  return NextResponse.json({ authenticated: true, user });
+  if (!user || (!user.isActive && !session.impersonated)) {
+    return NextResponse.json({ authenticated: false, user: null });
+  }
+  const customPerms = parseCustomPermissions(user.customPermissions);
+  const roleKey = user.role as UserRole;
+  return NextResponse.json({
+    authenticated: true,
+    impersonated: Boolean(session.impersonated),
+    impersonatorEmail: session.impersonatorEmail || null,
+    impersonatorName: session.impersonatorName || null,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      mobile: user.mobile,
+      role: user.role,
+      mustChangePassword: Boolean(user.mustChangePassword),
+      mfaEnabled: Boolean(user.mfaEnabled),
+      permissions: customPerms ?? ROLE_DEFAULT_PERMISSIONS[roleKey] ?? [],
+      lastLoginAt: user.lastLoginAt,
+      lastActivityAt: user.lastActivityAt,
+      studentProfile: user.studentProfile,
+      school: user.school,
+    },
+  });
 }

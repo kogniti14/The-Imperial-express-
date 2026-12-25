@@ -19,8 +19,14 @@ model User {
   otpCode            String?
   otpExpiresAt       DateTime?
   lastLoginAt        DateTime?
+  lastActivityAt     DateTime?
   failedLoginCount   Int       @default(0)
   lockedUntil        DateTime?
+  mustChangePassword Boolean   @default(false)
+  customPermissions  String?   // JSON array of module keys for granular access control
+  suspendedReason    String?
+  mfaEnabled         Boolean   @default(false)
+  mfaSecret          String?   // RFC 6238 TOTP secret (server-side only, never exposed)
   avatarUrl          String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -679,16 +685,25 @@ model SystemSetting {
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  action    String
-  entity    String
-  entityId  String?
-  details   String?
-  ipAddress String?
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  userId         String?
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  targetUserId   String?
+  targetEmail    String?
+  action         String
+  entity         String
+  entityId       String?
+  details        String?
+  previousValues String?
+  newValues      String?
+  status         String   @default("SUCCESS") // SUCCESS | FAILED | BLOCKED | INFO
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
 
   @@index([entity, entityId])
+  @@index([targetUserId])
+  @@index([action])
+  @@index([status])
   @@index([createdAt])
 }

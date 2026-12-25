@@ -7,19 +7,23 @@ import {
   attachSessionCookie,
   checkRateLimit,
   getClientIp,
+  getUserAgent,
   writeAuditLog,
   type UserRole,
 } from '@/lib/auth';
+import { verifyTotpCode } from '@/lib/totp';
 
 const loginSchema = z.object({
   identifier: z.string().min(3, 'Enter your registered email or mobile number'),
   password: z.string().min(4, 'Enter your password'),
+  totpCode: z.string().optional(),
   portal: z.enum(['student', 'school', 'admin', 'any']).optional().default('any'),
 });
 
 export async function POST(req: Request) {
   try {
     const ip = getClientIp(req);
+    const ua = getUserAgent(req);
     if (!checkRateLimit(`login:${ip}`, 25, 60_000)) {
       return NextResponse.json(
         { error: 'Too many login attempts. Please wait a minute and try again.' },
@@ -53,10 +57,31 @@ export async function POST(req: Request) {
     });
 
     if (!user) {
+      await writeAuditLog({
+        targetEmail: idLower,
+        action: 'LOGIN_FAILED',
+        entity: 'User',
+        details: { reason: 'ACCOUNT_NOT_FOUND', portal: parsed.data.portal },
+        status: 'FAILED',
+        ipAddress: ip,
+        userAgent: ua,
+      });
       return NextResponse.json({ error: 'Invalid email, mobile, Student ID, or password.' }, { status: 401 });
     }
 
     if (!user.isActive) {
+      await writeAuditLog({
+        userId: user.id,
+        targetUserId: user.id,
+        targetEmail: user.email,
+        action: 'LOGIN_BLOCKED',
+        entity: 'User',
+        entityId: user.id,
+        details: { reason: user.suspendedReason || 'ACCOUNT_DEACTIVATED', portal: parsed.data.portal },
+        status: 'BLOCKED',
+        ipAddress: ip,
+        userAgent: ua,
+      });
       return NextResponse.json(
         { error: 'Your account has been blocked by the Super Admin. Please contact info@theimperialexpress.com.' },
         { status: 403 }
@@ -64,6 +89,18 @@ export async function POST(req: Request) {
     }
 
     if (user.lockedUntil && user.lockedUntil > new Date()) {
+      await writeAuditLog({
+        userId: user.id,
+        targetUserId: user.id,
+        targetEmail: user.email,
+        action: 'LOGIN_BLOCKED',
+        entity: 'User',
+        entityId: user.id,
+        details: { reason: 'TEMPORARY_LOCKOUT', lockedUntil: user.lockedUntil.toISOString() },
+        status: 'BLOCKED',
+        ipAddress: ip,
+        userAgent: ua,
+      });
       return NextResponse.json(
         { error: 'Account temporarily locked due to repeated failed attempts. Try again shortly.' },
         { status: 423 }
@@ -73,18 +110,40 @@ export async function POST(req: Request) {
     const ok = await verifyPassword(parsed.data.password, user.passwordHash);
     if (!ok) {
       const fails = user.failedLoginCount + 1;
+      const lockedUntil = fails >= 8 ? new Date(Date.now() + 10 * 60_000) : null;
       await prisma.user.update({
         where: { id: user.id },
-        data: {
-          failedLoginCount: fails,
-          lockedUntil: fails >= 8 ? new Date(Date.now() + 10 * 60_000) : null,
-        },
+        data: { failedLoginCount: fails, lockedUntil },
+      });
+      await writeAuditLog({
+        userId: user.id,
+        targetUserId: user.id,
+        targetEmail: user.email,
+        action: 'LOGIN_FAILED',
+        entity: 'User',
+        entityId: user.id,
+        details: { reason: 'INVALID_PASSWORD', failedLoginCount: fails, locked: Boolean(lockedUntil), portal: parsed.data.portal },
+        status: 'FAILED',
+        ipAddress: ip,
+        userAgent: ua,
       });
       return NextResponse.json({ error: 'Invalid email/mobile or password.' }, { status: 401 });
     }
 
     // Strictly block unapproved school accounts on ALL portals
     if (user.role === 'SCHOOL_COORDINATOR' && user.school?.status !== 'APPROVED') {
+      await writeAuditLog({
+        userId: user.id,
+        targetUserId: user.id,
+        targetEmail: user.email,
+        action: 'LOGIN_BLOCKED',
+        entity: 'School',
+        entityId: user.school?.id || user.id,
+        details: { reason: `SCHOOL_STATUS_${user.school?.status || 'UNKNOWN'}` },
+        status: 'BLOCKED',
+        ipAddress: ip,
+        userAgent: ua,
+      });
       return NextResponse.json(
         {
           error:
@@ -104,9 +163,36 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Administrator credentials are required for this portal.' }, { status: 403 });
     }
 
+    // Real RFC 6238 TOTP MFA enforcement (when enabled on the account)
+    if (user.mfaEnabled && user.mfaSecret) {
+      const code = (parsed.data.totpCode || '').trim();
+      if (!code) {
+        return NextResponse.json({
+          mfaRequired: true,
+          message: 'Two-factor authentication is enabled. Enter the 6-digit code from your authenticator app.',
+        });
+      }
+      if (!verifyTotpCode(user.mfaSecret, code, 1)) {
+        await writeAuditLog({
+          userId: user.id,
+          targetUserId: user.id,
+          targetEmail: user.email,
+          action: 'MFA_FAILED',
+          entity: 'User',
+          entityId: user.id,
+          details: { portal: parsed.data.portal },
+          status: 'FAILED',
+          ipAddress: ip,
+          userAgent: ua,
+        });
+        return NextResponse.json({ error: 'Invalid 6-digit authenticator code.', mfaRequired: true }, { status: 401 });
+      }
+    }
+
+    const now = new Date();
     await prisma.user.update({
       where: { id: user.id },
-      data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
+      data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now, lastActivityAt: now },
     });
 
     const token = await signSessionToken({
@@ -120,22 +206,29 @@ export async function POST(req: Request) {
 
     await writeAuditLog({
       userId: user.id,
+      targetUserId: user.id,
+      targetEmail: user.email,
       action: 'LOGIN',
       entity: 'User',
       entityId: user.id,
-      details: { portal: parsed.data.portal },
+      details: { portal: parsed.data.portal, role: user.role, mfaVerified: Boolean(user.mfaEnabled) },
+      status: 'SUCCESS',
       ipAddress: ip,
+      userAgent: ua,
     });
 
-    const redirectTo =
+    const baseRedirect =
       ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role)
         ? '/admin'
         : user.role === 'SCHOOL_COORDINATOR'
         ? '/school'
         : '/student';
 
+    const redirectTo = user.mustChangePassword ? '/change-password' : baseRedirect;
+
     const res = NextResponse.json({
       success: true,
+      mustChangePassword: Boolean(user.mustChangePassword),
       user: {
         id: user.id,
         name: user.name,

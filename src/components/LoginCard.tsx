@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PublicLayout } from './PublicLayout';
 import { BrandLogo } from './BrandCrest';
-import { Lock, Mail, AlertCircle, KeyRound, CheckCircle2 } from 'lucide-react';
+import { Lock, Mail, AlertCircle, KeyRound, CheckCircle2, ShieldCheck } from 'lucide-react';
 
 export function LoginCard({
   portal,
@@ -20,6 +20,8 @@ export function LoginCard({
   const [mode, setMode] = useState<'password' | 'otp'>('password');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpSentMsg, setOtpSentMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -33,11 +35,16 @@ export function LoginCard({
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password, portal }),
+        body: JSON.stringify({ identifier, password, portal, totpCode: mfaRequired ? totpCode : undefined }),
       });
       const data = await res.json();
-      if (!res.ok) setError(data.error || 'Login failed.');
-      else {
+      if (data.mfaRequired && !data.success) {
+        setMfaRequired(true);
+        if (res.ok) setOtpSentMsg(data.message || 'Enter the 6-digit code from your authenticator app.');
+        else setError(data.error || 'Invalid authenticator code.');
+      } else if (!res.ok) {
+        setError(data.error || 'Login failed.');
+      } else {
         router.push(data.redirectTo || '/');
         router.refresh();
       }
@@ -127,6 +134,7 @@ export function LoginCard({
                     <Mail className="h-4 w-4 text-imperial-400 absolute left-3 top-3" />
                     <input
                       required
+                      disabled={mfaRequired}
                       className="input pl-9"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
@@ -138,11 +146,44 @@ export function LoginCard({
                   <label className="label">Password</label>
                   <div className="relative">
                     <Lock className="h-4 w-4 text-imperial-400 absolute left-3 top-3" />
-                    <input required type="password" className="input pl-9" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+                    <input
+                      required
+                      disabled={mfaRequired}
+                      type="password"
+                      className="input pl-9"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                    />
                   </div>
                 </div>
+
+                {mfaRequired && (
+                  <div className="rounded-xl border border-gold-300 bg-gold-50/60 p-3 space-y-2">
+                    <label className="label flex items-center gap-1.5 text-imperial-900">
+                      <ShieldCheck className="h-4 w-4 text-gold-700" /> Authenticator 6-Digit Code (MFA)
+                    </label>
+                    <input
+                      required
+                      maxLength={6}
+                      autoFocus
+                      className="input font-mono text-center tracking-widest text-base"
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => { setMfaRequired(false); setTotpCode(''); setOtpSentMsg(null); setError(null); }}
+                      className="text-[11px] font-semibold text-imperial-600 hover:underline"
+                    >
+                      Use a different account
+                    </button>
+                  </div>
+                )}
+
                 <button type="submit" disabled={loading} className="btn-gold w-full py-2.5">
-                  {loading ? 'Signing in…' : 'Sign In Securely'}
+                  {loading ? 'Verifying…' : mfaRequired ? 'Verify MFA & Sign In' : 'Sign In Securely'}
                 </button>
               </form>
             ) : (

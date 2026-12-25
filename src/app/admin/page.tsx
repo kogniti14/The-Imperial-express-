@@ -14,6 +14,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGri
 import { AdminExamsPanel, AdminQuestionsPanel, AdminResultsPanel, AdminReportsPanel } from '@/components/admin/AdminSubPanels';
 import { AdminCmsPanel } from '@/components/admin/AdminCmsPanel';
 import { AdminSchoolRoster } from '@/components/admin/AdminSchoolRoster';
+import { AdminMasterPanel } from '@/components/admin/AdminMasterPanel';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -71,8 +72,8 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports') {
-        setEntityTab('reports');
+      if (t === 'reports' || t === 'master') {
+        setEntityTab(t);
         return;
       }
       const r = await fetch(`/api/admin/manage?entity=${t}`);
@@ -95,6 +96,7 @@ export default function AdminDashboardPage() {
 
   const a = overview?.analytics || {};
   const navItems: NavItem[] = [
+    ...(overview?.role === 'SUPER_ADMIN' ? [{ id: 'master', label: 'Master Control', icon: ShieldCheck }] : []),
     { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
     { id: 'students', label: 'Students', icon: Users, badge: a.totalStudents },
     { id: 'schools', label: 'Schools', icon: Building2, badge: a.pendingSchools || undefined },
@@ -133,6 +135,11 @@ export default function AdminDashboardPage() {
         <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 shrink-0" /> {toast}
         </div>
+      )}
+
+      {/* 0. MASTER SUPER ADMIN CONTROL */}
+      {tab === 'master' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminMasterPanel notify={notify} />
       )}
 
       {/* 1. ANALYTICS OVERVIEW */}

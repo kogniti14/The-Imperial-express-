@@ -15,8 +15,63 @@ export type UserRole =
   | 'STUDENT'
   | 'PARENT';
 
+export const ALL_ROLES: UserRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'EXAM_MANAGER',
+  'SCHOOL_COORDINATOR',
+  'TEACHER',
+  'STUDENT',
+  'PARENT',
+];
+
 export const ADMIN_ROLES: UserRole[] = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER'];
 export const STAFF_ROLES: UserRole[] = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'];
+
+export const PLATFORM_MODULES = [
+  { key: 'overview', label: 'Analytics Overview' },
+  { key: 'students', label: 'Students Directory' },
+  { key: 'schools', label: 'Schools & Approval' },
+  { key: 'users', label: 'User & Credential Control' },
+  { key: 'examinations', label: 'Examinations' },
+  { key: 'registrations', label: 'Registrations' },
+  { key: 'payments', label: 'Payments & Refunds' },
+  { key: 'admit-cards', label: 'Admit Cards' },
+  { key: 'questions', label: 'Question Bank' },
+  { key: 'results', label: 'Results & Rankings' },
+  { key: 'certificates', label: 'Certificates (Super Admin Issuance)' },
+  { key: 'awards', label: 'Awards & Hall of Fame' },
+  { key: 'resources', label: 'Syllabus & Papers' },
+  { key: 'announcements', label: 'News & Announcements' },
+  { key: 'gallery', label: 'Gallery' },
+  { key: 'cms', label: 'Website CMS' },
+  { key: 'faqs', label: 'FAQs' },
+  { key: 'enquiries', label: 'Contact Enquiries' },
+  { key: 'tickets', label: 'Support Tickets' },
+  { key: 'notifications', label: 'Email & SMS Logs' },
+  { key: 'reports', label: 'Reports & Exports' },
+  { key: 'settings', label: 'System Settings' },
+  { key: 'database', label: 'Database Explorer' },
+  { key: 'audit', label: 'Master Audit Log' },
+] as const;
+
+export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, string[]> = {
+  SUPER_ADMIN: PLATFORM_MODULES.map((m) => m.key),
+  ADMIN: [
+    'overview', 'students', 'schools', 'examinations', 'registrations',
+    'payments', 'admit-cards', 'questions', 'results', 'awards',
+    'resources', 'announcements', 'gallery', 'faqs', 'enquiries', 'tickets',
+    'notifications', 'reports', 'audit',
+  ],
+  EXAM_MANAGER: [
+    'overview', 'students', 'examinations', 'registrations',
+    'admit-cards', 'questions', 'results', 'resources', 'reports',
+  ],
+  TEACHER: ['overview', 'questions', 'results', 'resources'],
+  SCHOOL_COORDINATOR: ['students', 'registrations', 'payments', 'admit-cards', 'results', 'certificates', 'tickets'],
+  STUDENT: ['registrations', 'payments', 'admit-cards', 'results', 'certificates', 'resources', 'tickets'],
+  PARENT: ['registrations', 'payments', 'admit-cards', 'results', 'certificates'],
+};
 
 export interface SessionPayload {
   userId: string;
@@ -25,6 +80,10 @@ export interface SessionPayload {
   role: UserRole;
   schoolId?: string | null;
   studentId?: string | null;
+  impersonated?: boolean;
+  impersonatorId?: string | null;
+  impersonatorEmail?: string | null;
+  impersonatorName?: string | null;
 }
 
 function getJwtSecret(): Uint8Array {
@@ -40,12 +99,16 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
-export async function signSessionToken(payload: SessionPayload): Promise<string> {
+export async function signSessionToken(payload: SessionPayload, expiresIn = '7d'): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('7d')
+    .setExpirationTime(expiresIn)
     .sign(getJwtSecret());
+}
+
+export async function signImpersonationToken(payload: SessionPayload): Promise<string> {
+  return signSessionToken({ ...payload, impersonated: true }, '30m');
 }
 
 export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
@@ -59,6 +122,10 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       role: String(payload.role) as UserRole,
       schoolId: payload.schoolId ? String(payload.schoolId) : null,
       studentId: payload.studentId ? String(payload.studentId) : null,
+      impersonated: Boolean(payload.impersonated),
+      impersonatorId: payload.impersonatorId ? String(payload.impersonatorId) : null,
+      impersonatorEmail: payload.impersonatorEmail ? String(payload.impersonatorEmail) : null,
+      impersonatorName: payload.impersonatorName ? String(payload.impersonatorName) : null,
     };
   } catch {
     return null;
@@ -76,13 +143,13 @@ export async function getSession(): Promise<SessionPayload | null> {
   }
 }
 
-export function attachSessionCookie(res: NextResponse, token: string): NextResponse {
+export function attachSessionCookie(res: NextResponse, token: string, maxAgeSeconds = 60 * 60 * 24 * 7): NextResponse {
   res.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    maxAge: 60 * 60 * 24 * 7,
+    maxAge: maxAgeSeconds,
   });
   return res;
 }
@@ -118,7 +185,7 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
   // Enforce immediate Super Admin discipline block / account deactivation
   const dbUser = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { isActive: true, role: true },
+    select: { isActive: true, role: true, lastActivityAt: true },
   });
   if (!dbUser || !dbUser.isActive) {
     return {
@@ -129,31 +196,79 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
       ),
     };
   }
-  return { session, errorResponse: null };
+  // If role changed in DB while token was issued, enforce live DB role on protected endpoints
+  if (allowedRoles && !allowedRoles.includes(dbUser.role as UserRole)) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json({ error: 'Your role permissions have changed. Please sign in again.' }, { status: 403 }),
+    };
+  }
+  // Throttled live activity tracking (update at most once per minute per user, never during impersonation)
+  if (!session.impersonated) {
+    const now = Date.now();
+    if (!dbUser.lastActivityAt || now - dbUser.lastActivityAt.getTime() > 60_000) {
+      prisma.user.update({ where: { id: session.userId }, data: { lastActivityAt: new Date() } }).catch(() => {});
+    }
+  }
+  return { session: { ...session, role: dbUser.role as UserRole }, errorResponse: null };
+}
+
+export async function requireSuperAdmin() {
+  const auth = await requireAuth(['SUPER_ADMIN']);
+  if (auth.errorResponse) return auth;
+  // Block impersonated sessions from performing Master Super Admin mutations
+  if (auth.session.impersonated) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json({ error: 'Exit impersonation mode before accessing Master Super Admin controls.' }, { status: 403 }),
+    };
+  }
+  return auth;
+}
+
+export function parseCustomPermissions(raw?: string | null): string[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function writeAuditLog(params: {
   userId?: string | null;
+  targetUserId?: string | null;
+  targetEmail?: string | null;
   action: string;
   entity: string;
   entityId?: string | null;
   details?: string | Record<string, unknown>;
+  previousValues?: Record<string, unknown> | string | null;
+  newValues?: Record<string, unknown> | string | null;
+  status?: 'SUCCESS' | 'FAILED' | 'BLOCKED' | 'INFO';
   ipAddress?: string | null;
+  userAgent?: string | null;
 }) {
   try {
+    const serialize = (val: Record<string, unknown> | string | null | undefined) => {
+      if (val === null || val === undefined) return null;
+      return typeof val === 'string' ? val : JSON.stringify(val);
+    };
     await prisma.auditLog.create({
       data: {
         userId: params.userId || null,
+        targetUserId: params.targetUserId || null,
+        targetEmail: params.targetEmail || null,
         action: params.action,
         entity: params.entity,
         entityId: params.entityId || null,
-        details:
-          typeof params.details === 'string'
-            ? params.details
-            : params.details
-            ? JSON.stringify(params.details)
-            : null,
+        details: serialize(params.details),
+        previousValues: serialize(params.previousValues),
+        newValues: serialize(params.newValues),
+        status: params.status || 'SUCCESS',
         ipAddress: params.ipAddress || null,
+        userAgent: params.userAgent ? params.userAgent.slice(0, 300) : null,
       },
     });
   } catch {
@@ -184,4 +299,8 @@ export function getClientIp(req: Request): string {
     req.headers.get('x-real-ip') ||
     'unknown'
   );
+}
+
+export function getUserAgent(req: Request): string {
+  return req.headers.get('user-agent') || 'unknown';
 }

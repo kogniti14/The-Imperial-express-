@@ -1,7 +1,22 @@
 import { NextResponse } from 'next/server';
-import { clearSessionCookie } from '@/lib/auth';
+import { clearSessionCookie, getSession, getClientIp, getUserAgent, writeAuditLog } from '@/lib/auth';
 
-export async function POST() {
+export async function POST(req: Request) {
+  const session = await getSession();
+  if (session) {
+    await writeAuditLog({
+      userId: session.impersonated ? session.impersonatorId : session.userId,
+      targetUserId: session.userId,
+      targetEmail: session.email,
+      action: session.impersonated ? 'IMPERSONATION_END' : 'LOGOUT',
+      entity: 'User',
+      entityId: session.userId,
+      details: session.impersonated ? { reason: 'SIGN_OUT_DURING_IMPERSONATION' } : { role: session.role },
+      status: 'SUCCESS',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
+  }
   const res = NextResponse.json({ success: true });
   return clearSessionCookie(res);
 }
