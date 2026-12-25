@@ -1,5 +1,7 @@
 import { execSync } from 'child_process';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
@@ -15,13 +17,15 @@ import bcrypt from 'bcryptjs';
  *    c) Ensures official helpline contact_phone (+91 9217106881) exists if missing.
  */
 const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
+const localPrismaBin = path.join(process.cwd(), 'node_modules', '.bin', 'prisma');
+const prismaCmd = fs.existsSync(localPrismaBin) ? `"${localPrismaBin}"` : 'npx prisma';
 try {
   console.log(
     dbUrl.startsWith('file:')
       ? '[prepare-hostinger] Syncing SQLite schema (additive, no data loss)...'
       : '[prepare-hostinger] External persistent DB detected; syncing additive schema...'
   );
-  execSync('npx prisma db push --skip-generate', {
+  execSync(`${prismaCmd} db push --skip-generate`, {
     stdio: 'inherit',
     env: { ...process.env, DATABASE_URL: dbUrl },
   });

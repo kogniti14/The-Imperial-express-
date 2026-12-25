@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: production-deploy-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   verify-and-build:
@@ -103,9 +103,7 @@ jobs:
 
             git fetch origin main
             git reset --hard origin/main
-            npm ci
-            npx prisma generate
-            npx prisma db push --skip-generate
+            npm ci --prefer-offline --no-audit --no-fund
             npm run build
 
             if command -v pm2 >/dev/null 2>&1; then

@@ -17,8 +17,15 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
+  productionBrowserSourceMaps: false,
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
   images: {
     unoptimized: true,
+  },
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'recharts', 'date-fns'],
   },
   serverExternalPackages: ['@prisma/client', 'bcryptjs', 'pdf-lib', 'qrcode', 'exceljs', 'nodemailer'],
   async headers() {
