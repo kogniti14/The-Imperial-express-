@@ -59,12 +59,13 @@ async function finalizeAttempt(attemptId: string, status: 'SUBMITTED' | 'AUTO_SU
   });
 }
 
-export async function GET(_req: Request, context: { params: { id: string } }) {
+export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
   const { session, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
 
+  const { id } = await context.params;
   let attempt = await prisma.examAttempt.findUnique({
-    where: { id: context.params.id },
+    where: { id },
     include: {
       examination: true,
       student: { select: { userId: true, fullName: true, currentClass: true } },
@@ -81,7 +82,7 @@ export async function GET(_req: Request, context: { params: { id: string } }) {
   if (attempt.status === 'IN_PROGRESS' && new Date() >= attempt.expiresAt) {
     await finalizeAttempt(attempt.id, 'AUTO_SUBMITTED');
     attempt = await prisma.examAttempt.findUnique({
-      where: { id: context.params.id },
+      where: { id },
       include: {
         examination: true,
         student: { select: { userId: true, fullName: true, currentClass: true } },
@@ -155,12 +156,13 @@ export async function GET(_req: Request, context: { params: { id: string } }) {
   });
 }
 
-export async function PATCH(req: Request, context: { params: { id: string } }) {
+export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   const { session, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
 
+  const { id } = await context.params;
   const attempt = await prisma.examAttempt.findUnique({
-    where: { id: context.params.id },
+    where: { id },
     include: { student: { select: { userId: true } } },
   });
   if (!attempt) return NextResponse.json({ error: 'Not found' }, { status: 404 });

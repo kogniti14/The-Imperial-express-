@@ -13,7 +13,7 @@ const schema = z.object({
   parentMobile: z.string().refine(isValidIndianMobile, 'Enter a valid 10-digit Indian mobile number'),
   email: z.string().email('Enter a valid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters').optional(),
-  parentConsent: z.literal(true, { errorMap: () => ({ message: 'Parental/guardian consent is required for registration.' }) }),
+  parentConsent: z.literal(true, { message: 'Parental/guardian consent is required for registration.' }),
 
   // Step 2: Academic
   currentClass: z.string().min(1, 'Select current class'),

@@ -5,11 +5,20 @@ function interpolate(template: string, vars: Record<string, string | number>): s
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => String(vars[key] ?? ''));
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function buildEmailHtml(body: string): string {
   return `<div style="font-family:Georgia,serif;background:#FAF9F6;padding:28px;border:1px solid #E8E3D5;">
     <div style="background:#0B1730;color:#E2BD59;padding:18px 24px;letter-spacing:2px;font-weight:bold;">THE IMPERIAL EXPRESS</div>
     <div style="background:#FFFFFF;padding:24px;color:#182235;font-family:system-ui,sans-serif;line-height:1.6;">
-      ${body.replace(/\n/g, '<br/>')}
+      ${escapeHtml(body).replace(/\n/g, '<br/>')}
     </div>
     <div style="padding:14px 24px;font-size:12px;color:#52607A;font-family:system-ui,sans-serif;">
       This is an automated communication from The Imperial Express Assessment Council.

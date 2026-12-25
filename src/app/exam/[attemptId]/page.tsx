@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { Clock, Flag, CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
 import { BrandCrest } from '@/components/BrandCrest';
 
-export default function OnlineExamRunner({ params }: { params: { attemptId: string } }) {
+export default function OnlineExamRunner({ params }: { params: Promise<{ attemptId: string }> }) {
+  const { attemptId } = React.use(params);
   const [data, setData] = useState<any>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -16,7 +17,7 @@ export default function OnlineExamRunner({ params }: { params: { attemptId: stri
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/exams/attempt/${params.attemptId}`);
+    const res = await fetch(`/api/exams/attempt/${attemptId}`);
     const json = await res.json();
     if (!res.ok) { setError(json.error || 'Could not load examination session.'); return; }
     setData(json);
@@ -24,20 +25,20 @@ export default function OnlineExamRunner({ params }: { params: { attemptId: stri
     setReview(json.attempt.markedForReview || []);
     const rem = Math.max(0, Math.floor((new Date(json.attempt.expiresAt).getTime() - Date.now()) / 1000));
     setSecondsLeft(rem);
-  }, [params.attemptId]);
+  }, [attemptId]);
 
   useEffect(() => { load(); }, [load]);
 
   const submitExam = useCallback(async () => {
     setSubmitting(true);
-    await fetch(`/api/exams/attempt/${params.attemptId}`, {
+    await fetch(`/api/exams/attempt/${attemptId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'submit' }),
     });
     await load();
     setSubmitting(false);
-  }, [params.attemptId, load]);
+  }, [attemptId, load]);
 
   useEffect(() => {
     if (!data || data.attempt.status !== 'IN_PROGRESS' || secondsLeft === null) return;
@@ -49,7 +50,7 @@ export default function OnlineExamRunner({ params }: { params: { attemptId: stri
   async function selectOption(questionId: string, optionIndex: number) {
     setAnswers((prev) => ({ ...prev, [questionId]: optionIndex }));
     setSaving(true);
-    await fetch(`/api/exams/attempt/${params.attemptId}`, {
+    await fetch(`/api/exams/attempt/${attemptId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ questionId, optionIndex }),
@@ -59,7 +60,7 @@ export default function OnlineExamRunner({ params }: { params: { attemptId: stri
 
   async function toggleReview(questionId: string) {
     setReview((prev) => (prev.includes(questionId) ? prev.filter((id) => id !== questionId) : [...prev, questionId]));
-    await fetch(`/api/exams/attempt/${params.attemptId}`, {
+    await fetch(`/api/exams/attempt/${attemptId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ questionId, toggleReview: true }),

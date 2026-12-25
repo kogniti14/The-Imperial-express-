@@ -17,7 +17,7 @@ export async function GET() {
     ['Arjun Patel', 'arjun.patel@example.edu', 'Suresh Patel', '9876505678', '2013-11-20', 'Male', '8', 'B'],
   ];
 
-  const buffer = buildXlsxBuffer('Students', headers, sampleRows);
+  const buffer = await buildXlsxBuffer('Students', headers, sampleRows);
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 
-export async function GET(_req: Request, context: { params: { code: string } }) {
+export async function GET(_req: Request, context: { params: Promise<{ code: string }> }) {
   try {
-    const code = decodeURIComponent(context.params.code).trim();
+    const { code: rawCode } = await context.params;
+    const code = decodeURIComponent(rawCode).trim();
 
     // 1. Certificate check
     const cert = await prisma.certificate.findFirst({

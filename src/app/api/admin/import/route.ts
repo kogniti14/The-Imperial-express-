@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     const file = formData.get('file') as File | null;
 
     if (!file) return NextResponse.json({ error: 'Upload an Excel (.xlsx) or CSV file.' }, { status: 400 });
-    const rows = parseSpreadsheetBuffer(Buffer.from(await file.arrayBuffer()));
+    const rows = await parseSpreadsheetBuffer(Buffer.from(await file.arrayBuffer()));
     if (rows.length === 0) return NextResponse.json({ error: 'File has no rows.' }, { status: 400 });
 
     if (type === 'questions') {

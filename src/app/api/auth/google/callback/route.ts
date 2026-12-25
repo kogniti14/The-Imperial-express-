@@ -30,7 +30,7 @@ export async function GET(req: Request) {
   try {
     const code = searchParams.get('code');
     const state = searchParams.get('state');
-    const savedState = cookies().get('ie_google_oauth_state')?.value;
+    const savedState = (await cookies()).get('ie_google_oauth_state')?.value;
 
     if (!code || !state || !savedState || state !== savedState) {
       return failRedirect('Google Sign-In state validation failed. Please try again.');

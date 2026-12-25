@@ -9,9 +9,10 @@ import { Calendar, Clock, Award, FileText, Download } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AssessmentDetailPage({ params }: { params: { slug: string } }) {
+export default async function AssessmentDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
   const exam = await prisma.examination.findUnique({
-    where: { slug: params.slug },
+    where: { slug },
     include: { resources: { where: { published: true } } },
   });
   if (!exam) return notFound();

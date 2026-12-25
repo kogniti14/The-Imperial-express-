@@ -1,5 +1,6 @@
 import React from 'react';
 import VerifyClient from '@/components/VerifyClient';
-export default function VerifyCodePage({ params }: { params: { code: string } }) {
-  return <VerifyClient initialCode={decodeURIComponent(params.code)} />;
+export default async function VerifyCodePage({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  return <VerifyClient initialCode={decodeURIComponent(code)} />;
 }

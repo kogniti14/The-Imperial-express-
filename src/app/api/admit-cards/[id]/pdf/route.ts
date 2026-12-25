@@ -4,11 +4,12 @@ import { getSession } from '@/lib/auth';
 import { generateAdmitCardPdf } from '@/lib/pdf';
 import { formatDate } from '@/lib/utils';
 
-export async function GET(req: Request, context: { params: { id: string } }) {
+export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
+    const { id } = await context.params;
     const admit = await prisma.admitCard.findFirst({
       where: {
-        OR: [{ id: context.params.id }, { rollNumber: context.params.id }],
+        OR: [{ id }, { rollNumber: id }],
       },
       include: {
         student: { include: { user: true } },

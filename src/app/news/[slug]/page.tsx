@@ -9,8 +9,9 @@ import { AdSenseSlot } from '@/components/AdSenseSlot';
 
 export const dynamic = 'force-dynamic';
 
-export default async function NewsDetailPage({ params }: { params: { slug: string } }) {
-  const item = await prisma.announcement.findUnique({ where: { slug: params.slug } });
+export default async function NewsDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const item = await prisma.announcement.findUnique({ where: { slug } });
   if (!item) return notFound();
   return (
     <PublicLayout>

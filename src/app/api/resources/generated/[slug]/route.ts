@@ -37,9 +37,9 @@ const RESOURCE_CONTENT: Record<string, { title: string; subtitle: string; sectio
   },
 };
 
-export async function GET(_req: Request, context: { params: { slug: string } }) {
+export async function GET(_req: Request, context: { params: Promise<{ slug: string }> }) {
   try {
-    const slug = context.params.slug;
+    const { slug } = await context.params;
     const matchedRes = await prisma.resource.findFirst({ where: { fileUrl: { endsWith: slug } } });
     if (matchedRes) {
       await prisma.resource.update({ where: { id: matchedRes.id }, data: { downloads: { increment: 1 } } });

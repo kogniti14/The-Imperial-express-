@@ -19,13 +19,13 @@ const VALID_MODULES = new Set<string>(PLATFORM_MODULES.map((m) => m.key));
 
 export async function GET(
   _req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const { errorResponse } = await requireSuperAdmin();
   if (errorResponse) return errorResponse;
 
   try {
-    const userId = params.id;
+    const { id: userId } = await params;
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -280,12 +280,12 @@ export async function GET(
 
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const { session, errorResponse } = await requireSuperAdmin();
   if (errorResponse) return errorResponse;
 
-  const targetId = params.id;
+  const { id: targetId } = await params;
   const ip = getClientIp(req);
   const ua = getUserAgent(req);
 

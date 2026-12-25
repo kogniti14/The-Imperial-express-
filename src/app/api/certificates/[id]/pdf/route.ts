@@ -12,11 +12,12 @@ const CATEGORY_LABELS: Record<string, string> = {
   TEACHER_APPRECIATION: 'Teacher Appreciation Certificate',
 };
 
-export async function GET(req: Request, context: { params: { id: string } }) {
+export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
+    const { id } = await context.params;
     const cert = await prisma.certificate.findFirst({
       where: {
-        OR: [{ id: context.params.id }, { verificationCode: context.params.id }],
+        OR: [{ id }, { verificationCode: id }],
       },
       include: { template: true },
     });

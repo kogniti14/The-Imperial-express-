@@ -20,9 +20,7 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  experimental: {
-    serverComponentsExternalPackages: ['@prisma/client', 'bcryptjs', 'pdf-lib', 'qrcode', 'xlsx', 'nodemailer'],
-  },
+  serverExternalPackages: ['@prisma/client', 'bcryptjs', 'pdf-lib', 'qrcode', 'exceljs', 'nodemailer'],
   async headers() {
     return [
       {

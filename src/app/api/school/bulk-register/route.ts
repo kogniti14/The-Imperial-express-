@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     if (!exam) return NextResponse.json({ error: 'Selected examination not found.' }, { status: 404 });
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const rows = parseSpreadsheetBuffer(buffer);
+    const rows = await parseSpreadsheetBuffer(buffer);
     if (rows.length === 0) {
       return NextResponse.json({ error: 'The uploaded spreadsheet contains no student rows.' }, { status: 400 });
     }
@@ -196,7 +196,7 @@ export async function GET() {
     orderBy: [{ currentClass: 'asc' }, { fullName: 'asc' }],
   });
 
-  const buf = buildXlsxBuffer(
+  const buf = await buildXlsxBuffer(
     'School Students',
     ['Student UID', 'Full Name', 'Email', 'Class', 'Section', 'Parent Name', 'Parent Mobile'],
     students.map((s) => [s.studentUid, s.fullName, s.user.email, s.currentClass, s.section, s.parentName, s.parentMobile])

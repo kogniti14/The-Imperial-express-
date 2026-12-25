@@ -6,14 +6,15 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(
   _req: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const { errorResponse } = await requireAuth(['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER']);
   if (errorResponse) return errorResponse;
 
   try {
+    const { id } = await context.params;
     const school = await prisma.school.findUnique({
-      where: { id: context.params.id },
+      where: { id },
       include: { user: { select: { name: true, email: true } } },
     });
 

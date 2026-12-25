@@ -6,10 +6,11 @@ import { formatDate, formatDateTime } from '@/lib/utils';
 
 export async function GET(
   req: Request,
-  context: { params: { regNumber: string } }
+  context: { params: Promise<{ regNumber: string }> }
 ) {
   try {
-    const regNumber = decodeURIComponent(context.params.regNumber);
+    const { regNumber: rawReg } = await context.params;
+    const regNumber = decodeURIComponent(rawReg);
     const registration = await prisma.registration.findUnique({
       where: { regNumber },
       include: {

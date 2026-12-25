@@ -127,7 +127,7 @@ export async function GET(req: Request) {
     });
   }
 
-  const xlsxBuf = buildXlsxBuffer(title, headers, rows);
+  const xlsxBuf = await buildXlsxBuffer(title, headers, rows);
   return new NextResponse(new Uint8Array(xlsxBuf), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
