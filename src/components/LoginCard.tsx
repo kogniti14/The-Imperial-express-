@@ -83,19 +83,30 @@ export function LoginCard({
           totpCode: mfaRequired ? totpCode : undefined,
         }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        setError(
+          res.status === 404
+            ? 'Login API returned 404. Ensure Hostinger is running this app as a Node.js / Next.js server (npm run start), not static files.'
+            : `Authentication server returned an unexpected response (HTTP ${res.status}). Check /api/health and server logs.`
+        );
+        return;
+      }
       if (data.mfaRequired && !data.success) {
         setMfaRequired(true);
         if (res.ok) setStatusMsg(data.message || 'Enter the 6-digit code from your authenticator app.');
         else setError(data.error || 'Invalid authenticator code.');
       } else if (!res.ok) {
-        setError(data.error || 'Login failed.');
+        setError(data.error || `Login failed (HTTP ${res.status}).`);
       } else {
         router.push(data.redirectTo || '/');
         router.refresh();
       }
-    } catch {
-      setError('Unable to reach authentication server.');
+    } catch (err) {
+      setError(`Unable to reach authentication server (${err instanceof Error ? err.message : 'network error'}). Check /api/health.`);
     } finally {
       setLoading(false);
     }
