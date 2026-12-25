@@ -15,6 +15,7 @@ build
 # Database
 prisma/*.db
 prisma/*.db-journal
+backups/
 
 # Uploads (runtime generated)
 uploads/

@@ -17,6 +17,7 @@ import { AdminSchoolRoster } from '@/components/admin/AdminSchoolRoster';
 import { AdminMasterPanel } from '@/components/admin/AdminMasterPanel';
 import { AdminMonetizationPanel } from '@/components/admin/AdminMonetizationPanel';
 import { AdminAuthSettingsPanel } from '@/components/admin/AdminAuthSettingsPanel';
+import { AdminSystemControlPanel } from '@/components/admin/AdminSystemControlPanel';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -74,7 +75,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control') {
         setEntityTab(t);
         return;
       }
@@ -100,6 +101,7 @@ export default function AdminDashboardPage() {
   const navItems: NavItem[] = [
     ...(overview?.role === 'SUPER_ADMIN'
       ? [
+          { id: 'system-control', label: 'System Control Center', icon: BarChart3 },
           { id: 'master', label: 'Master Control', icon: ShieldCheck },
           { id: 'auth-settings', label: 'Auth & Security', icon: UserCog },
           { id: 'monetization', label: 'Monetization (AdSense)', icon: CreditCard },
@@ -145,7 +147,12 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* 0. MASTER SUPER ADMIN CONTROL */}
+      {/* 0. SYSTEM CONTROL CENTER (SUPER ADMIN ONLY) */}
+      {tab === 'system-control' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminSystemControlPanel notify={notify} />
+      )}
+
+      {/* 0A. MASTER SUPER ADMIN CONTROL */}
       {tab === 'master' && overview?.role === 'SUPER_ADMIN' && (
         <AdminMasterPanel notify={notify} />
       )}

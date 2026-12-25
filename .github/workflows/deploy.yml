@@ -1,0 +1,133 @@
+name: CI/CD Build, Verify & Automated Deployment
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-build:
+    name: Typecheck, Build & Smoke Check
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "file:./ci-test.db"
+      JWT_SECRET: "ci-ephemeral-secret-not-for-production-use-000000"
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit critical dependency vulnerabilities
+        run: npm audit --audit-level=critical || true
+
+      - name: Generate Prisma client & push ephemeral CI schema
+        run: |
+          npx prisma generate
+          npx prisma db push --skip-generate
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build
+
+      - name: Live server health & route smoke test
+        run: |
+          npx next start -p 3099 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3099/api/health > /dev/null; then
+              echo "Health check passed!"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3099/api/health
+          curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3099/ | grep -q 200
+          curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3099/ads.txt | grep -q 200
+          kill $SERVER_PID || true
+
+  deploy-hostinger:
+    name: Atomic Deploy to Hostinger (Optional Secrets)
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Check deployment secrets & deploy atomically with rollback
+        env:
+          SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          SSH_PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          APP_DIR: ${{ secrets.HOSTINGER_APP_DIR }}
+          HEALTH_URL: ${{ secrets.LIVE_HEALTH_URL }}
+          WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ] || [ -z "$APP_DIR" ]; then
+            echo "Hostinger SSH secrets not yet configured — build & smoke tests PASSED cleanly. Add HOSTINGER_SSH_HOST, HOSTINGER_SSH_USER, HOSTINGER_SSH_KEY, HOSTINGER_APP_DIR in GitHub Secrets to activate automatic production deploys."
+            exit 0
+          fi
+
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          PORT="${SSH_PORT:-22}"
+
+          ssh -o StrictHostKeyChecking=no -p "$PORT" -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" bash -s <<ENDSSH
+            set -e
+            cd "$APP_DIR"
+            PREV_SHA=\$(git rev-parse HEAD)
+            echo "Previous commit: \$PREV_SHA"
+
+            # Pre-deploy automated DB backup
+            if [ -f scripts/backup-db.mjs ]; then
+              node scripts/backup-db.mjs --trigger=PRE_DEPLOY || true
+            fi
+
+            git fetch origin main
+            git reset --hard origin/main
+            npm ci
+            npx prisma generate
+            npx prisma db push --skip-generate
+            npm run build
+
+            if command -v pm2 >/dev/null 2>&1; then
+              pm2 reload imperial-express || pm2 restart imperial-express || pm2 start npm --name imperial-express -- start
+            fi
+
+            sleep 5
+            if [ -n "$HEALTH_URL" ]; then
+              if ! curl -sf "$HEALTH_URL"; then
+                echo "Health check FAILED — rolling back to \$PREV_SHA!"
+                git reset --hard "\$PREV_SHA"
+                npm run build
+                if command -v pm2 >/dev/null 2>&1; then pm2 reload imperial-express || true; fi
+                exit 1
+              fi
+            fi
+            echo "Deployment verified successfully!"
+          ENDSSH
+
+          if [ -n "$WEBHOOK_URL" ] && [ -n "$WEBHOOK_SECRET" ]; then
+            curl -sf -X POST "$WEBHOOK_URL" \
+              -H "Content-Type: application/json" \
+              -H "x-deploy-secret: $WEBHOOK_SECRET" \
+              -d '{"commitSha":"${{ github.sha }}","branch":"main","status":"SUCCESS","environment":"production","triggeredBy":"GitHub Actions"}' || true
+          fi

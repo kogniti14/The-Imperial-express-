@@ -3,6 +3,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import prisma from './prisma';
+import { broadcastEvent } from './realtime';
 
 export const SESSION_COOKIE_NAME = 'ie_session';
 
@@ -281,6 +282,12 @@ export async function writeAuditLog(params: {
         ipAddress: params.ipAddress || null,
         userAgent: params.userAgent ? params.userAgent.slice(0, 300) : null,
       },
+    });
+    broadcastEvent({
+      type: params.action,
+      entity: params.entity,
+      summary: `${params.action} on ${params.entity}${params.targetEmail ? ` (${params.targetEmail})` : ''}`,
+      status: params.status || 'SUCCESS',
     });
   } catch {
     // Non-blocking audit logging

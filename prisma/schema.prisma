@@ -825,3 +825,48 @@ model PasswordResetToken {
   @@index([userId])
   @@index([expiresAt])
 }
+
+model SystemIncident {
+  id         String    @id @default(cuid())
+  severity   String    @default("ERROR") // INFO | WARNING | ERROR | CRITICAL
+  source     String
+  title      String
+  message    String
+  stackTrace String?
+  status     String    @default("OPEN") // OPEN | INVESTIGATING | RESOLVED
+  resolvedAt DateTime?
+  resolvedBy String?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, createdAt])
+}
+
+model BackupRecord {
+  id         String   @id @default(cuid())
+  fileName   String
+  filePath   String
+  sizeBytes  Int      @default(0)
+  checksum   String?
+  trigger    String   @default("MANUAL") // MANUAL | SCHEDULED | PRE_DEPLOY
+  status     String   @default("SUCCESS") // SUCCESS | FAILED
+  error      String?
+  createdBy  String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model DeploymentRecord {
+  id          String   @id @default(cuid())
+  commitSha   String
+  branch      String   @default("main")
+  message     String?
+  environment String   @default("production")
+  status      String   @default("SUCCESS") // RUNNING | SUCCESS | FAILED | ROLLED_BACK
+  durationMs  Int?
+  triggeredBy String?
+  details     String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
