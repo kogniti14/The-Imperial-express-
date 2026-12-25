@@ -81,7 +81,7 @@ async function getFirebaseAuthQueryOrToken(): Promise<{ query: string; authMode:
         token: tokenJson.access_token,
         expiresAt: Date.now() + Number(tokenJson.expires_in || 3600) * 1000,
       };
-      return { query: `access_token=${encodeURIComponent(tokenJson.access_token)}`, authMode: 'SERVICE_ACCOUNT' };
+      return { query: `access_token=${encodeURIComponent(cachedAccessToken.token)}`, authMode: 'SERVICE_ACCOUNT' };
     } catch (err) {
       return {
         query: '',
@@ -180,7 +180,7 @@ export async function testFirebaseConnection() {
 }
 
 /**
- * Syncs ONLY safe, non-PII public catalog data and aggregate platform metrics to Firebase RTDB.
+ * Syncs ALL safe, non-PII public catalog data and aggregate platform metrics to Firebase RTDB.
  * NEVER writes passwords, hashes, OTPs, emails, mobiles, student PII, or payment credentials.
  */
 export async function syncPublicSnapshotToFirebase() {
@@ -196,7 +196,13 @@ export async function syncPublicSnapshotToFirebase() {
     exams,
     announcements,
     schools,
+    awards,
+    faqs,
+    resources,
     adSense,
+    settings,
+    paidRevenueAgg,
+    openIncidents,
   ] = await Promise.all([
     prisma.examination.count({ where: { status: 'PUBLISHED' } }),
     prisma.school.count({ where: { status: 'APPROVED' } }),
@@ -209,51 +215,50 @@ export async function syncPublicSnapshotToFirebase() {
     prisma.examination.findMany({
       where: { status: 'PUBLISHED' },
       select: {
-        id: true,
-        code: true,
-        slug: true,
-        title: true,
-        shortTitle: true,
-        subject: true,
-        fee: true,
-        examDate: true,
-        durationMinutes: true,
-        totalMarks: true,
-        examMode: true,
-        eligibleClasses: true,
+        id: true, code: true, slug: true, title: true, shortTitle: true, subject: true,
+        fee: true, examDate: true, durationMinutes: true, totalMarks: true, examMode: true,
+        eligibleClasses: true, resultsPublished: true, admitCardsPublished: true,
       },
       orderBy: { examDate: 'asc' },
     }),
     prisma.announcement.findMany({
       where: { published: true },
-      select: {
-        id: true,
-        title: true,
-        slug: true,
-        category: true,
-        summary: true,
-        important: true,
-        pinned: true,
-        publishedAt: true,
-      },
+      select: { id: true, title: true, slug: true, category: true, summary: true, important: true, pinned: true, publishedAt: true },
       orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }],
-      take: 25,
+      take: 30,
     }),
     prisma.school.findMany({
       where: { status: 'APPROVED' },
-      select: {
-        schoolCode: true,
-        schoolName: true,
-        city: true,
-        state: true,
-        schoolBoard: true,
-      },
+      select: { schoolCode: true, schoolName: true, city: true, state: true, schoolBoard: true },
       orderBy: { schoolName: 'asc' },
+    }),
+    prisma.award.findMany({
+      where: { approved: true },
+      select: { id: true, title: true, studentName: true, schoolName: true, classLevel: true, examinationName: true, category: true, rank: true, medal: true, academicSession: true },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    }),
+    prisma.faq.findMany({
+      where: { published: true },
+      select: { id: true, category: true, question: true, answer: true, sortOrder: true },
+      orderBy: { sortOrder: 'asc' },
+    }),
+    prisma.resource.findMany({
+      where: { published: true },
+      select: { id: true, title: true, category: true, classLevel: true, subject: true, fileName: true, downloads: true },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
     }),
     prisma.adSenseConfig.findUnique({
       where: { id: 'default' },
-      select: { approvalStatus: true, adsEnabled: true, updatedAt: true },
+      select: { approvalStatus: true, adsEnabled: true, autoAdsEnabled: true, updatedAt: true },
     }),
+    prisma.systemSetting.findMany({
+      where: { group: { in: ['PUBLIC', 'BRAND', 'SITE_CONTENT'] } },
+      select: { key: true, value: true },
+    }),
+    prisma.payment.aggregate({ _sum: { amount: true }, where: { status: 'SUCCESS' } }),
+    prisma.systemIncident.count({ where: { status: 'OPEN' } }),
   ]);
 
   const nowIso = new Date().toISOString();
@@ -272,50 +277,47 @@ export async function syncPublicSnapshotToFirebase() {
         exams.map((e) => [
           e.code,
           {
-            id: e.id,
-            code: e.code,
-            slug: e.slug,
-            title: e.title,
-            shortTitle: e.shortTitle,
-            subject: e.subject,
-            fee: e.fee,
-            examDate: e.examDate.toISOString(),
-            durationMinutes: e.durationMinutes,
-            totalMarks: e.totalMarks,
-            examMode: e.examMode,
-            eligibleClasses: e.eligibleClasses,
+            id: e.id, code: e.code, slug: e.slug, title: e.title, shortTitle: e.shortTitle,
+            subject: e.subject, fee: e.fee, examDate: e.examDate.toISOString(),
+            durationMinutes: e.durationMinutes, totalMarks: e.totalMarks, examMode: e.examMode,
+            eligibleClasses: e.eligibleClasses, resultsPublished: e.resultsPublished,
+            admitCardsPublished: e.admitCardsPublished,
           },
         ])
       ),
       announcements: Object.fromEntries(
         announcements.map((a) => [
           a.id,
-          {
-            title: a.title,
-            slug: a.slug,
-            category: a.category,
-            summary: a.summary,
-            important: a.important,
-            pinned: a.pinned,
-            publishedAt: a.publishedAt.toISOString(),
-          },
+          { title: a.title, slug: a.slug, category: a.category, summary: a.summary, important: a.important, pinned: a.pinned, publishedAt: a.publishedAt.toISOString() },
         ])
       ),
       partner_schools: Object.fromEntries(
         schools.map((s) => [
           s.schoolCode,
-          {
-            schoolCode: s.schoolCode,
-            schoolName: s.schoolName,
-            city: s.city,
-            state: s.state,
-            schoolBoard: s.schoolBoard,
-          },
+          { schoolCode: s.schoolCode, schoolName: s.schoolName, city: s.city, state: s.state, schoolBoard: s.schoolBoard },
         ])
+      ),
+      awards: Object.fromEntries(
+        awards.map((aw) => [
+          aw.id,
+          { title: aw.title, studentName: aw.studentName, schoolName: aw.schoolName, classLevel: aw.classLevel, examinationName: aw.examinationName, category: aw.category, rank: aw.rank, medal: aw.medal, academicSession: aw.academicSession },
+        ])
+      ),
+      faqs: Object.fromEntries(
+        faqs.map((f) => [f.id, { category: f.category, question: f.question, answer: f.answer, sortOrder: f.sortOrder }])
+      ),
+      resources: Object.fromEntries(
+        resources.map((r) => [r.id, { title: r.title, category: r.category, classLevel: r.classLevel, subject: r.subject, fileName: r.fileName, downloads: r.downloads }])
+      ),
+      site_config: Object.fromEntries(
+        settings
+          .filter((s) => !/(SECRET|PASSWORD|TOKEN|KEY|PASS)/i.test(s.key))
+          .map((s) => [s.key, s.value])
       ),
       adsense_status: {
         approvalStatus: adSense?.approvalStatus || 'NOT_CONNECTED',
         adsEnabled: Boolean(adSense?.approvalStatus === 'APPROVED' && adSense?.adsEnabled),
+        autoAdsEnabled: Boolean(adSense?.approvalStatus === 'APPROVED' && adSense?.autoAdsEnabled),
         updatedAt: nowIso,
       },
     },
@@ -329,6 +331,8 @@ export async function syncPublicSnapshotToFirebase() {
         verifiedCertificates,
         publishedResults,
         openTickets,
+        openIncidents,
+        totalRevenueINR: paidRevenueAgg._sum.amount || 0,
         syncedAt: nowIso,
       },
     },
@@ -344,11 +348,41 @@ export async function syncPublicSnapshotToFirebase() {
       examinations: exams.length,
       announcements: announcements.length,
       partnerSchools: schools.length,
+      awards: awards.length,
+      faqs: faqs.length,
+      resources: resources.length,
     },
     error: res.ok
       ? null
       : res.status === 401
-      ? 'Permission denied (401). Add FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_DATABASE_SECRET to .env to authorize server-side writes to your Firebase Realtime Database.'
+      ? 'Permission denied (401). Add FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_DATABASE_SECRET to .env to authorize server-side writes.'
       : res.error || 'Sync failed.',
   };
+}
+
+const SYNC_ENTITIES = new Set([
+  'Examination', 'Announcement', 'School', 'StudentProfile', 'Registration',
+  'Payment', 'Result', 'Certificate', 'Award', 'Resource', 'Faq', 'CmsPage',
+  'AdSenseConfig', 'AdSenseUnit', 'SystemSetting', 'SupportTicket', 'BackupRecord',
+  'DeploymentRecord', 'SystemIncident', 'User',
+]);
+
+const gSync = globalThis as unknown as { __ieFbSyncTimer?: ReturnType<typeof setTimeout> | null };
+
+/**
+ * Debounced (2s) real-time background mirror to Firebase RTDB whenever key DB entities change.
+ * Non-blocking and safe — never throws into user requests.
+ */
+export function scheduleFirebaseAutoSync(entity: string) {
+  if (!SYNC_ENTITIES.has(entity)) return;
+  const status = getFirebaseConfigStatus();
+  if (!status.databaseUrl || !status.hasCredentials) return;
+
+  if (gSync.__ieFbSyncTimer) clearTimeout(gSync.__ieFbSyncTimer);
+  gSync.__ieFbSyncTimer = setTimeout(() => {
+    gSync.__ieFbSyncTimer = null;
+    syncPublicSnapshotToFirebase().catch(() => {
+      // Non-blocking background sync
+    });
+  }, 2000);
 }

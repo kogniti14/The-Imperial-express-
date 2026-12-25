@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import prisma from './prisma';
 import { broadcastEvent } from './realtime';
+import { scheduleFirebaseAutoSync } from './firebase-rtdb';
 
 export const SESSION_COOKIE_NAME = 'ie_session';
 
@@ -289,6 +290,7 @@ export async function writeAuditLog(params: {
       summary: `${params.action} on ${params.entity}${params.targetEmail ? ` (${params.targetEmail})` : ''}`,
       status: params.status || 'SUCCESS',
     });
+    scheduleFirebaseAutoSync(params.entity);
   } catch {
     // Non-blocking audit logging
   }
