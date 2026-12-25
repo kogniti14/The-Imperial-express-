@@ -10,7 +10,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
   const [siteConfig, setSiteConfig] = useState<Record<string, string> | undefined>(undefined);
 
   useEffect(() => {
-    fetch('/api/public/site-config')
+    fetch('/api/public/site-config', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.values) setSiteConfig(d.values);

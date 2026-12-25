@@ -196,7 +196,15 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
     where: { id: session.userId },
     select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true },
   });
-  if (!dbUser || !dbUser.isActive) {
+  if (!dbUser) {
+    const res = NextResponse.json(
+      { error: 'Your session expired because your account record was not found (e.g. fresh deployment database). Please sign in again.' },
+      { status: 401 }
+    );
+    clearSessionCookie(res);
+    return { session: null, errorResponse: res };
+  }
+  if (!dbUser.isActive) {
     return {
       session: null,
       errorResponse: NextResponse.json(

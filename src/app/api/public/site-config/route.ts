@@ -5,5 +5,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const values = await getSiteConfig();
-  return NextResponse.json({ values });
+  return NextResponse.json(
+    { values },
+    { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+  );
 }

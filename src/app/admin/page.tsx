@@ -690,7 +690,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
           {overview?.role === 'SUPER_ADMIN' && (
-            <form onSubmit={async (e) => { e.preventDefault(); const r = await adminCall({ entity: 'users', action: 'create', data: quickForm }); if (r.success) { notify('Staff user created!'); setQuickForm({}); loadTab('users'); } else notify(r.error || 'Error'); }} className="card grid sm:grid-cols-5 gap-3">
+            <form onSubmit={async (e) => { e.preventDefault(); const r = await adminCall({ entity: 'users', action: 'create', data: quickForm }); if (r.success) { notify('Staff user created & assigned!'); if (r.generatedPassword && r.item) { setTempCred({ email: r.item.email, name: r.item.name, tempPassword: r.generatedPassword }); } setQuickForm({}); loadTab('users'); } else notify(r.error || 'Error creating staff user'); }} className="card grid sm:grid-cols-5 gap-3">
               <input required className="input" placeholder="Full Name" value={quickForm.name || ''} onChange={(e) => setQuickForm({ ...quickForm, name: e.target.value })} />
               <input required type="email" className="input" placeholder="Email" value={quickForm.email || ''} onChange={(e) => setQuickForm({ ...quickForm, email: e.target.value })} />
               <input className="input" type="password" placeholder="Initial Password (min 8)" value={quickForm.password || ''} onChange={(e) => setQuickForm({ ...quickForm, password: e.target.value })} />

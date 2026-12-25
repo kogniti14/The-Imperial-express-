@@ -886,14 +886,29 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Only the Super Admin can manage user credentials, lockouts, and access.' }, { status: 403 });
       }
       if (action === 'toggle_active') {
+        const nextActive = Boolean(data.isActive);
+        if (id === session.userId && !nextActive) {
+          return NextResponse.json({ error: 'You cannot block or deactivate your own active Super Admin account.' }, { status: 400 });
+        }
+        if (!nextActive) {
+          const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+          if (target?.role === 'SUPER_ADMIN') {
+            const count = await prisma.user.count({ where: { role: 'SUPER_ADMIN', isActive: true } });
+            if (count <= 1) {
+              return NextResponse.json({ error: 'Cannot block the last active Super Admin account.' }, { status: 400 });
+            }
+          }
+        }
         const updated = await prisma.user.update({
           where: { id },
-          data: { isActive: Boolean(data.isActive) },
+          data: { isActive: nextActive },
           select: { id: true, email: true, isActive: true },
         });
         await writeAuditLog({
           userId: session.userId,
-          action: data.isActive ? 'USER_UNBLOCKED' : 'USER_BLOCKED',
+          targetUserId: id,
+          targetEmail: updated.email,
+          action: nextActive ? 'USER_UNBLOCKED' : 'USER_BLOCKED',
           entity: 'User',
           entityId: id,
           details: { email: updated.email },
@@ -966,19 +981,34 @@ export async function POST(req: Request) {
         });
         return NextResponse.json({ success: true, item: updated });
       }
+      const cleanEmail = String(data.email || '').toLowerCase().trim();
+      const cleanName = String(data.name || '').trim();
+      const cleanPw = String(data.password || '').trim();
+      if (!cleanName || !cleanEmail) {
+        return NextResponse.json({ error: 'Full name and email address are required.' }, { status: 400 });
+      }
+      if (cleanPw && cleanPw.length < 8) {
+        return NextResponse.json({ error: 'Initial password must be at least 8 characters long.' }, { status: 400 });
+      }
+      const existingUser = await prisma.user.findUnique({ where: { email: cleanEmail }, select: { id: true } });
+      if (existingUser) {
+        return NextResponse.json({ error: `An account with email ${cleanEmail} already exists.` }, { status: 409 });
+      }
+      const initialPw = cleanPw || crypto.randomBytes(8).toString('base64url');
       const user = await prisma.user.create({
         data: {
-          name: data.name,
-          email: String(data.email).toLowerCase().trim(),
-          mobile: data.mobile || null,
+          name: cleanName,
+          email: cleanEmail,
+          mobile: data.mobile ? String(data.mobile).trim() : null,
           role: data.role || 'EXAM_MANAGER',
-          passwordHash: await hashPassword(data.password || 'Imperial@2026'),
+          passwordHash: await hashPassword(initialPw),
           emailVerified: true,
+          mustChangePassword: !cleanPw,
         },
         select: { id: true, name: true, email: true, role: true },
       });
-      await writeAuditLog({ userId: session.userId, action: 'STAFF_USER_CREATED', entity: 'User', entityId: user.id, details: { email: user.email, role: user.role } });
-      return NextResponse.json({ success: true, item: user });
+      await writeAuditLog({ userId: session.userId, targetUserId: user.id, targetEmail: user.email, action: 'STAFF_USER_CREATED', entity: 'User', entityId: user.id, details: { email: user.email, role: user.role } });
+      return NextResponse.json({ success: true, item: user, generatedPassword: cleanPw ? undefined : initialPw });
     }
 
     // SYSTEM SETTINGS, COUPONS, CLASSES, SUBJECTS, CENTRES — STRICTLY SUPER_ADMIN ONLY
@@ -994,6 +1024,12 @@ export async function POST(req: Request) {
           where: { key: data.key },
           update: { value: String(data.value) },
           create: { key: data.key, value: String(data.value), group: data.group || 'GENERAL' },
+        });
+        await writeAuditLog({
+          userId: session.userId,
+          action: 'SETTING_UPDATED',
+          entity: 'SystemSetting',
+          details: { key: data.key },
         });
         return NextResponse.json({ success: true });
       }
