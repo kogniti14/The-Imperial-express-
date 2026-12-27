@@ -8,6 +8,10 @@ import { Trophy } from 'lucide-react';
 interface MeritRow {
   id: string;
   studentName: string;
+  schoolId?: string | null;
+  schoolCode?: string | null;
+  schoolLogoStatus?: string | null;
+  schoolLogoUrl?: string | null;
   schoolName: string;
   city: string;
   state: string;
@@ -77,7 +81,25 @@ export default function RankingsPage() {
                     <tr key={r.id} className="hover:bg-gold-50/40">
                       <td className="px-4 py-3.5 font-serif text-lg font-bold text-imperial-950">#{r.nationalRank ?? '—'}</td>
                       <td className="px-4 py-3.5 font-semibold text-imperial-950">{r.studentName}</td>
-                      <td className="px-4 py-3.5 text-imperial-600 text-xs">{r.schoolName}<br /><span className="text-imperial-400">{r.city}, {r.state}</span></td>
+                      <td className="px-4 py-3.5 text-imperial-600 text-xs">
+                        <div className="flex items-center gap-2.5">
+                          {r.schoolLogoUrl && r.schoolLogoStatus === 'APPROVED' ? (
+                            <img
+                              src={r.schoolLogoUrl}
+                              alt={r.schoolName}
+                              className="h-8 w-8 rounded-lg border border-gold-300 bg-white p-0.5 object-contain shrink-0"
+                            />
+                          ) : (
+                            <div className="h-8 w-8 rounded-lg border border-dashed border-amber-300 bg-amber-50 flex items-center justify-center text-[7px] font-bold text-amber-700 shrink-0 text-center leading-tight">
+                              LOGO PND
+                            </div>
+                          )}
+                          <div>
+                            <div className="font-semibold text-imperial-900">{r.schoolName}</div>
+                            <div className="text-imperial-400">{r.city}, {r.state}{r.schoolCode ? ` · ${r.schoolCode}` : ''}</div>
+                          </div>
+                        </div>
+                      </td>
                       <td className="px-4 py-3.5 font-medium">Class {r.classLevel}</td>
                       <td className="px-4 py-3.5"><span className="badge-navy">{r.examCode}</span></td>
                       <td className="px-4 py-3.5 font-bold text-imperial-950">{r.percentage}% <span className="text-xs text-imperial-500 font-normal">({r.marksObtained}/{r.totalMarks})</span></td>

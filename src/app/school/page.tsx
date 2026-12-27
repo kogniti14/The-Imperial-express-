@@ -8,6 +8,8 @@ import {
   CreditCard, IdCard, Calendar, Trophy, Award, Bell, LifeBuoy, CheckCircle2, AlertCircle, GraduationCap, Plus, Trash2,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { DualBrandHeader } from '@/components/DualBrandHeader';
+import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -23,6 +25,8 @@ export default function SchoolDashboardPage() {
   const [uploading, setUploading] = useState(false);
   const [profileForm, setProfileForm] = useState<any>({});
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+  const [logoUploadUri, setLogoUploadUri] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [teacherForm, setTeacherForm] = useState({ fullName: '', email: '', mobile: '', designation: 'Olympiad Coordinator', subject: 'Mathematics', experienceYears: '5', cooperationNote: '' });
   const [ticketForm, setTicketForm] = useState({ subject: '', category: 'SCHOOL', message: '' });
 
@@ -328,6 +332,64 @@ export default function SchoolDashboardPage() {
 
       {tab === 'profile' && (
         <div className="space-y-6 max-w-2xl">
+          <div className="card space-y-4 border-gold-300">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-2xl font-bold text-imperial-950">School Logo &amp; Automatic Dual Branding</h2>
+                <p className="text-xs text-imperial-600">
+                  Your approved logo automatically appears alongside THE IMPERIAL EXPRESS logo on all Admit Cards, ID Cards, Result Cards, Attendance Sheets, and Certificates issued for your registered students.
+                </p>
+              </div>
+              <DualBrandHeader
+                schoolId={school.id}
+                schoolName={school.schoolName}
+                schoolCode={school.schoolCode}
+                schoolLogoStatus={school.logoStatus}
+                schoolLogoUrl={school.logoStatus === 'APPROVED' && school.hasLogo ? `/api/schools/${encodeURIComponent(school.id)}/logo?v=${school.logoVersion || 0}` : null}
+                size="md"
+                theme="light"
+              />
+            </div>
+            <SchoolLogoUploader
+              value={logoUploadUri}
+              onChange={setLogoUploadUri}
+              label="Upload or Replace Official School Logo"
+              helper="Uploads require Super Admin verification before becoming active on new documents. Previously issued documents always preserve their original logo."
+            />
+            {logoUploadUri && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={uploadingLogo}
+                  onClick={async () => {
+                    setUploadingLogo(true);
+                    setErr(null);
+                    try {
+                      const res = await fetch(`/api/schools/${encodeURIComponent(school.id)}/logo`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'upload', logoDataUri: logoUploadUri, reason: 'School coordinator logo upload' }),
+                      });
+                      const json = await res.json();
+                      if (res.ok) {
+                        setMsg(json.message || 'School logo submitted for verification!');
+                        setLogoUploadUri('');
+                        load();
+                      } else {
+                        setErr(json.error || 'Could not upload logo.');
+                      }
+                    } finally {
+                      setUploadingLogo(false);
+                    }
+                  }}
+                  className="btn-gold text-xs"
+                >
+                  {uploadingLogo ? 'Submitting…' : 'Submit School Logo for Verification'}
+                </button>
+              </div>
+            )}
+          </div>
+
           <form onSubmit={saveProfile} className="card space-y-4">
             <h2 className="font-serif text-2xl font-bold text-imperial-950">School Profile</h2>
             <div className="grid sm:grid-cols-2 gap-4">

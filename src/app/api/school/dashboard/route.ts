@@ -66,8 +66,10 @@ export async function GET() {
     }),
   ]);
 
+  const { logoData, ...safeSchool } = school;
+
   return NextResponse.json({
-    school,
+    school: { ...safeSchool, hasLogo: Boolean(logoData) },
     students,
     teachers,
     registrations,

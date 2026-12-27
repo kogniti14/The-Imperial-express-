@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { PublicLayout } from '@/components/PublicLayout';
 import { PageHero } from '@/components/PageHero';
 import { ShieldCheck, ShieldX, Search, Download } from 'lucide-react';
+import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { formatDate } from '@/lib/utils';
 
 export default function VerifyClient({ initialCode = '' }: { initialCode?: string }) {
@@ -79,6 +80,19 @@ export default function VerifyClient({ initialCode = '' }: { initialCode?: strin
                 )}
                 <div className="flex-1 space-y-3">
                   <div>
+                    {data.branding && (
+                      <div className="mb-3">
+                        <DualBrandHeader
+                          schoolId={data.branding.schoolId}
+                          schoolName={data.branding.schoolName}
+                          schoolCode={data.branding.schoolCode}
+                          schoolLogoStatus={data.branding.logoStatus}
+                          schoolLogoUrl={data.branding.logoUrl}
+                          size="sm"
+                          theme="light"
+                        />
+                      </div>
+                    )}
                     <span className={data.valid ? 'badge-emerald' : 'badge-rose'}>
                       {data.valid ? 'AUTHENTIC & VERIFIED' : 'REVOKED / NOT CONFIRMED'} • {data.type}
                     </span>

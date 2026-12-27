@@ -3,6 +3,10 @@ import prisma from '@/lib/prisma';
 import { requireAuth, writeAuditLog } from '@/lib/auth';
 import { generateRollNumber, randomToken } from '@/lib/utils';
 import { sendEmailNotification } from '@/lib/notifications';
+import {
+  assertDualBrandingReadyForIssuance,
+  SCHOOL_LOGO_PENDING_MESSAGE,
+} from '@/lib/school-branding';
 
 export async function POST(req: Request) {
   const { session, errorResponse } = await requireAuth(['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER']);
@@ -19,20 +23,88 @@ export async function POST(req: Request) {
 
       const regs = await prisma.registration.findMany({
         where: { examinationId, status: 'APPROVED', paymentStatus: 'PAID' },
-        include: { student: { include: { user: true } }, admitCard: true },
+        include: {
+          student: {
+            include: {
+              user: true,
+              school: { select: { id: true, schoolCode: true, schoolName: true } },
+            },
+          },
+          admitCard: true,
+        },
       });
 
       const centres = await prisma.examCentre.findMany({ where: { isActive: true } });
       let created = 0;
+      const blockedSchools = new Set<string>();
       let seq = (await prisma.admitCard.count({ where: { examinationId } })) + 1;
 
       for (const r of regs) {
+        const effSchoolId = r.student.schoolId || r.schoolId;
+
         if (r.admitCard) {
           if (publish !== undefined) {
-            await prisma.admitCard.update({ where: { id: r.admitCard.id }, data: { published: Boolean(publish) } });
+            if (Boolean(publish) && effSchoolId && !r.admitCard.schoolLogoData) {
+              const check = await assertDualBrandingReadyForIssuance(effSchoolId);
+              if (!check.ok) {
+                blockedSchools.add(check.branding.schoolName || effSchoolId);
+                continue;
+              }
+              await prisma.admitCard.update({
+                where: { id: r.admitCard.id },
+                data: {
+                  published: true,
+                  schoolId: effSchoolId,
+                  schoolLogoData: check.branding.logoData,
+                  schoolLogoVersion: check.branding.logoVersion,
+                  schoolLogoSha256: check.branding.logoSha256,
+                  issuedSchoolName: r.student.school?.schoolName || r.student.schoolName,
+                  issuedSchoolCode: r.student.school?.schoolCode || null,
+                },
+              });
+            } else {
+              await prisma.admitCard.update({
+                where: { id: r.admitCard.id },
+                data: { published: Boolean(publish) },
+              });
+            }
           }
           continue;
         }
+
+        // Strict dual-branding check before generating/publishing new admit cards
+        let snap: {
+          schoolId: string | null;
+          schoolLogoData: string | null;
+          schoolLogoVersion: number | null;
+          schoolLogoSha256: string | null;
+          issuedSchoolName: string | null;
+          issuedSchoolCode: string | null;
+        } = {
+          schoolId: effSchoolId,
+          schoolLogoData: null,
+          schoolLogoVersion: null,
+          schoolLogoSha256: null,
+          issuedSchoolName: r.student.school?.schoolName || r.student.schoolName,
+          issuedSchoolCode: r.student.school?.schoolCode || null,
+        };
+
+        if (effSchoolId && Boolean(publish)) {
+          const check = await assertDualBrandingReadyForIssuance(effSchoolId);
+          if (!check.ok) {
+            blockedSchools.add(check.branding.schoolName || effSchoolId);
+            continue;
+          }
+          snap = {
+            schoolId: effSchoolId,
+            schoolLogoData: check.branding.logoData,
+            schoolLogoVersion: check.branding.logoVersion,
+            schoolLogoSha256: check.branding.logoSha256,
+            issuedSchoolName: check.branding.schoolName || r.student.schoolName,
+            issuedSchoolCode: check.branding.schoolCode,
+          };
+        }
+
         const assignedCentreId = centreId || centres[seq % Math.max(centres.length, 1)]?.id || null;
         const rollNumber = generateRollNumber(exam.code, r.classLevel, seq);
         await prisma.admitCard.create({
@@ -45,6 +117,7 @@ export async function POST(req: Request) {
             seatNumber: `H-${String(seq).padStart(3, '0')}`,
             qrCodeToken: `IEQ-${exam.code}-${randomToken(8)}`,
             published: Boolean(publish),
+            ...snap,
           },
         });
         seq += 1;
@@ -68,16 +141,50 @@ export async function POST(req: Request) {
         action: 'ADMIT_CARDS_GENERATED',
         entity: 'AdmitCard',
         entityId: examinationId,
-        details: { created, publish },
+        details: { created, publish, blockedSchools: Array.from(blockedSchools) },
       });
 
-      return NextResponse.json({ success: true, created, totalEligible: regs.length });
+      return NextResponse.json({
+        success: true,
+        created,
+        totalEligible: regs.length,
+        blockedCount: blockedSchools.size,
+        ...(blockedSchools.size > 0
+          ? { warning: `${SCHOOL_LOGO_PENDING_MESSAGE} for: ${Array.from(blockedSchools).join(', ')}` }
+          : {}),
+      });
     }
 
     if (action === 'toggle_publish' && body.admitCardId) {
+      const existing = await prisma.admitCard.findUnique({
+        where: { id: body.admitCardId },
+        include: { student: { select: { schoolId: true, schoolName: true } } },
+      });
+      if (!existing) return NextResponse.json({ error: 'Admit card not found.' }, { status: 404 });
+
+      let extra: Record<string, any> = {};
+      if (Boolean(publish) && (existing.student.schoolId || existing.schoolId) && !existing.schoolLogoData) {
+        const effSchoolId = existing.student.schoolId || existing.schoolId;
+        const check = await assertDualBrandingReadyForIssuance(effSchoolId);
+        if (!check.ok) {
+          return NextResponse.json(
+            { error: check.error, code: 'SCHOOL_LOGO_PENDING_VERIFICATION' },
+            { status: check.status }
+          );
+        }
+        extra = {
+          schoolId: effSchoolId,
+          schoolLogoData: check.branding.logoData,
+          schoolLogoVersion: check.branding.logoVersion,
+          schoolLogoSha256: check.branding.logoSha256,
+          issuedSchoolName: check.branding.schoolName || existing.student.schoolName,
+          issuedSchoolCode: check.branding.schoolCode,
+        };
+      }
+
       const updated = await prisma.admitCard.update({
         where: { id: body.admitCardId },
-        data: { published: Boolean(publish) },
+        data: { published: Boolean(publish), ...extra },
       });
       return NextResponse.json({ success: true, admitCard: updated });
     }
@@ -94,7 +201,7 @@ export async function GET() {
   if (errorResponse) return errorResponse;
   const admitCards = await prisma.admitCard.findMany({
     include: {
-      student: { select: { fullName: true, studentUid: true, schoolName: true } },
+      student: { select: { fullName: true, studentUid: true, schoolName: true, schoolId: true } },
       examination: { select: { shortTitle: true, title: true } },
       centre: { select: { name: true, city: true } },
       registration: { select: { regNumber: true, classLevel: true } },

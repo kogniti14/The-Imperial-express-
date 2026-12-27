@@ -20,6 +20,7 @@ import { AdminAuthSettingsPanel } from '@/components/admin/AdminAuthSettingsPane
 import { AdminSystemControlPanel } from '@/components/admin/AdminSystemControlPanel';
 import { AdminMaintenancePanel } from '@/components/admin/AdminMaintenancePanel';
 import { AdminAttendancePanel } from '@/components/admin/AdminAttendancePanel';
+import { AdminSchoolLogoPanel } from '@/components/admin/AdminSchoolLogoPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -101,7 +102,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding') {
         setEntityTab(t);
         return;
       }
@@ -137,6 +138,7 @@ export default function AdminDashboardPage() {
     { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
     { id: 'students', label: 'Students', icon: Users, badge: a.totalStudents },
     { id: 'schools', label: 'Schools', icon: Building2, badge: a.pendingSchools || undefined },
+    { id: 'branding', label: 'Dual Branding & Logos', icon: ShieldCheck },
     { id: 'users', label: 'All Users & Accounts', icon: UserCog },
     { id: 'examinations', label: 'Examinations', icon: BookOpen },
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
@@ -203,6 +205,11 @@ export default function AdminDashboardPage() {
       {/* 0D. ATTENDANCE MANAGEMENT */}
       {tab === 'attendance' && (
         <AdminAttendancePanel notify={notify} />
+      )}
+
+      {/* 0E. SCHOOL-WISE AUTOMATIC DUAL BRANDING & LOGOS */}
+      {tab === 'branding' && (
+        <AdminSchoolLogoPanel notify={notify} />
       )}
 
       {/* 1. ANALYTICS OVERVIEW */}

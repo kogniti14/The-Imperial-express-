@@ -83,6 +83,16 @@ model School {
   coordinatorEmail     String?
   coordinatorContact   String?
   logoUrl              String?
+  logoData             String?
+  logoMimeType         String?
+  logoSizeBytes        Int?
+  logoStatus           String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  logoRemarks          String?
+  logoUploadedAt       DateTime?
+  logoApprovedAt       DateTime?
+  logoApprovedById     String?
+  logoApprovedByName   String?
+  logoVersion          Int       @default(0)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -97,6 +107,7 @@ model School {
   photos               SchoolPhoto[]
   documents            SchoolDocument[]
   verificationHistory  SchoolVerificationHistory[]
+  logoHistory          SchoolLogoHistory[]
 
   @@index([status])
   @@index([state, district])
@@ -357,8 +368,14 @@ model AdmitCard {
   seatNumber      String?
   qrCodeToken     String    @unique
   published       Boolean   @default(false)
-  downloadedCount Int       @default(0)
-  generatedAt     DateTime  @default(now())
+  schoolId          String?
+  schoolLogoData    String?
+  schoolLogoVersion Int?
+  schoolLogoSha256  String?
+  issuedSchoolName  String?
+  issuedSchoolCode  String?
+  downloadedCount   Int       @default(0)
+  generatedAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   @@index([examinationId, published])
@@ -453,6 +470,9 @@ model Result {
   achievementCategory String?
   status              String    @default("PASS") // PASS | FAIL | ABSENT | MERIT | DISTINCTION
   published           Boolean   @default(false)
+  schoolLogoData      String?
+  schoolLogoVersion   Int?
+  schoolLogoSha256    String?
   publishedAt         DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -522,6 +542,12 @@ model Certificate {
   issueDate         DateTime  @default(now())
   revoked           Boolean   @default(false)
   revokedReason     String?
+  schoolLogoData    String?
+  schoolLogoVersion Int?
+  schoolLogoSha256  String?
+  brandingStatus    String?   // DUAL_BRANDED | IMPERIAL_ONLY
+  reissuedFromId    String?
+  reissuedReason    String?
   downloadCount     Int       @default(0)
   createdAt         DateTime  @default(now())
 
@@ -738,11 +764,55 @@ model AuditLog {
   @@index([createdAt])
 }
 
+model SchoolPhoto {
+  id         String   @id @default(cuid())
+  schoolId   String
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  category   String   // FRONT_VIEW | ENTRANCE | CLASSROOM_1 | CLASSROOM_2 | CAMPUS | COMPUTER_LAB | LIBRARY | SCIENCE_LAB | PLAYGROUND
+  label      String
+  fileData   String
+  mimeType   String   @default("image/jpeg")
+  sizeBytes  Int      @default(0)
+  status     String   @default("PENDING") // PENDING | VERIFIED | REJECTED
+  remarks    String?
+  uploadedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
+  @@unique([schoolId, category])
+  @@index([schoolId])
+}
 
+model SchoolDocument {
+  id         String   @id @default(cuid())
+  schoolId   String
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  docType    String   // REGISTRATION_CERT | UDISE_SUPPORT | AFFILIATION_CERT | PRINCIPAL_AUTH_LETTER | OTHER
+  label      String
+  fileName   String
+  fileData   String
+  mimeType   String   @default("application/pdf")
+  sizeBytes  Int      @default(0)
+  status     String   @default("PENDING") // PENDING | VERIFIED | REJECTED
+  remarks    String?
+  uploadedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
+  @@index([schoolId, docType])
+}
 
+model SchoolVerificationHistory {
+  id             String   @id @default(cuid())
+  schoolId       String
+  school         School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  previousStatus String?
+  newStatus      String
+  remarks        String?
+  actorId        String?
+  actorName      String?
+  createdAt      DateTime @default(now())
 
+  @@index([schoolId, createdAt])
+}
 
 model AdSenseConfig {
   id                    String    @id @default("default")
@@ -886,12 +956,6 @@ model BackupRecord {
   @@index([createdAt])
 }
 
-
-
-
-
-
-
 model DeploymentRecord {
   id          String   @id @default(cuid())
   commitSha   String
@@ -906,12 +970,6 @@ model DeploymentRecord {
 
   @@index([createdAt])
 }
-
-
-
-
-
-
 
 model MaintenanceConfig {
   id                String    @id @default("default")
@@ -985,52 +1043,20 @@ model StudentPhotoHistory {
   @@index([studentId, createdAt])
 }
 
-model SchoolPhoto {
+model SchoolLogoHistory {
   id         String   @id @default(cuid())
   schoolId   String
   school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  category   String   // FRONT_VIEW | ENTRANCE | CLASSROOM_1 | CLASSROOM_2 | CAMPUS | COMPUTER_LAB | LIBRARY | SCIENCE_LAB | PLAYGROUND
-  label      String
-  fileData   String
-  mimeType   String   @default("image/jpeg")
+  version    Int
+  logoData   String
+  mimeType   String   @default("image/png")
   sizeBytes  Int      @default(0)
-  status     String   @default("PENDING") // PENDING | VERIFIED | REJECTED
-  remarks    String?
-  uploadedAt DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  sha256     String
+  status     String   @default("UPLOADED") // UPLOADED | APPROVED | REJECTED | REPLACED
+  reason     String?
+  actorId    String?
+  actorName  String?
+  createdAt  DateTime @default(now())
 
-  @@unique([schoolId, category])
-  @@index([schoolId])
-}
-
-model SchoolDocument {
-  id         String   @id @default(cuid())
-  schoolId   String
-  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  docType    String   // REGISTRATION_CERT | UDISE_SUPPORT | AFFILIATION_CERT | PRINCIPAL_AUTH_LETTER | OTHER
-  label      String
-  fileName   String
-  fileData   String
-  mimeType   String   @default("application/pdf")
-  sizeBytes  Int      @default(0)
-  status     String   @default("PENDING") // PENDING | VERIFIED | REJECTED
-  remarks    String?
-  uploadedAt DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  @@index([schoolId, docType])
-}
-
-model SchoolVerificationHistory {
-  id             String   @id @default(cuid())
-  schoolId       String
-  school         School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  previousStatus String?
-  newStatus      String
-  remarks        String?
-  actorId        String?
-  actorName      String?
-  createdAt      DateTime @default(now())
-
-  @@index([schoolId, createdAt])
+  @@index([schoolId, version])
 }

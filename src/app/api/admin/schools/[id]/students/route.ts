@@ -56,7 +56,8 @@ export async function GET(
       }),
     ]);
 
-    return NextResponse.json({ school, students, teachers });
+    const { logoData, ...safeSchool } = school;
+    return NextResponse.json({ school: { ...safeSchool, hasLogo: Boolean(logoData) }, students, teachers });
   } catch (err) {
     console.error('School roster fetch error:', err);
     return NextResponse.json({ error: 'Unable to load school students.' }, { status: 500 });

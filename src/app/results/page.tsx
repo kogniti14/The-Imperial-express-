@@ -4,9 +4,16 @@ import React, { useState } from 'react';
 import { PublicLayout } from '@/components/PublicLayout';
 import { PageHero } from '@/components/PageHero';
 import { Search, Award, Download, CheckCircle2, AlertCircle } from 'lucide-react';
+import { DualBrandHeader } from '@/components/DualBrandHeader';
 
 interface ResultData {
+  id: string;
+  studentUid?: string;
   studentName: string;
+  schoolId?: string | null;
+  schoolCode?: string | null;
+  schoolLogoStatus?: string | null;
+  schoolLogoUrl?: string | null;
   schoolName: string;
   city: string;
   state: string;
@@ -102,7 +109,17 @@ export default function ResultsPage() {
 
           {result && (
             <div className="card border-2 border-gold-400 p-0 overflow-hidden shadow-imperial-lg">
-              <div className="bg-imperial-950 text-ivory-50 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-imperial-950 text-ivory-50 p-6 space-y-4">
+                <DualBrandHeader
+                  schoolId={result.schoolId}
+                  schoolName={result.schoolName}
+                  schoolCode={result.schoolCode}
+                  schoolLogoStatus={result.schoolLogoStatus}
+                  schoolLogoUrl={result.schoolLogoUrl}
+                  size="md"
+                  theme="dark"
+                />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <span className="badge bg-gold-500 text-imperial-950 mb-2">{result.examCode} • Session {result.academicSession}</span>
                   <h2 className="font-serif text-3xl font-bold">{result.studentName}</h2>
@@ -112,6 +129,7 @@ export default function ResultsPage() {
                   <div className="text-xs uppercase tracking-wider text-gold-300">Overall Score</div>
                   <div className="font-serif text-4xl font-bold text-gold-300">{result.percentage}%</div>
                   <div className="text-xs text-imperial-200">{result.marksObtained} / {result.totalMarks} Marks</div>
+                </div>
                 </div>
               </div>
 
@@ -159,15 +177,16 @@ export default function ResultsPage() {
                   </div>
                 )}
 
-                {result.certificates.length > 0 && (
-                  <div className="border-t border-ivory-200 pt-4 flex flex-wrap gap-3">
-                    {result.certificates.map((c) => (
-                      <a key={c.id} href={`/api/certificates/${c.id}/pdf`} className="btn-gold text-xs">
-                        <Download className="h-4 w-4" /> Download {c.category} Certificate ({c.verificationCode})
-                      </a>
-                    ))}
-                  </div>
-                )}
+                <div className="border-t border-ivory-200 pt-4 flex flex-wrap gap-3">
+                  <a href={`/api/results/${result.id}/pdf`} className="btn-primary text-xs">
+                    <Download className="h-4 w-4" /> Download Dual-Branded Result Card / Mark Sheet PDF
+                  </a>
+                  {result.certificates.map((c) => (
+                    <a key={c.id} href={`/api/certificates/${c.id}/pdf`} className="btn-gold text-xs">
+                      <Download className="h-4 w-4" /> Download {c.category} Certificate ({c.verificationCode})
+                    </a>
+                  ))}
+                </div>
               </div>
             </div>
           )}

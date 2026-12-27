@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { AdminSchoolVerification } from './AdminSchoolVerification';
+import { AdminSchoolLogoPanel } from './AdminSchoolLogoPanel';
+import { DualBrandHeader } from '@/components/DualBrandHeader';
 
 async function adminPost(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -29,7 +31,7 @@ export function AdminSchoolRoster({
   notify: (m: string) => void;
 }) {
   const isSuper = role === 'SUPER_ADMIN';
-  const [innerTab, setInnerTab] = useState<'students' | 'teachers' | 'verification'>('students');
+  const [innerTab, setInnerTab] = useState<'students' | 'teachers' | 'verification' | 'branding'>('students');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [school, setSchool] = useState<any>(null);
@@ -198,9 +200,15 @@ export function AdminSchoolRoster({
       <div className="card border-gold-300 bg-gradient-to-br from-imperial-950 to-imperial-900 text-ivory-50 p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gold-500 text-imperial-950">
-              <Building2 className="h-6 w-6" />
-            </div>
+            <DualBrandHeader
+              schoolId={school.id}
+              schoolName={school.schoolName}
+              schoolCode={school.schoolCode}
+              schoolLogoStatus={school.logoStatus}
+              schoolLogoUrl={school.logoStatus === 'APPROVED' && school.hasLogo ? `/api/schools/${encodeURIComponent(school.id)}/logo?v=${school.logoVersion || 0}` : null}
+              size="md"
+              theme="dark"
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <span className="font-mono text-xs font-bold bg-white/10 px-2.5 py-0.5 rounded text-gold-300">{school.schoolCode}</span>
@@ -262,10 +270,23 @@ export function AdminSchoolRoster({
         >
           <Building2 className="h-4 w-4" /> UDISE, Docs &amp; School Gallery
         </button>
+        <button
+          type="button"
+          onClick={() => setInnerTab('branding')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+            innerTab === 'branding' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-800 hover:border-gold-400'
+          }`}
+        >
+          <Award className="h-4 w-4" /> Logo &amp; Dual Branding
+        </button>
       </div>
 
       {innerTab === 'verification' && (
         <AdminSchoolVerification schoolId={schoolId} notify={notify} onStatusChanged={load} />
+      )}
+
+      {innerTab === 'branding' && (
+        <AdminSchoolLogoPanel focusSchoolId={schoolId} notify={notify} onUpdated={load} />
       )}
 
       {/* Inline Marks Entry / Update Modal */}

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getApprovedSchoolLogoUrl } from '@/lib/school-branding';
 import { safeJsonParse } from '@/lib/utils';
 
 export async function GET(req: Request) {
@@ -24,7 +25,26 @@ export async function GET(req: Request) {
         ],
       },
       include: {
-        student: { select: { fullName: true, schoolName: true, city: true, state: true } },
+        student: {
+          select: {
+            fullName: true,
+            studentUid: true,
+            schoolId: true,
+            schoolName: true,
+            city: true,
+            state: true,
+            school: {
+              select: {
+                id: true,
+                schoolCode: true,
+                schoolName: true,
+                logoStatus: true,
+                logoVersion: true,
+                logoData: true,
+              },
+            },
+          },
+        },
         examination: { select: { title: true, code: true, subject: true, academicSession: true, totalMarks: true } },
         registration: { select: { regNumber: true, section: true } },
         certificates: {
@@ -41,11 +61,22 @@ export async function GET(req: Request) {
       );
     }
 
+    const school = result.student.school;
+    const hasApprovedLogo = Boolean(school && school.logoStatus === 'APPROVED' && school.logoData);
+    const schoolLogoUrl = school
+      ? getApprovedSchoolLogoUrl(school.id, school.logoVersion, school.logoStatus, Boolean(school.logoData))
+      : null;
+
     return NextResponse.json({
       result: {
         id: result.id,
+        studentUid: result.student.studentUid,
         studentName: result.student.fullName,
-        schoolName: result.student.schoolName,
+        schoolId: school?.id || result.student.schoolId || null,
+        schoolCode: school?.schoolCode || null,
+        schoolName: school?.schoolName || result.student.schoolName,
+        schoolLogoStatus: result.schoolLogoData ? 'APPROVED' : school ? school.logoStatus : 'MISSING',
+        schoolLogoUrl: hasApprovedLogo ? schoolLogoUrl : null,
         city: result.student.city,
         state: result.student.state,
         rollNumber: result.rollNumber,

@@ -3,6 +3,12 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { requireAuth, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { buildCsvString } from '@/lib/excel';
+import { generateReportPdf } from '@/lib/pdf';
+import {
+  getApprovedSchoolLogoMap,
+  resolveSchoolBrandingForSchoolId,
+  SCHOOL_LOGO_PENDING_MESSAGE,
+} from '@/lib/school-branding';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,6 +105,75 @@ export async function GET(req: Request) {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="IE-Attendance-${month || dateStr}.csv"`,
+      },
+    });
+  }
+
+  // Dual-branded PDF attendance sheet (single-school header OR combined per-row school logos!)
+  if (format === 'pdf') {
+    const pdfStudentWhere: any = {};
+    if (schoolId) pdfStudentWhere.schoolId = schoolId;
+    if (classLevel) pdfStudentWhere.currentClass = classLevel;
+    if (section) pdfStudentWhere.section = section;
+    if (type === 'EXAM' && examinationId) {
+      pdfStudentWhere.registrations = { some: { examinationId } };
+    }
+    const [sheetStudents, sheetMarks] = await Promise.all([
+      prisma.studentProfile.findMany({
+        where: pdfStudentWhere,
+        select: { id: true, studentUid: true, fullName: true, currentClass: true, section: true, schoolId: true, schoolName: true },
+        orderBy: [{ currentClass: 'asc' }, { fullName: 'asc' }],
+        take: 400,
+      }),
+      prisma.attendanceRecord.findMany({
+        where: { date, type, examKey, ...(schoolId ? { schoolId } : {}), ...(classLevel ? { classLevel } : {}) },
+      }),
+    ]);
+    const markMap = new Map(sheetMarks.map((m) => [m.studentId, m]));
+    const headers = ['Student UID', 'Student Name', 'Class', 'School', 'Status', 'Remarks', 'Signature'];
+    const rows = sheetStudents.map((st) => {
+      const m = markMap.get(st.id);
+      return [st.studentUid, st.fullName, `${st.currentClass}-${st.section || 'A'}`, st.schoolName, m?.status || 'NOT MARKED', m?.remarks || '', ''];
+    });
+    const title = `${type === 'EXAM' ? 'Examination' : type === 'CLASS' ? 'Class-wise' : 'Daily'} Attendance Sheet (${dateStr})`;
+    const distinctIds = Array.from(new Set(sheetStudents.map((s) => s.schoolId).filter((x): x is string => Boolean(x))));
+
+    if (schoolId) {
+      const branding = await resolveSchoolBrandingForSchoolId(schoolId);
+      if (!branding.isApproved) {
+        return NextResponse.json(
+          { error: `${SCHOOL_LOGO_PENDING_MESSAGE}: Approved school logo required for school-branded Attendance Sheet PDF.` },
+          { status: 409 }
+        );
+      }
+      const pdfBytes = await generateReportPdf(title, headers, rows, {
+        schoolLogoDataUri: branding.logoData,
+        schoolName: branding.schoolName,
+        schoolCode: branding.schoolCode,
+        isMixedSchool: false,
+      });
+      return new NextResponse(Buffer.from(pdfBytes), {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="IE-Attendance-${branding.schoolCode || dateStr}.pdf"`,
+        },
+      });
+    }
+
+    const logoMap = await getApprovedSchoolLogoMap(distinctIds);
+    const rowLogos = sheetStudents.map((st) => {
+      if (!st.schoolId) return null;
+      const entry = logoMap.get(st.schoolId);
+      return entry ? { dataUri: entry.logoData, schoolCode: entry.schoolCode } : { dataUri: null, schoolCode: 'PENDING' };
+    });
+    const pdfBytes = await generateReportPdf(title, headers, rows, {
+      isMixedSchool: true,
+      rowLogos,
+    });
+    return new NextResponse(Buffer.from(pdfBytes), {
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="IE-Attendance-${dateStr}.pdf"`,
       },
     });
   }

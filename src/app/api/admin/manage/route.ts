@@ -6,6 +6,11 @@ import crypto from 'crypto';
 import { sendEmailNotification } from '@/lib/notifications';
 import { recalculateRanksForExamination } from '@/lib/ranking';
 import { getSiteConfig, SITE_CONTENT_DEFAULTS } from '@/lib/site-config';
+import {
+  assertDualBrandingReadyForIssuance,
+  resolveSchoolBrandingForSchoolId,
+  SCHOOL_LOGO_PENDING_MESSAGE,
+} from '@/lib/school-branding';
 
 const ALL_ADMIN_READ = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'] as const;
 const WRITE_ADMINS = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER'] as const;
@@ -34,14 +39,16 @@ export async function GET(req: Request) {
           items: list.map(({ photoUrl, ...rest }) => ({ ...rest, hasPhoto: Boolean(photoUrl) })),
         });
       }
-      case 'schools':
-        return NextResponse.json({
-          items: await prisma.school.findMany({
-            include: { user: { select: { email: true, name: true } }, _count: { select: { students: true, registrations: true } } },
-            orderBy: { createdAt: 'desc' },
-            take: 300,
-          }),
+      case 'schools': {
+        const list = await prisma.school.findMany({
+          include: { user: { select: { email: true, name: true } }, _count: { select: { students: true, registrations: true } } },
+          orderBy: { createdAt: 'desc' },
+          take: 300,
         });
+        return NextResponse.json({
+          items: list.map(({ logoData, ...rest }) => ({ ...rest, hasLogo: Boolean(logoData) })),
+        });
+      }
       case 'users':
         return NextResponse.json({
           items: await prisma.user.findMany({
@@ -479,33 +486,98 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: true });
       }
       if (action === 'publish_exam') {
+        if (data.published) {
+          // Snapshot each result's OWN school approved logo at publication time (historical preservation!)
+          const examResults = await prisma.result.findMany({
+            where: { examinationId: data.examinationId },
+            include: { student: { select: { schoolId: true } } },
+          });
+          let publishedCount = 0;
+          const blockedSchools: string[] = [];
+          for (const er of examResults) {
+            const effSchoolId = er.student.schoolId || er.schoolId;
+            if (effSchoolId && !er.schoolLogoData) {
+              const check = await assertDualBrandingReadyForIssuance(effSchoolId);
+              if (!check.ok) {
+                blockedSchools.push(check.branding.schoolName || effSchoolId);
+                continue;
+              }
+              await prisma.result.update({
+                where: { id: er.id },
+                data: {
+                  published: true,
+                  publishedAt: new Date(),
+                  schoolLogoData: check.branding.logoData,
+                  schoolLogoVersion: check.branding.logoVersion,
+                  schoolLogoSha256: check.branding.logoSha256,
+                },
+              });
+            } else {
+              await prisma.result.update({
+                where: { id: er.id },
+                data: { published: true, publishedAt: er.publishedAt || new Date() },
+              });
+            }
+            publishedCount += 1;
+          }
+          await prisma.examination.update({
+            where: { id: data.examinationId },
+            data: { resultsPublished: publishedCount > 0 },
+          });
+          return NextResponse.json({
+            success: true,
+            publishedCount,
+            blockedCount: blockedSchools.length,
+            ...(blockedSchools.length > 0
+              ? { warning: `${SCHOOL_LOGO_PENDING_MESSAGE} for: ${Array.from(new Set(blockedSchools)).join(', ')}` }
+              : {}),
+          });
+        }
         await prisma.result.updateMany({
           where: { examinationId: data.examinationId },
-          data: { published: Boolean(data.published), publishedAt: data.published ? new Date() : null },
+          data: { published: false, publishedAt: null },
         });
         await prisma.examination.update({
           where: { id: data.examinationId },
-          data: { resultsPublished: Boolean(data.published) },
+          data: { resultsPublished: false },
         });
         return NextResponse.json({ success: true });
       }
       if (action === 'create_manual') {
         const reg = await prisma.registration.findFirst({
           where: { regNumber: data.regNumber },
-          include: { examination: true, admitCard: true },
+          include: { examination: true, admitCard: true, student: { select: { schoolId: true } } },
         });
         if (!reg) return NextResponse.json({ error: 'Registration number not found.' }, { status: 404 });
+        const effSchoolId = reg.student.schoolId || reg.schoolId;
+        let logoSnap: { schoolLogoData?: string | null; schoolLogoVersion?: number | null; schoolLogoSha256?: string | null } = {};
+        if (Boolean(data.published) && effSchoolId) {
+          const check = await resolveSchoolBrandingForSchoolId(effSchoolId);
+          if (check.isApproved && check.logoData) {
+            logoSnap = {
+              schoolLogoData: check.logoData,
+              schoolLogoVersion: check.logoVersion,
+              schoolLogoSha256: check.logoSha256,
+            };
+          }
+        }
         const marks = Number(data.marksObtained);
         const total = Number(data.totalMarks || reg.examination.totalMarks);
         const pct = Math.round((marks / total) * 10000) / 100;
         const item = await prisma.result.upsert({
           where: { registrationId: reg.id },
-          update: { marksObtained: marks, totalMarks: total, percentage: pct, published: Boolean(data.published) },
+          update: {
+            marksObtained: marks,
+            totalMarks: total,
+            percentage: pct,
+            published: Boolean(data.published),
+            ...(logoSnap.schoolLogoData ? logoSnap : {}),
+          },
           create: {
             registrationId: reg.id,
             studentId: reg.studentId,
             examinationId: reg.examinationId,
-            schoolId: reg.schoolId,
+            schoolId: effSchoolId,
             rollNumber: reg.admitCard?.rollNumber || reg.regNumber,
             classLevel: reg.classLevel,
             marksObtained: marks,
@@ -514,6 +586,7 @@ export async function POST(req: Request) {
             status: pct >= 40 ? 'PASS' : 'FAIL',
             published: Boolean(data.published),
             publishedAt: data.published ? new Date() : null,
+            ...logoSnap,
           },
         });
         await recalculateRanksForExamination(reg.examinationId);
@@ -536,6 +609,15 @@ export async function POST(req: Request) {
         });
         if (!teacher) return NextResponse.json({ error: 'Teacher not found.' }, { status: 404 });
 
+        // Enforce dual branding: approved school logo required & frozen on issued certificate!
+        const brandingCheck = await assertDualBrandingReadyForIssuance(teacher.schoolId);
+        if (!brandingCheck.ok) {
+          return NextResponse.json(
+            { error: brandingCheck.error, code: 'SCHOOL_LOGO_PENDING_VERIFICATION' },
+            { status: brandingCheck.status }
+          );
+        }
+
         const certNo = generateCertificateNumber('TEACHER_APPRECIATION');
         const verifyCode = generateVerificationCode();
         const achievementText =
@@ -555,6 +637,10 @@ export async function POST(req: Request) {
             achievementText,
             rankText: `${teacher.designation} • ${teacher.subject}`,
             academicSession: '2026-27',
+            schoolLogoData: brandingCheck.branding.logoData,
+            schoolLogoVersion: brandingCheck.branding.logoVersion,
+            schoolLogoSha256: brandingCheck.branding.logoSha256,
+            brandingStatus: 'DUAL_BRANDED',
           },
         });
 
@@ -569,7 +655,7 @@ export async function POST(req: Request) {
           action: 'TEACHER_CERTIFICATE_ISSUED',
           entity: 'Certificate',
           entityId: item.id,
-          details: { teacherCode: teacher.teacherCode, schoolCode: teacher.school.schoolCode, verifyCode },
+          details: { teacherCode: teacher.teacherCode, schoolCode: teacher.school.schoolCode, verifyCode, logoVersion: brandingCheck.branding.logoVersion },
         });
         return NextResponse.json({ success: true, item });
       }
@@ -577,12 +663,28 @@ export async function POST(req: Request) {
         const reg = await prisma.registration.findUnique({
           where: { id: String(data.registrationId || '') },
           include: {
-            student: { include: { user: true } },
+            student: { include: { user: true, school: { select: { id: true, schoolName: true, schoolCode: true } } } },
             examination: true,
             result: true,
           },
         });
         if (!reg) return NextResponse.json({ error: 'Registration not found.' }, { status: 404 });
+
+        // Strict Student ID -> School ID mapping check!
+        const effectiveSchoolId = reg.student.schoolId || reg.schoolId;
+        if (reg.student.schoolId && reg.schoolId && reg.student.schoolId !== reg.schoolId) {
+          return NextResponse.json({ error: 'Cross-school student mismatch detected. Resolve before issuing.' }, { status: 409 });
+        }
+
+        const brandingCheck = await assertDualBrandingReadyForIssuance(effectiveSchoolId, {
+          allowIndependentWithoutSchool: true,
+        });
+        if (!brandingCheck.ok) {
+          return NextResponse.json(
+            { error: brandingCheck.error, code: 'SCHOOL_LOGO_PENDING_VERIFICATION' },
+            { status: brandingCheck.status }
+          );
+        }
 
         const cat = String(data.category || 'MERIT').toUpperCase();
         const certNo = generateCertificateNumber(cat);
@@ -596,17 +698,21 @@ export async function POST(req: Request) {
             certificateNumber: certNo,
             verificationCode: verifyCode,
             studentId: reg.studentId,
-            schoolId: reg.schoolId,
+            schoolId: effectiveSchoolId,
             examinationId: reg.examinationId,
             resultId: reg.result?.id || null,
             category: cat,
             recipientName: reg.student.fullName,
-            schoolName: reg.student.schoolName,
+            schoolName: reg.student.school?.schoolName || reg.student.schoolName,
             classLevel: reg.classLevel,
             examinationTitle: reg.examination.title,
             achievementText: `For demonstrating commendable scholastic performance (${pctText}) in ${reg.examination.title} (Session ${reg.academicSession}).`,
             rankText: reg.result?.nationalRank ? `National Rank #${reg.result.nationalRank}` : null,
             academicSession: reg.academicSession,
+            schoolLogoData: brandingCheck.branding.logoData,
+            schoolLogoVersion: brandingCheck.branding.logoVersion || null,
+            schoolLogoSha256: brandingCheck.branding.logoSha256,
+            brandingStatus: brandingCheck.branding.isApproved ? 'DUAL_BRANDED' : 'IMPERIAL_ONLY',
           },
         });
 
@@ -626,9 +732,71 @@ export async function POST(req: Request) {
           action: 'CERTIFICATE_ISSUED',
           entity: 'Certificate',
           entityId: item.id,
-          details: { studentUid: reg.student.studentUid, regNumber: reg.regNumber, category: cat, verifyCode },
+          details: { studentUid: reg.student.studentUid, regNumber: reg.regNumber, category: cat, verifyCode, schoolLogoVersion: brandingCheck.branding.logoVersion },
         });
         return NextResponse.json({ success: true, item });
+      }
+      if (action === 'reissue') {
+        const oldCert = await prisma.certificate.findUnique({
+          where: { id: String(id || '') },
+          include: { student: { select: { schoolId: true } } },
+        });
+        if (!oldCert) return NextResponse.json({ error: 'Original certificate not found.' }, { status: 404 });
+        const effSchoolId = oldCert.student?.schoolId || oldCert.schoolId;
+        const brandingCheck = await assertDualBrandingReadyForIssuance(effSchoolId, {
+          allowIndependentWithoutSchool: true,
+        });
+        if (!brandingCheck.ok) {
+          return NextResponse.json(
+            { error: brandingCheck.error, code: 'SCHOOL_LOGO_PENDING_VERIFICATION' },
+            { status: brandingCheck.status }
+          );
+        }
+        const reason = String(data.reason || 'Authorized reissue with updated school branding').trim().slice(0, 240);
+        const newCertNo = generateCertificateNumber(oldCert.category);
+        const newVerifyCode = generateVerificationCode();
+
+        const [, reissued] = await prisma.$transaction([
+          prisma.certificate.update({
+            where: { id: oldCert.id },
+            data: { revoked: true, revokedReason: `Superseded by authorized reissue ${newCertNo}: ${reason}` },
+          }),
+          prisma.certificate.create({
+            data: {
+              certificateNumber: newCertNo,
+              verificationCode: newVerifyCode,
+              studentId: oldCert.studentId,
+              schoolId: effSchoolId,
+              schoolTeacherId: oldCert.schoolTeacherId,
+              examinationId: oldCert.examinationId,
+              resultId: oldCert.resultId,
+              templateId: oldCert.templateId,
+              category: oldCert.category,
+              recipientName: oldCert.recipientName,
+              schoolName: oldCert.schoolName,
+              classLevel: oldCert.classLevel,
+              examinationTitle: oldCert.examinationTitle,
+              achievementText: oldCert.achievementText,
+              rankText: oldCert.rankText,
+              academicSession: oldCert.academicSession,
+              schoolLogoData: brandingCheck.branding.logoData,
+              schoolLogoVersion: brandingCheck.branding.logoVersion || null,
+              schoolLogoSha256: brandingCheck.branding.logoSha256,
+              brandingStatus: brandingCheck.branding.isApproved ? 'DUAL_BRANDED' : 'IMPERIAL_ONLY',
+              reissuedFromId: oldCert.id,
+              reissuedReason: reason,
+            },
+          }),
+        ]);
+        await writeAuditLog({
+          userId: session.userId,
+          action: 'CERTIFICATE_REISSUED',
+          entity: 'Certificate',
+          entityId: reissued.id,
+          previousValues: { oldCertId: oldCert.id, oldCertNo: oldCert.certificateNumber, oldLogoVersion: oldCert.schoolLogoVersion },
+          newValues: { newCertNo, newVerifyCode, newLogoVersion: brandingCheck.branding.logoVersion, reason },
+        });
+        return NextResponse.json({ success: true, item: reissued });
       }
       if (action === 'revoke') {
         const item = await prisma.certificate.update({
@@ -640,12 +808,21 @@ export async function POST(req: Request) {
       if (action === 'bulk_issue') {
         const results = await prisma.result.findMany({
           where: { examinationId: data.examinationId, published: true },
-          include: { student: { include: { user: true } }, examination: true },
+          include: { student: { include: { user: true, school: { select: { schoolName: true } } } }, examination: true },
         });
         let issued = 0;
+        const blockedSchools = new Set<string>();
         for (const r of results) {
-          const exists = await prisma.certificate.findFirst({ where: { resultId: r.id } });
+          const exists = await prisma.certificate.findFirst({ where: { resultId: r.id, revoked: false } });
           if (exists) continue;
+          const effSchoolId = r.student.schoolId || r.schoolId;
+          const brandingCheck = await assertDualBrandingReadyForIssuance(effSchoolId, {
+            allowIndependentWithoutSchool: true,
+          });
+          if (!brandingCheck.ok) {
+            blockedSchools.add(brandingCheck.branding.schoolName || effSchoolId || 'Unknown');
+            continue;
+          }
           const cat = r.percentage >= 90 ? 'EXCELLENCE' : r.percentage >= 75 ? 'MERIT' : r.percentage >= 60 ? 'ACHIEVEMENT' : 'PARTICIPATION';
           const certNo = generateCertificateNumber(cat);
           const verifyCode = generateVerificationCode();
@@ -654,22 +831,33 @@ export async function POST(req: Request) {
               certificateNumber: certNo,
               verificationCode: verifyCode,
               studentId: r.studentId,
-              schoolId: r.schoolId,
+              schoolId: effSchoolId,
               examinationId: r.examinationId,
               resultId: r.id,
               category: cat,
               recipientName: r.student.fullName,
-              schoolName: r.student.schoolName,
+              schoolName: r.student.school?.schoolName || r.student.schoolName,
               classLevel: r.classLevel,
               examinationTitle: r.examination.title,
               achievementText: `For achieving ${r.percentage}% (${r.marksObtained}/${r.totalMarks}) in ${r.examination.title}.`,
               rankText: r.nationalRank ? `National Rank #${r.nationalRank}` : null,
               academicSession: r.examination.academicSession,
+              schoolLogoData: brandingCheck.branding.logoData,
+              schoolLogoVersion: brandingCheck.branding.logoVersion || null,
+              schoolLogoSha256: brandingCheck.branding.logoSha256,
+              brandingStatus: brandingCheck.branding.isApproved ? 'DUAL_BRANDED' : 'IMPERIAL_ONLY',
             },
           });
           issued += 1;
         }
-        return NextResponse.json({ success: true, issued });
+        return NextResponse.json({
+          success: true,
+          issued,
+          blockedCount: blockedSchools.size,
+          ...(blockedSchools.size > 0
+            ? { warning: `${SCHOOL_LOGO_PENDING_MESSAGE} for: ${Array.from(blockedSchools).join(', ')}` }
+            : {}),
+        });
       }
       const item = await prisma.certificate.create({
         data: {

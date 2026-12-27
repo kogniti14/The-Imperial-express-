@@ -10,7 +10,18 @@ export async function GET() {
     where: { userId: session.userId },
     include: {
       user: { select: { email: true, mobile: true, name: true } },
-      school: { select: { schoolName: true, schoolCode: true, city: true, state: true } },
+      school: {
+        select: {
+          id: true,
+          schoolName: true,
+          schoolCode: true,
+          city: true,
+          state: true,
+          logoStatus: true,
+          logoVersion: true,
+          logoData: true,
+        },
+      },
       registrations: {
         include: {
           examination: true,
@@ -63,7 +74,23 @@ export async function GET() {
     }),
   ]);
 
-  return NextResponse.json({ student, resources, announcements, examinations: exams, tickets });
+  const safeStudent = student.school
+    ? {
+        ...student,
+        school: {
+          id: student.school.id,
+          schoolName: student.school.schoolName,
+          schoolCode: student.school.schoolCode,
+          city: student.school.city,
+          state: student.school.state,
+          logoStatus: student.school.logoStatus,
+          logoVersion: student.school.logoVersion,
+          hasLogo: Boolean(student.school.logoData),
+        },
+      }
+    : student;
+
+  return NextResponse.json({ student: safeStudent, resources, announcements, examinations: exams, tickets });
 }
 
 export async function PATCH(req: Request) {

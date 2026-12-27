@@ -129,6 +129,9 @@ export function AdminAttendancePanel({ notify }: { notify: (msg: string) => void
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            <a href={`/api/admin/attendance?${exportQs.toString().replace('format=csv', 'format=pdf')}`} className="btn-gold py-1.5 px-3 text-xs inline-flex items-center gap-1.5">
+              <Download className="h-3.5 w-3.5" /> Download Dual-Branded PDF Sheet
+            </a>
             <a href={`/api/admin/attendance?${exportQs.toString()}`} className="btn-outline py-1.5 px-3 text-xs bg-white/10 text-white border-white/20 inline-flex items-center gap-1.5">
               <Download className="h-3.5 w-3.5" /> Export CSV
             </a>

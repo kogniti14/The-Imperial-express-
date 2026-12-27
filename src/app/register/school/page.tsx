@@ -13,6 +13,7 @@ import {
   MAX_SCHOOL_FILE_BYTES,
 } from '@/lib/school-validation';
 import { Building2, CheckCircle2, AlertCircle, Camera, FileText, Upload, Trash2, ShieldCheck } from 'lucide-react';
+import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
 
 /** Compress high-res camera images smoothly to clean JPEG (~1000px max edge) so uploads are fast & persistent in Cloud Vault! */
 function compressImageToDataUri(file: File): Promise<string> {
@@ -85,6 +86,7 @@ export default function SchoolRegisterPage() {
 
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [documents, setDocuments] = useState<Record<string, { fileName: string; dataUri: string }>>({});
+  const [logoDataUri, setLogoDataUri] = useState('');
   const [udiseCheck, setUdiseCheck] = useState<{ checking?: boolean; ok?: boolean; msg?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +183,7 @@ export default function SchoolRegisterPage() {
       const res = await fetch('/api/register/school', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, photos, documents }),
+        body: JSON.stringify({ ...form, photos, documents, logoDataUri: logoDataUri || null }),
       });
       const data = await res.json();
       if (!res.ok) setError(data.error || 'Submission failed.');
@@ -325,6 +327,13 @@ export default function SchoolRegisterPage() {
                   <ShieldCheck className="h-4 w-4 text-gold-700 shrink-0 mt-0.5" />
                   <span>Format validation checks the 11-digit UDISE structure and prevents duplicates. Official verification is performed manually by THE IMPERIAL EXPRESS Council (not via an external government API).</span>
                 </div>
+
+                <SchoolLogoUploader
+                  value={logoDataUri}
+                  onChange={setLogoDataUri}
+                  label="Official School Logo (Recommended for Dual Branding)"
+                  helper="Once approved by Super Admin, your school logo will automatically appear alongside THE IMPERIAL EXPRESS logo on all Admit Cards, ID Cards, Result Cards, Attendance Sheets, and Certificates for students linked to your school."
+                />
               </div>
 
               {/* Section 2: SCHOOL INFRASTRUCTURE PHOTOGRAPHS */}

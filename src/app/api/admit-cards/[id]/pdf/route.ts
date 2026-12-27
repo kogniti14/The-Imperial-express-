@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { generateAdmitCardPdf } from '@/lib/pdf';
+import {
+  resolveSnapshotOrCurrentBranding,
+  SCHOOL_LOGO_PENDING_MESSAGE,
+} from '@/lib/school-branding';
 import { formatDate } from '@/lib/utils';
 
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
@@ -12,7 +16,12 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
         OR: [{ id }, { rollNumber: id }],
       },
       include: {
-        student: { include: { user: true } },
+        student: {
+          include: {
+            user: true,
+            school: { select: { id: true, schoolCode: true, schoolName: true } },
+          },
+        },
         examination: true,
         registration: true,
         centre: true,
@@ -36,6 +45,34 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       return NextResponse.json({ error: 'This admit card has not been published yet.' }, { status: 403 });
     }
 
+    // Strict Student ID -> School ID authority check
+    const studentSchoolId = admit.student.schoolId;
+    if (studentSchoolId && admit.schoolId && admit.schoolId !== studentSchoolId) {
+      return NextResponse.json(
+        { error: 'Cross-school mapping mismatch detected on this Admit Card. Contact Super Admin.' },
+        { status: 409 }
+      );
+    }
+
+    const effectiveSchoolId = studentSchoolId || admit.schoolId || admit.registration.schoolId;
+    const branding = await resolveSnapshotOrCurrentBranding({
+      schoolId: effectiveSchoolId,
+      schoolName: admit.issuedSchoolName || admit.student.school?.schoolName || admit.student.schoolName,
+      snapshotLogoData: admit.schoolLogoData,
+      snapshotLogoVersion: admit.schoolLogoVersion,
+      snapshotLogoSha256: admit.schoolLogoSha256,
+    });
+
+    if (effectiveSchoolId && (!branding.isApproved || !branding.logoData)) {
+      return NextResponse.json(
+        {
+          error: `${SCHOOL_LOGO_PENDING_MESSAGE}: Dual-branded Admit Card cannot be issued until the registered school logo is approved.`,
+          code: 'SCHOOL_LOGO_PENDING_VERIFICATION',
+        },
+        { status: 409 }
+      );
+    }
+
     await prisma.admitCard.update({
       where: { id: admit.id },
       data: { downloadedCount: { increment: 1 } },
@@ -47,7 +84,10 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       regNumber: admit.registration.regNumber,
       studentName: admit.student.fullName,
       parentName: admit.student.parentName,
-      schoolName: admit.student.schoolName,
+      schoolName: admit.issuedSchoolName || admit.student.school?.schoolName || admit.student.schoolName,
+      schoolCode: admit.issuedSchoolCode || admit.student.school?.schoolCode || null,
+      schoolLogoDataUri: branding.logoData,
+      isSnapshotBranding: branding.isSnapshot,
       classLevel: admit.registration.classLevel,
       section: admit.registration.section || 'A',
       examTitle: admit.examination.title,

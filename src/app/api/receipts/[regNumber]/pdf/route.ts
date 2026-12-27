@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { generateReceiptPdf } from '@/lib/pdf';
+import { resolveSchoolBrandingForSchoolId } from '@/lib/school-branding';
 import { formatDate, formatDateTime } from '@/lib/utils';
 
 export async function GET(
@@ -14,7 +15,12 @@ export async function GET(
     const registration = await prisma.registration.findUnique({
       where: { regNumber },
       include: {
-        student: { include: { user: true } },
+        student: {
+          include: {
+            user: true,
+            school: { select: { id: true, schoolCode: true, schoolName: true } },
+          },
+        },
         examination: true,
         payments: { orderBy: { createdAt: 'desc' }, take: 1 },
       },
@@ -33,6 +39,9 @@ export async function GET(
       return NextResponse.json({ error: 'Please sign in to download this receipt.' }, { status: 401 });
     }
 
+    const effectiveSchoolId = registration.student.schoolId || registration.schoolId;
+    const branding = effectiveSchoolId ? await resolveSchoolBrandingForSchoolId(effectiveSchoolId) : null;
+
     const payment = registration.payments[0];
     const appUrl = process.env.APP_URL || new URL(req.url).origin;
 
@@ -43,7 +52,9 @@ export async function GET(
       parentName: registration.student.parentName,
       email: registration.student.user.email,
       mobile: registration.student.parentMobile,
-      schoolName: registration.student.schoolName,
+      schoolName: registration.student.school?.schoolName || registration.student.schoolName,
+      schoolCode: registration.student.school?.schoolCode || null,
+      schoolLogoDataUri: branding?.isApproved ? branding.logoData : null,
       classLevel: registration.classLevel,
       section: registration.section || 'A',
       examTitle: registration.examination.title,

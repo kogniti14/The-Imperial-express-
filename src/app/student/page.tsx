@@ -12,6 +12,7 @@ import {
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
+import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 export default function StudentDashboardPage() {
@@ -215,7 +216,28 @@ export default function StudentDashboardPage() {
               <div className="flex-1 min-w-[200px] space-y-1 text-xs">
                 <h2 className="font-serif text-2xl font-bold text-imperial-950">{student.fullName}</h2>
                 <div className="font-mono text-gold-700 font-bold">{student.studentUid}</div>
-                <p className="text-imperial-600">
+                {student.school?.id && (
+                  <div className="pt-1">
+                    <DualBrandHeader
+                      schoolId={student.school.id}
+                      schoolName={student.school.schoolName}
+                      schoolCode={student.school.schoolCode}
+                      schoolLogoStatus={student.school.logoStatus}
+                      schoolLogoUrl={student.school.logoStatus === 'APPROVED' && student.school.hasLogo ? `/api/schools/${encodeURIComponent(student.school.id)}/logo?v=${student.school.logoVersion || 0}` : null}
+                      size="sm"
+                      theme="light"
+                    />
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <a href={`/api/students/${encodeURIComponent(student.studentUid)}/id-card/pdf`} className="btn-gold py-1.5 px-3 text-[11px] inline-flex items-center gap-1">
+                    <Download className="h-3.5 w-3.5" /> Identity Card PDF
+                  </a>
+                  <a href={`/api/students/${encodeURIComponent(student.studentUid)}/profile/pdf`} className="btn-outline py-1.5 px-3 text-[11px] inline-flex items-center gap-1">
+                    <Download className="h-3.5 w-3.5" /> Profile Dossier PDF
+                  </a>
+                </div>
+                <p className="text-imperial-600 pt-1">
                   {student.photoUrl
                     ? student.photoStatus === 'VERIFIED'
                       ? 'Your passport photograph is verified and linked automatically to your Admit Cards, Attendance Sheet, Exam Portal, and Results.'
@@ -399,11 +421,14 @@ export default function StudentDashboardPage() {
                 <h3 className="font-serif text-2xl font-bold text-imperial-950">{r.examination.title}</h3>
                 <div className="text-xs text-imperial-500">Roll: {r.rollNumber} • Marks: <b>{r.marksObtained}/{r.totalMarks}</b></div>
               </div>
-              <div className="flex flex-wrap gap-3 text-center">
+              <div className="flex flex-wrap gap-3 text-center items-center">
                 <div className="rounded-xl bg-ivory-100 px-4 py-2"><div className="text-[10px] uppercase text-imperial-500">Score</div><div className="font-serif text-2xl font-bold text-imperial-950">{r.percentage}%</div></div>
                 <div className="rounded-xl bg-ivory-100 px-4 py-2"><div className="text-[10px] uppercase text-imperial-500">National</div><div className="font-serif text-2xl font-bold text-gold-700">#{r.nationalRank ?? '—'}</div></div>
                 <div className="rounded-xl bg-ivory-100 px-4 py-2"><div className="text-[10px] uppercase text-imperial-500">State</div><div className="font-serif text-2xl font-bold text-imperial-950">#{r.stateRank ?? '—'}</div></div>
                 <div className="rounded-xl bg-ivory-100 px-4 py-2"><div className="text-[10px] uppercase text-imperial-500">School</div><div className="font-serif text-2xl font-bold text-imperial-950">#{r.schoolRank ?? '—'}</div></div>
+                <a href={`/api/results/${encodeURIComponent(r.id)}/pdf`} className="btn-primary py-2 px-3 text-xs inline-flex items-center gap-1">
+                  <Download className="h-3.5 w-3.5" /> Result Card PDF
+                </a>
               </div>
             </div>
           ))}

@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { generateCertificatePdf } from '@/lib/pdf';
+import {
+  resolveSnapshotOrCurrentBranding,
+  SCHOOL_LOGO_PENDING_MESSAGE,
+} from '@/lib/school-branding';
 import { formatDate } from '@/lib/utils';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -8,6 +12,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   MERIT: 'Certificate of Merit',
   EXCELLENCE: 'Certificate of Excellence',
   ACHIEVEMENT: 'Certificate of Achievement',
+  TOPPER: 'Topper Certificate',
   SCHOOL_RECOGNITION: 'School Recognition Certificate',
   TEACHER_APPRECIATION: 'Teacher Appreciation Certificate',
 };
@@ -19,7 +24,11 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       where: {
         OR: [{ id }, { verificationCode: id }],
       },
-      include: { template: true },
+      include: {
+        template: true,
+        student: { select: { schoolId: true } },
+        school: { select: { id: true, schoolCode: true, schoolName: true } },
+      },
     });
 
     if (!cert) {
@@ -27,6 +36,36 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     }
     if (cert.revoked) {
       return NextResponse.json({ error: 'This certificate has been revoked and cannot be downloaded.' }, { status: 403 });
+    }
+
+    // Strict Student ID -> School ID consistency guard
+    if (cert.student?.schoolId && cert.schoolId && cert.student.schoolId !== cert.schoolId) {
+      return NextResponse.json(
+        { error: 'Cross-school mapping mismatch detected on this Certificate. Contact Super Admin.' },
+        { status: 409 }
+      );
+    }
+
+    const effectiveSchoolId = cert.student?.schoolId || cert.schoolId;
+
+    // Historical preservation: ALWAYS prefer frozen snapshot captured when certificate was issued!
+    const branding = await resolveSnapshotOrCurrentBranding({
+      schoolId: effectiveSchoolId,
+      schoolName: cert.school?.schoolName || cert.schoolName,
+      snapshotLogoData: cert.schoolLogoData,
+      snapshotLogoVersion: cert.schoolLogoVersion,
+      snapshotLogoSha256: cert.schoolLogoSha256,
+    });
+
+    // Block download for school-linked certificates if no snapshot AND school logo isn't approved yet
+    if (effectiveSchoolId && (!branding.isApproved || !branding.logoData)) {
+      return NextResponse.json(
+        {
+          error: `${SCHOOL_LOGO_PENDING_MESSAGE}: Dual-branded certificate requires an approved logo for ${cert.schoolName || effectiveSchoolId}.`,
+          code: 'SCHOOL_LOGO_PENDING_VERIFICATION',
+        },
+        { status: 409 }
+      );
     }
 
     await prisma.certificate.update({
@@ -40,7 +79,10 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       verificationCode: cert.verificationCode,
       categoryLabel: CATEGORY_LABELS[cert.category] || cert.category,
       recipientName: cert.recipientName,
-      schoolName: cert.schoolName || 'Independent Scholar',
+      schoolName: cert.school?.schoolName || cert.schoolName || 'Independent Scholar',
+      schoolCode: cert.school?.schoolCode || null,
+      schoolLogoDataUri: branding.logoData,
+      isSnapshotBranding: branding.isSnapshot,
       classLevel: cert.classLevel,
       examinationTitle: cert.examinationTitle,
       achievementText: cert.achievementText,

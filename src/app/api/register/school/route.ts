@@ -12,6 +12,7 @@ import {
   REQUIRED_PHOTO_KEYS,
   REQUIRED_DOC_KEYS,
 } from '@/lib/school-validation';
+import { validateSchoolLogoDataUri } from '@/lib/school-branding';
 
 const schema = z.object({
   // Official School Information (20 mandatory fields)
@@ -43,6 +44,9 @@ const schema = z.object({
   schoolWebsite: z.string().optional().default(''),
   totalStudentStrength: z.coerce.number().int().min(10, 'Enter valid total student strength'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
+
+  // Optional Official School Logo (validated PNG/JPG, enters PENDING for Super Admin approval)
+  logoDataUri: z.string().optional().nullable(),
 
   // Infrastructure Photographs & Verification Documents
   photos: z.record(z.string(), z.string()).optional().default({}),
@@ -140,6 +144,21 @@ export async function POST(req: Request) {
       });
     }
 
+    // 4b. Validate optional official school logo (PNG/JPG only; enters PENDING for verification)
+    let validatedLogo: { normalizedDataUri: string; mime: string; sizeBytes: number; sha256: string } | null = null;
+    if (d.logoDataUri && d.logoDataUri.trim()) {
+      const logoRes = validateSchoolLogoDataUri(d.logoDataUri);
+      if (!logoRes.ok) {
+        return NextResponse.json({ error: logoRes.error }, { status: 400 });
+      }
+      validatedLogo = {
+        normalizedDataUri: logoRes.normalizedDataUri,
+        mime: logoRes.mime,
+        sizeBytes: logoRes.buffer.length,
+        sha256: logoRes.sha256,
+      };
+    }
+
     // 5. Generate guaranteed-unique School Code
     let finalCode = generateSchoolCode(d.state);
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -186,6 +205,29 @@ export async function POST(req: Request) {
         schoolBoard: d.schoolBoard,
         totalStudentStrength: d.totalStudentStrength,
         status: 'PENDING',
+        ...(validatedLogo
+          ? {
+              logoData: validatedLogo.normalizedDataUri,
+              logoMimeType: validatedLogo.mime,
+              logoSizeBytes: validatedLogo.sizeBytes,
+              logoStatus: 'PENDING',
+              logoUploadedAt: new Date(),
+              logoVersion: 1,
+              logoHistory: {
+                create: {
+                  version: 1,
+                  logoData: validatedLogo.normalizedDataUri,
+                  mimeType: validatedLogo.mime,
+                  sizeBytes: validatedLogo.sizeBytes,
+                  sha256: validatedLogo.sha256,
+                  status: 'UPLOADED',
+                  reason: 'Submitted during school registration',
+                  actorId: user.id,
+                  actorName: d.coordinatorName.trim(),
+                },
+              },
+            }
+          : {}),
         photos: { create: validatedPhotos },
         documents: { create: validatedDocs },
         verificationHistory: {
