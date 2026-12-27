@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import prisma from './prisma';
 import { firebaseRequest, getFirebaseConfigStatus } from './firebase-rtdb';
+import { hydrateDatabaseFromSupabaseVaultIfEmpty } from './supabase-vault';
 
 /**
  * Checks whether a strong user-configured encryption secret is active for the vault.
@@ -535,14 +536,13 @@ export async function ensureDatabaseHydratedFromVault(): Promise<boolean> {
   const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
   if (!dbUrl.startsWith('file:')) return false;
 
-  const status = getFirebaseConfigStatus();
-  if (!status.databaseUrl || !status.hasCredentials) return false;
-
   if (gVaultRestore.__ieVaultRestoreDone) return false;
 
   if (gVaultRestore.__ieVaultRestorePromise) {
     return gVaultRestore.__ieVaultRestorePromise;
   }
+
+  const status = getFirebaseConfigStatus();
 
   gVaultRestore.__ieVaultRestorePromise = (async () => {
     try {
@@ -552,21 +552,29 @@ export async function ensureDatabaseHydratedFromVault(): Promise<boolean> {
         return false; // Already populated — never overwrite!
       }
 
-      const res = await firebaseRequest<any>('GET', '_private_vault/db_snapshot');
-      if (!res.ok || !res.data?.iv || !res.data?.tag || !res.data?.ct) {
-        return false;
+      // 1. Try Firebase encrypted vault if configured
+      if (status.databaseUrl && status.hasCredentials) {
+        const res = await firebaseRequest<any>('GET', '_private_vault/db_snapshot');
+        if (res.ok && res.data?.iv && res.data?.tag && res.data?.ct) {
+          const decrypted = decryptVaultPayload<{ version: number; savedAt: string; tables: Record<string, any[]> }>(res.data);
+          const t = decrypted.data?.tables;
+          if (decrypted.checksumValid && t && Array.isArray(t.users) && t.users.length > 0) {
+            const restored = await applyTablesRestore(t);
+            gVaultRestore.__ieVaultRestoreDone = true;
+            console.log(`[firebase-vault] Auto-hydrated ${restored.usersN} users & all 43 tables on runtime boot!`);
+            return restored.usersN > 0;
+          }
+        }
       }
 
-      const decrypted = decryptVaultPayload<{ version: number; savedAt: string; tables: Record<string, any[]> }>(res.data);
-      const t = decrypted.data?.tables;
-      if (!decrypted.checksumValid || !t || !Array.isArray(t.users) || t.users.length === 0) {
-        return false;
+      // 2. Try private Supabase Storage encrypted vault (`imperial-vault`) if configured
+      const sbRestored = await hydrateDatabaseFromSupabaseVaultIfEmpty();
+      if (sbRestored) {
+        gVaultRestore.__ieVaultRestoreDone = true;
+        return true;
       }
 
-      const restored = await applyTablesRestore(t);
-      gVaultRestore.__ieVaultRestoreDone = true;
-      console.log(`[firebase-vault] Auto-hydrated ${restored.usersN} users & all 37 tables on runtime boot!`);
-      return restored.usersN > 0;
+      return false;
     } catch (err) {
       console.warn('[firebase-vault] Runtime hydration skipped:', err instanceof Error ? err.message : err);
       return false;

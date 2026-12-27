@@ -190,10 +190,98 @@ async function restoreFromFirebaseVaultIfEmpty(prisma) {
   }
 }
 
+async function restoreFromSupabaseVaultIfEmpty(prisma) {
+  if (!dbUrl.startsWith('file:')) return false;
+  const sbUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const sbKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_API_KEY || '').trim();
+  if (!sbUrl || !sbKey) return false;
+
+  const userCount = await prisma.user.count();
+  if (userCount > 0) return false;
+
+  try {
+    const { createClient } = await import('@supabase/supabase-js');
+    const supabase = createClient(sbUrl, sbKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: blob, error } = await supabase.storage.from('imperial-vault').download('db_snapshot.enc.json');
+    if (error || !blob) return false;
+
+    const env = JSON.parse(await blob.text());
+    if (!env?.iv || !env?.tag || !env?.ct) return false;
+
+    const keySecret =
+      process.env.BACKUP_ENCRYPTION_KEY?.trim() ||
+      process.env.JWT_SECRET?.trim() ||
+      sbKey;
+    const key = crypto.createHash('sha256').update(`ie-sb-vault-v1:${keySecret}`).digest();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(env.iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(env.tag, 'base64'));
+    const dec = Buffer.concat([decipher.update(Buffer.from(env.ct, 'base64')), decipher.final()]).toString('utf8');
+    if (env.sha256 && crypto.createHash('sha256').update(dec, 'utf8').digest('hex') !== env.sha256) {
+      console.error('[prepare-hostinger] Supabase vault SHA-256 mismatch — aborting restore!');
+      return false;
+    }
+    const t = JSON.parse(dec)?.tables;
+    if (!t || !Array.isArray(t.users) || t.users.length === 0) return false;
+
+    const usersN = await restoreTable(prisma.user, t.users, 'id', 'users');
+    await restoreTable(prisma.academicSession, t.academicSessions, 'id', 'academicSessions');
+    await restoreTable(prisma.classLevel, t.classLevels, 'id', 'classLevels');
+    await restoreTable(prisma.subject, t.subjects, 'id', 'subjects');
+    await restoreTable(prisma.examCentre, t.examCentres, 'id', 'examCentres');
+    await restoreTable(prisma.examination, t.examinations, 'id', 'examinations');
+    await restoreTable(prisma.coupon, t.coupons, 'id', 'coupons');
+    await restoreTable(prisma.certificateTemplate, t.certificateTemplates, 'id', 'certificateTemplates');
+    await restoreTable(prisma.announcement, t.announcements, 'id', 'announcements');
+    await restoreTable(prisma.galleryItem, t.galleryItems, 'id', 'galleryItems');
+    await restoreTable(prisma.cmsPage, t.cmsPages, 'id', 'cmsPages');
+    await restoreTable(prisma.faq, t.faqs, 'id', 'faqs');
+    await restoreTable(prisma.contactEnquiry, t.contactEnquiries, 'id', 'contactEnquiries');
+    await restoreTable(prisma.notificationTemplate, t.notificationTemplates, 'id', 'notificationTemplates');
+    await restoreTable(prisma.systemSetting, t.systemSettings, 'key', 'systemSettings');
+    await restoreTable(prisma.adSenseConfig, t.adSenseConfigs, 'id', 'adSenseConfigs');
+    await restoreTable(prisma.adSenseUnit, t.adSenseUnits, 'id', 'adSenseUnits');
+    await restoreTable(prisma.adSenseReportSnapshot, t.adSenseReportSnapshots, 'id', 'adSenseReportSnapshots');
+    await restoreTable(prisma.authSettings, t.authSettings, 'id', 'authSettings');
+    await restoreTable(prisma.maintenanceConfig, t.maintenanceConfigs, 'id', 'maintenanceConfigs');
+    await restoreTable(prisma.maintenanceHistory, t.maintenanceHistory, 'id', 'maintenanceHistory');
+    await restoreTable(prisma.school, t.schools, 'id', 'schools');
+    await restoreTable(prisma.schoolTeacher, t.schoolTeachers, 'id', 'schoolTeachers');
+    await restoreTable(prisma.studentProfile, t.studentProfiles, 'id', 'studentProfiles');
+    await restoreTable(prisma.question, t.questions, 'id', 'questions');
+    await restoreTable(prisma.supportTicket, t.supportTickets, 'id', 'supportTickets');
+    await restoreTable(prisma.examQuestion, t.examQuestions, 'id', 'examQuestions');
+    await restoreTable(prisma.registration, t.registrations, 'id', 'registrations');
+    await restoreTable(prisma.supportTicketReply, t.supportTicketReplies, 'id', 'supportTicketReplies');
+    await restoreTable(prisma.payment, t.payments, 'id', 'payments');
+    await restoreTable(prisma.admitCard, t.admitCards, 'id', 'admitCards');
+    await restoreTable(prisma.result, t.results, 'id', 'results');
+    await restoreTable(prisma.examAttempt, t.examAttempts, 'id', 'examAttempts');
+    await restoreTable(prisma.resultAuditLog, t.resultAuditLogs, 'id', 'resultAuditLogs');
+    await restoreTable(prisma.certificate, t.certificates, 'id', 'certificates');
+    await restoreTable(prisma.award, t.awards, 'id', 'awards');
+    await restoreTable(prisma.resource, t.resources, 'id', 'resources');
+    await restoreTable(prisma.attendanceRecord, t.attendanceRecords, 'id', 'attendanceRecords');
+    await restoreTable(prisma.studentPhotoHistory, t.studentPhotoHistory, 'id', 'studentPhotoHistory');
+    await restoreTable(prisma.schoolPhoto, t.schoolPhotos, 'id', 'schoolPhotos');
+    await restoreTable(prisma.schoolDocument, t.schoolDocuments, 'id', 'schoolDocuments');
+    await restoreTable(prisma.schoolVerificationHistory, t.schoolVerificationHistory, 'id', 'schoolVerificationHistory');
+    await restoreTable(prisma.schoolLogoHistory, t.schoolLogoHistory, 'id', 'schoolLogoHistory');
+
+    console.log(`[prepare-hostinger] Restored ${usersN} users & all 43 tables from private Supabase Storage vault!`);
+    return usersN > 0;
+  } catch (err) {
+    console.warn('[prepare-hostinger] Supabase vault restore skipped:', err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
 async function runStartupHooks() {
   const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
   try {
-    await restoreFromFirebaseVaultIfEmpty(prisma);
+    const fbRestored = await restoreFromFirebaseVaultIfEmpty(prisma);
+    if (!fbRestored) {
+      await restoreFromSupabaseVaultIfEmpty(prisma);
+    }
 
     // Bootstrap SUPER_ADMIN from env vars if provided and missing
     const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();

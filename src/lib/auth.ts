@@ -6,6 +6,7 @@ import prisma from './prisma';
 import { broadcastEvent } from './realtime';
 import { flushFirebaseSyncNow } from './firebase-rtdb';
 import { ensureDatabaseHydratedFromVault } from './firebase-vault';
+import { backupEncryptedDbToSupabase } from './supabase-vault';
 import { invalidatePublicWebsiteCache } from './cache-invalidate';
 import { evaluateMaintenanceState } from './maintenance';
 
@@ -351,7 +352,10 @@ export async function writeAuditLog(params: {
       params.action === 'LOGIN_BLOCKED' ||
       params.action === 'LOGOUT';
     if (!isAuthReadEvent) {
-      await flushFirebaseSyncNow(params.entity, 4500);
+      await Promise.allSettled([
+        flushFirebaseSyncNow(params.entity, 4500),
+        backupEncryptedDbToSupabase('AUTO_SYNC'),
+      ]);
     }
   } catch {
     // Non-blocking audit logging
