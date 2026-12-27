@@ -126,7 +126,7 @@ async function restoreFromFirebaseVaultIfEmpty(prisma) {
     const t = snap?.tables;
     if (!t) return false;
 
-    // Non-destructive upsert restore in exact foreign-key dependency order (37 tables)
+    // Non-destructive upsert restore in exact foreign-key dependency order (38 tables)
     const usersN = await restoreTable(prisma.user, t.users, 'id', 'users');
     await restoreTable(prisma.academicSession, t.academicSessions, 'id', 'academicSessions');
     await restoreTable(prisma.classLevel, t.classLevels, 'id', 'classLevels');
@@ -172,6 +172,7 @@ async function restoreFromFirebaseVaultIfEmpty(prisma) {
     const certN = await restoreTable(prisma.certificate, t.certificates, 'id', 'certificates');
     await restoreTable(prisma.award, t.awards, 'id', 'awards');
     await restoreTable(prisma.resource, t.resources, 'id', 'resources');
+    await restoreTable(prisma.attendanceRecord, t.attendanceRecords, 'id', 'attendanceRecords');
 
     console.log(
       `[prepare-hostinger] Restored from encrypted Firebase Vault (savedAt=${snap.savedAt}): ` +

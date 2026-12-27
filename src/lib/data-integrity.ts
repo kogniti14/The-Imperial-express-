@@ -25,6 +25,7 @@ export interface IntegrityCounts {
   galleryItems: number;
   supportTickets: number;
   systemSettings: number;
+  attendanceRecords: number;
 }
 
 export interface IntegrityBaseline {
@@ -62,6 +63,7 @@ export const MODULE_LABELS: Array<{ key: keyof IntegrityCounts; label: string }>
   { key: 'galleryItems', label: 'Gallery / Uploaded Media' },
   { key: 'supportTickets', label: 'Support Tickets' },
   { key: 'systemSettings', label: 'System Settings' },
+  { key: 'attendanceRecords', label: 'Attendance Records' },
 ];
 
 const BASELINE_KEY = 'integrity_baseline_v1';
@@ -88,6 +90,7 @@ export async function collectIntegrityCounts(): Promise<IntegrityCounts> {
     galleryItems,
     supportTickets,
     systemSettings,
+    attendanceRecords,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.studentProfile.count(),
@@ -109,6 +112,7 @@ export async function collectIntegrityCounts(): Promise<IntegrityCounts> {
     prisma.galleryItem.count(),
     prisma.supportTicket.count(),
     prisma.systemSetting.count(),
+    prisma.attendanceRecord.count(),
   ]);
 
   return {
@@ -132,6 +136,7 @@ export async function collectIntegrityCounts(): Promise<IntegrityCounts> {
     galleryItems,
     supportTickets,
     systemSettings,
+    attendanceRecords,
   };
 }
 

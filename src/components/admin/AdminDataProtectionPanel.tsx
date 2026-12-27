@@ -178,7 +178,7 @@ export function AdminDataProtectionPanel({
           <div className="flex items-center gap-2">
             <Database className="h-5 w-5 text-gold-700" />
             <div>
-              <h3 className="font-serif text-xl font-bold text-imperial-950">Data Integrity Monitor (20 Modules)</h3>
+              <h3 className="font-serif text-xl font-bold text-imperial-950">Data Integrity Monitor (21 Modules)</h3>
               <p className="text-[11px] text-imperial-500">
                 Baseline saved: {integrity?.baseline ? `${fmtTime(integrity.baseline.savedAt)} by ${integrity.baseline.savedBy}` : 'Not saved yet'}
               </p>

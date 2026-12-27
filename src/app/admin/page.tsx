@@ -19,6 +19,7 @@ import { AdminMonetizationPanel } from '@/components/admin/AdminMonetizationPane
 import { AdminAuthSettingsPanel } from '@/components/admin/AdminAuthSettingsPanel';
 import { AdminSystemControlPanel } from '@/components/admin/AdminSystemControlPanel';
 import { AdminMaintenancePanel } from '@/components/admin/AdminMaintenancePanel';
+import { AdminAttendancePanel } from '@/components/admin/AdminAttendancePanel';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -97,7 +98,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance') {
         setEntityTab(t);
         return;
       }
@@ -138,6 +139,7 @@ export default function AdminDashboardPage() {
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
     { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
     { id: 'admit-cards', label: 'Admit Cards', icon: IdCard },
+    { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
     { id: 'questions', label: 'Question Bank', icon: HelpCircle },
     { id: 'results', label: 'Results & Rankings', icon: Trophy },
     { id: 'certificates', label: 'Certificates', icon: FileBadge },
@@ -193,6 +195,11 @@ export default function AdminDashboardPage() {
       {/* 0C. AUTHENTICATION & SECURITY (SUPER ADMIN ONLY) */}
       {tab === 'auth-settings' && overview?.role === 'SUPER_ADMIN' && (
         <AdminAuthSettingsPanel notify={notify} />
+      )}
+
+      {/* 0D. ATTENDANCE MANAGEMENT */}
+      {tab === 'attendance' && (
+        <AdminAttendancePanel notify={notify} />
       )}
 
       {/* 1. ANALYTICS OVERVIEW */}

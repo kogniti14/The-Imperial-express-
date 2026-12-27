@@ -44,6 +44,7 @@ export const PLATFORM_MODULES = [
   { key: 'registrations', label: 'Registrations' },
   { key: 'payments', label: 'Payments & Refunds' },
   { key: 'admit-cards', label: 'Admit Cards' },
+  { key: 'attendance', label: 'Attendance Management' },
   { key: 'questions', label: 'Question Bank' },
   { key: 'results', label: 'Results & Rankings' },
   { key: 'certificates', label: 'Certificates (Super Admin Issuance)' },
@@ -66,16 +67,16 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, string[]> = {
   SUPER_ADMIN: PLATFORM_MODULES.map((m) => m.key),
   ADMIN: [
     'overview', 'students', 'schools', 'examinations', 'registrations',
-    'payments', 'admit-cards', 'questions', 'results', 'awards',
+    'payments', 'admit-cards', 'attendance', 'questions', 'results', 'awards',
     'resources', 'announcements', 'gallery', 'faqs', 'enquiries', 'tickets',
     'notifications', 'reports', 'audit',
   ],
   EXAM_MANAGER: [
     'overview', 'students', 'examinations', 'registrations',
-    'admit-cards', 'questions', 'results', 'resources', 'reports',
+    'admit-cards', 'attendance', 'questions', 'results', 'resources', 'reports',
   ],
-  TEACHER: ['overview', 'questions', 'results', 'resources'],
-  SCHOOL_COORDINATOR: ['students', 'registrations', 'payments', 'admit-cards', 'results', 'certificates', 'tickets'],
+  TEACHER: ['overview', 'attendance', 'questions', 'results', 'resources'],
+  SCHOOL_COORDINATOR: ['students', 'registrations', 'payments', 'admit-cards', 'attendance', 'results', 'certificates', 'tickets'],
   STUDENT: ['registrations', 'payments', 'admit-cards', 'results', 'certificates', 'resources', 'tickets'],
   PARENT: ['registrations', 'payments', 'admit-cards', 'results', 'certificates'],
 };

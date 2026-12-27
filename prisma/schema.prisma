@@ -80,6 +80,7 @@ model School {
   certificates         Certificate[]
   awards               Award[]
   teachers             SchoolTeacher[]
+  attendanceRecords    AttendanceRecord[]
 
   @@index([status])
   @@index([state, district])
@@ -140,6 +141,7 @@ model StudentProfile {
   results            Result[]
   certificates       Certificate[]
   awards             Award[]
+  attendanceRecords  AttendanceRecord[]
 
   @@index([currentClass])
   @@index([schoolId])
@@ -233,6 +235,7 @@ model Examination {
   certificates         Certificate[]
   resources            Resource[]
   awards               Award[]
+  attendanceRecords    AttendanceRecord[]
 
   @@index([status, academicSession])
   @@index([subject])
@@ -714,6 +717,34 @@ model AuditLog {
   @@index([createdAt])
 }
 
+
+model AttendanceRecord {
+  id            String         @id @default(cuid())
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolId      String?
+  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  examinationId String?
+  examination   Examination?   @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  examKey       String         @default("GENERAL") // examinationId for EXAM mode, "GENERAL" otherwise
+  date          DateTime       // Normalized UTC date (00:00:00Z)
+  type          String         @default("DAILY") // DAILY | CLASS | EXAM
+  classLevel    String
+  section       String?        @default("A")
+  status        String         @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
+  remarks       String?
+  markedById    String?
+  markedByName  String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([studentId, date, type, examKey])
+  @@index([date, type])
+  @@index([classLevel, date])
+  @@index([schoolId, date])
+  @@index([examinationId, date])
+}
+
 model AdSenseConfig {
   id                    String    @id @default("default")
   publisherId           String?
@@ -856,6 +887,34 @@ model BackupRecord {
   @@index([createdAt])
 }
 
+
+model AttendanceRecord {
+  id            String         @id @default(cuid())
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolId      String?
+  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  examinationId String?
+  examination   Examination?   @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  examKey       String         @default("GENERAL") // examinationId for EXAM mode, "GENERAL" otherwise
+  date          DateTime       // Normalized UTC date (00:00:00Z)
+  type          String         @default("DAILY") // DAILY | CLASS | EXAM
+  classLevel    String
+  section       String?        @default("A")
+  status        String         @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
+  remarks       String?
+  markedById    String?
+  markedByName  String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([studentId, date, type, examKey])
+  @@index([date, type])
+  @@index([classLevel, date])
+  @@index([schoolId, date])
+  @@index([examinationId, date])
+}
+
 model DeploymentRecord {
   id          String   @id @default(cuid())
   commitSha   String
@@ -869,6 +928,34 @@ model DeploymentRecord {
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
+}
+
+
+model AttendanceRecord {
+  id            String         @id @default(cuid())
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolId      String?
+  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  examinationId String?
+  examination   Examination?   @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  examKey       String         @default("GENERAL") // examinationId for EXAM mode, "GENERAL" otherwise
+  date          DateTime       // Normalized UTC date (00:00:00Z)
+  type          String         @default("DAILY") // DAILY | CLASS | EXAM
+  classLevel    String
+  section       String?        @default("A")
+  status        String         @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
+  remarks       String?
+  markedById    String?
+  markedByName  String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([studentId, date, type, examKey])
+  @@index([date, type])
+  @@index([classLevel, date])
+  @@index([schoolId, date])
+  @@index([examinationId, date])
 }
 
 model MaintenanceConfig {
@@ -900,4 +987,31 @@ model MaintenanceHistory {
   createdAt DateTime  @default(now())
 
   @@index([createdAt])
+}
+
+model AttendanceRecord {
+  id            String         @id @default(cuid())
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolId      String?
+  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  examinationId String?
+  examination   Examination?   @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  examKey       String         @default("GENERAL") // examinationId for EXAM mode, "GENERAL" otherwise
+  date          DateTime       // Normalized UTC date (00:00:00Z)
+  type          String         @default("DAILY") // DAILY | CLASS | EXAM
+  classLevel    String
+  section       String?        @default("A")
+  status        String         @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
+  remarks       String?
+  markedById    String?
+  markedByName  String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([studentId, date, type, examKey])
+  @@index([date, type])
+  @@index([classLevel, date])
+  @@index([schoolId, date])
+  @@index([examinationId, date])
 }
