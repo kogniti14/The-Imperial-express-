@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getSupabaseConfigStatus } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,9 +14,17 @@ export async function GET() {
       prisma.registration.count(),
     ]);
     const mem = process.memoryUsage();
+    const supabase = getSupabaseConfigStatus();
     return NextResponse.json({
       status: 'ok',
       database: 'connected',
+      dbEngine: supabase.dbEngine,
+      supabase: {
+        configured: supabase.configured,
+        hasServerKey: supabase.hasServiceRoleKey,
+        keySource: supabase.serverKeySource,
+        hasPublishableKey: supabase.hasAnonKey,
+      },
       latencyMs: Date.now() - start,
       uptimeSeconds: Math.floor(process.uptime()),
       memoryMb: {
