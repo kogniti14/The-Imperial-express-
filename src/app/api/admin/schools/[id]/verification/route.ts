@@ -55,6 +55,7 @@ export async function GET(
 
   if (!school) return NextResponse.json({ error: 'School not found.' }, { status: 404 });
 
+  const { logoData, ...safeSchool } = school;
   const classBreakdown = await prisma.studentProfile.groupBy({
     by: ['currentClass'],
     where: { schoolId },
@@ -63,7 +64,7 @@ export async function GET(
   });
 
   return NextResponse.json({
-    school,
+    school: { ...safeSchool, hasLogo: Boolean(logoData) },
     classBreakdown: classBreakdown.map((c) => ({ classLevel: c.currentClass, count: c._count._all })),
   });
 }

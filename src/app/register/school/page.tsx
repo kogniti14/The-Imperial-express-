@@ -165,6 +165,12 @@ export default function SchoolRegisterPage() {
       setError(udiseCheck.msg || 'Invalid or duplicate UDISE Code.');
       return;
     }
+    if (!logoDataUri || !logoDataUri.trim()) {
+      setError(
+        "Uploading your school's official logo is mandatory. This logo will automatically appear alongside THE IMPERIAL EXPRESS branding on all applicable documents issued to your school's students."
+      );
+      return;
+    }
     for (const slot of SCHOOL_PHOTO_SLOTS.filter((s) => s.required)) {
       if (!photos[slot.key]) {
         setError(`Mandatory photograph missing: ${slot.label}.`);
@@ -331,8 +337,9 @@ export default function SchoolRegisterPage() {
                 <SchoolLogoUploader
                   value={logoDataUri}
                   onChange={setLogoDataUri}
-                  label="Official School Logo (Recommended for Dual Branding)"
-                  helper="Once approved by Super Admin, your school logo will automatically appear alongside THE IMPERIAL EXPRESS logo on all Admit Cards, ID Cards, Result Cards, Attendance Sheets, and Certificates for students linked to your school."
+                  required={true}
+                  label="Official School Logo (Mandatory)"
+                  helper="Uploading your school's official logo is mandatory. This logo will automatically appear alongside THE IMPERIAL EXPRESS branding on all applicable documents issued to your school's students."
                 />
               </div>
 

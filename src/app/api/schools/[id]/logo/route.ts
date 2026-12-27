@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { getSession, requireAuth, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { decodeBinaryDataUri } from '@/lib/school-validation';
 import { computeLogoSha256, validateSchoolLogoDataUri } from '@/lib/school-branding';
+import { sendEmailNotification } from '@/lib/notifications';
 
 export const dynamic = 'force-dynamic';
 
@@ -255,23 +256,28 @@ export async function POST(
       });
     }
 
-    if (action === 'approve' || action === 'reject') {
+    if (action === 'approve' || action === 'reject' || action === 'request_correction') {
       if (!isSuperOrAdmin) {
         return NextResponse.json(
-          { error: 'Only Super Admin or Admin is authorized to approve or reject school logos.' },
+          { error: 'Only Super Admin or Admin is authorized to approve, reject, or request a corrected school logo.' },
           { status: 403 }
         );
       }
-      if (!school.logoData) {
+      if (!school.logoData && action !== 'request_correction') {
         return NextResponse.json({ error: 'No school logo has been uploaded yet.' }, { status: 400 });
       }
       const nextStatus = action === 'approve' ? 'APPROVED' : 'REJECTED';
-      const remarks = typeof body.remarks === 'string' ? body.remarks.trim().slice(0, 240) : null;
+      const remarks =
+        typeof body.remarks === 'string' && body.remarks.trim()
+          ? body.remarks.trim().slice(0, 240)
+          : action === 'request_correction'
+            ? 'Please upload a clearer, high-resolution transparent PNG official school logo.'
+            : null;
       const now = new Date();
-      const dec = decodeBinaryDataUri(school.logoData, false);
-      const sha256 = dec ? computeLogoSha256(dec.buffer) : 'unknown';
+      const dec = school.logoData ? decodeBinaryDataUri(school.logoData, false) : null;
+      const sha256 = dec ? computeLogoSha256(dec.buffer) : 'missing';
 
-      const [updated] = await prisma.$transaction([
+      const txOps: any[] = [
         prisma.school.update({
           where: { id: schoolId },
           data: {
@@ -301,25 +307,54 @@ export async function POST(
             logoRemarks: true,
           },
         }),
-        prisma.schoolLogoHistory.create({
-          data: {
-            schoolId,
-            version: school.logoVersion || 1,
-            logoData: school.logoData,
-            mimeType: school.logoMimeType || 'image/png',
-            sizeBytes: school.logoSizeBytes || (dec ? dec.buffer.length : 0),
-            sha256,
-            status: nextStatus,
-            reason: remarks || (action === 'approve' ? 'Logo verified & approved for dual branding' : 'Logo rejected'),
-            actorId: session.userId,
-            actorName: session.name || session.email,
-          },
-        }),
-      ]);
+      ];
+
+      if (school.logoData) {
+        txOps.push(
+          prisma.schoolLogoHistory.create({
+            data: {
+              schoolId,
+              version: school.logoVersion || 1,
+              logoData: school.logoData,
+              mimeType: school.logoMimeType || 'image/png',
+              sizeBytes: school.logoSizeBytes || (dec ? dec.buffer.length : 0),
+              sha256,
+              status: action === 'request_correction' ? 'CORRECTION_REQUESTED' : nextStatus,
+              reason:
+                remarks ||
+                (action === 'approve'
+                  ? 'Logo verified & approved for dual branding'
+                  : 'Logo rejected'),
+              actorId: session.userId,
+              actorName: session.name || session.email,
+            },
+          })
+        );
+      }
+
+      const [updated] = await prisma.$transaction(txOps);
+
+      if (action === 'request_correction' || action === 'reject') {
+        await sendEmailNotification({
+          to: school.schoolEmail,
+          subject: `Action Required: Corrected School Logo Needed – ${school.schoolCode} | THE IMPERIAL EXPRESS`,
+          message: [
+            `Dear ${school.coordinatorName || school.principalName},`,
+            '',
+            `The council team reviewed the official school logo for ${school.schoolName} (${school.schoolCode}) and requested a corrected logo.`,
+            remarks ? `Remarks: ${remarks}` : '',
+            '',
+            `Please upload a clear official school logo (transparent PNG preferred, max 3 MB) from your School Portal → School Profile.`,
+            `Note: Official student documents requiring dual branding remain paused until your logo is verified and approved.`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        }).catch(() => {});
+      }
 
       await writeAuditLog({
         userId: session.userId,
-        action: `SCHOOL_LOGO_${nextStatus}`,
+        action: action === 'request_correction' ? 'SCHOOL_LOGO_CORRECTION_REQUESTED' : `SCHOOL_LOGO_${nextStatus}`,
         entity: 'School',
         entityId: schoolId,
         previousValues: { logoStatus: school.logoStatus },
@@ -335,7 +370,9 @@ export async function POST(
         message:
           action === 'approve'
             ? `School logo for ${school.schoolName} (${school.schoolCode}) APPROVED for automatic dual branding.`
-            : `School logo for ${school.schoolName} (${school.schoolCode}) rejected.`,
+            : action === 'request_correction'
+              ? `Correction requested and emailed to ${school.schoolEmail}.`
+              : `School logo for ${school.schoolName} (${school.schoolCode}) rejected.`,
       });
     }
 

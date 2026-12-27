@@ -72,6 +72,36 @@ export function AdminSchoolVerification({
     }
   }
 
+  async function logoAct(action: 'approve' | 'reject' | 'request_correction') {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/schools/${encodeURIComponent(schoolId)}/logo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          remarks:
+            remarks.trim() ||
+            (action === 'approve'
+              ? 'Official school logo verified during registration review.'
+              : action === 'request_correction'
+                ? 'Please upload a clearer transparent PNG official school logo.'
+                : 'Incorrect or unclear school logo.'),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) setError(json.error || 'Logo action failed.');
+      else {
+        notify(json.message || 'School logo status updated.');
+        await load();
+        onStatusChanged?.();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading && !data) return <div className="card p-8 text-center text-xs text-imperial-500">Loading school verification package…</div>;
   if (!data?.school) return <div className="card p-6 text-xs text-rose-700">{error || 'School not found.'}</div>;
 
@@ -119,6 +149,61 @@ export function AdminSchoolVerification({
             ))}
           </div>
         )}
+
+        <div className="rounded-xl border border-gold-200 bg-ivory-50 p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {s.hasLogo ? (
+              <button
+                type="button"
+                onClick={() => setLightboxUrl(`/api/schools/${encodeURIComponent(schoolId)}/logo?mode=preview&v=${s.logoVersion || 0}`)}
+                className="h-16 w-16 rounded-xl border-2 border-gold-300 bg-white p-1 overflow-hidden shrink-0 hover:scale-105 transition"
+                title="Preview official school logo"
+              >
+                <img
+                  src={`/api/schools/${encodeURIComponent(schoolId)}/logo?mode=preview&v=${s.logoVersion || 0}`}
+                  alt={`${s.schoolName} logo`}
+                  className="h-full w-full object-contain"
+                />
+              </button>
+            ) : (
+              <div className="h-16 w-16 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50 flex items-center justify-center text-[9px] font-bold text-amber-800 text-center px-1 shrink-0">
+                School Logo Pending
+              </div>
+            )}
+            <div className="text-[11px] space-y-0.5">
+              <div className="font-bold text-imperial-950 flex items-center gap-2">
+                <span>Official School Logo (Dual Branding)</span>
+                {s.hasLogo && s.logoStatus === 'APPROVED' ? (
+                  <span className="badge-emerald text-[9px]">APPROVED v{s.logoVersion || 1}</span>
+                ) : s.hasLogo && s.logoStatus === 'REJECTED' ? (
+                  <span className="badge-rose text-[9px]">REJECTED</span>
+                ) : (
+                  <span className="badge-amber text-[9px]">School Logo Pending</span>
+                )}
+              </div>
+              <div className="text-imperial-600">
+                {s.hasLogo
+                  ? `Uploaded${s.logoUploadedAt ? ` on ${new Date(s.logoUploadedAt).toLocaleDateString('en-IN')}` : ''}. Verify before approving dual-branded certificates.`
+                  : 'Legacy school without an uploaded logo. Request upload before issuing dual-branded documents.'}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {s.hasLogo && (
+              <>
+                <button type="button" disabled={busy} onClick={() => logoAct('approve')} className="btn-primary py-1.5 px-3 text-[11px] bg-emerald-600 hover:bg-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve Logo
+                </button>
+                <button type="button" disabled={busy} onClick={() => logoAct('reject')} className="btn-outline py-1.5 px-3 text-[11px] text-rose-700 border-rose-300 hover:bg-rose-50">
+                  <XCircle className="h-3.5 w-3.5" /> Reject Logo
+                </button>
+              </>
+            )}
+            <button type="button" disabled={busy} onClick={() => logoAct('request_correction')} className="btn-outline py-1.5 px-3 text-[11px] text-amber-800 border-amber-300 hover:bg-amber-50">
+              Request Corrected Logo
+            </button>
+          </div>
+        </div>
 
         <div className="rounded-lg bg-gold-50/70 border border-gold-200 px-3 py-2 text-[11px] text-imperial-700 flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-gold-700 shrink-0" />

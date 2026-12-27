@@ -210,8 +210,8 @@ export function AdminSchoolLogoPanel({
                             className="h-9 w-9 rounded-lg border border-gold-300 bg-white p-0.5 object-contain"
                           />
                         ) : (
-                          <div className="h-9 w-9 rounded-lg border border-dashed border-amber-400 bg-amber-50 flex items-center justify-center text-[8px] font-bold text-amber-700">
-                            NO LOGO
+                          <div className="h-9 w-9 rounded-lg border border-dashed border-amber-400 bg-amber-50 flex items-center justify-center text-[7px] font-bold text-amber-700 text-center leading-tight px-0.5">
+                            Pending
                           </div>
                         )}
                       </div>
@@ -227,7 +227,7 @@ export function AdminSchoolLogoPanel({
                       ) : s.logoStatus === 'REJECTED' ? (
                         <span className="badge-rose">REJECTED</span>
                       ) : (
-                        <span className="badge-amber">School Logo Pending Verification</span>
+                        <span className="badge-amber">School Logo Pending</span>
                       )}
                     </td>
                     <td className="px-4 py-3 font-mono">v{s.logoVersion || 0}</td>
@@ -284,26 +284,41 @@ export function AdminSchoolLogoPanel({
               </div>
             </div>
 
-            {detail.hasLogo && (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => postLogoAction(detail.id, { action: 'approve', remarks: reason || 'Verified & approved by Admin' })}
-                  className="btn-primary py-2 px-3.5 text-xs bg-emerald-600 hover:bg-emerald-700"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve Logo
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => postLogoAction(detail.id, { action: 'reject', remarks: reason || 'Logo unclear or unauthorized' })}
-                  className="btn-outline py-2 px-3.5 text-xs text-rose-700 border-rose-300 hover:bg-rose-50"
-                >
-                  <XCircle className="h-3.5 w-3.5" /> Reject
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {detail.hasLogo && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => postLogoAction(detail.id, { action: 'approve', remarks: reason || 'Verified & approved by Admin' })}
+                    className="btn-primary py-2 px-3.5 text-xs bg-emerald-600 hover:bg-emerald-700"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve Logo
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => postLogoAction(detail.id, { action: 'reject', remarks: reason || 'Logo unclear or unauthorized' })}
+                    className="btn-outline py-2 px-3.5 text-xs text-rose-700 border-rose-300 hover:bg-rose-50"
+                  >
+                    <XCircle className="h-3.5 w-3.5" /> Reject
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  postLogoAction(detail.id, {
+                    action: 'request_correction',
+                    remarks: reason || 'Please upload a clearer transparent PNG official school logo.',
+                  })
+                }
+                className="btn-outline py-2 px-3.5 text-xs text-amber-800 border-amber-300 hover:bg-amber-50"
+              >
+                Request Corrected Logo
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">

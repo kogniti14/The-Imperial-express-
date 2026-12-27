@@ -1,13 +1,13 @@
 import crypto from 'crypto';
 import prisma from './prisma';
-import { decodeBinaryDataUri } from './school-validation';
+import {
+  decodeBinaryDataUri,
+  MAX_SCHOOL_LOGO_BYTES,
+  SCHOOL_LOGO_MANDATORY_MESSAGE,
+  SCHOOL_LOGO_PENDING_MESSAGE,
+} from './school-validation';
 
-/**
- * Maximum file size for an official school logo (2 MB).
- */
-export const MAX_SCHOOL_LOGO_BYTES = 2 * 1024 * 1024;
-
-export const SCHOOL_LOGO_PENDING_MESSAGE = 'School Logo Pending Verification';
+export { MAX_SCHOOL_LOGO_BYTES, SCHOOL_LOGO_MANDATORY_MESSAGE, SCHOOL_LOGO_PENDING_MESSAGE };
 
 export type SchoolLogoVerificationStatus = 'APPROVED' | 'PENDING' | 'REJECTED' | 'MISSING';
 
@@ -47,7 +47,7 @@ export function validateSchoolLogoDataUri(
     };
   }
   if (decoded.buffer.length > MAX_SCHOOL_LOGO_BYTES) {
-    return { ok: false, error: 'School logo exceeds maximum allowed size of 2 MB.' };
+    return { ok: false, error: 'School logo exceeds maximum allowed size of 3 MB.' };
   }
   const sha256 = computeLogoSha256(decoded.buffer);
   return {

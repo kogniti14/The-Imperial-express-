@@ -1,4 +1,8 @@
 export const MAX_SCHOOL_FILE_BYTES = 5 * 1024 * 1024; // 5 MB max per image/document
+export const MAX_SCHOOL_LOGO_BYTES = 3 * 1024 * 1024; // 3 MB max per official school logo
+export const SCHOOL_LOGO_MANDATORY_MESSAGE =
+  "Uploading your school's official logo is mandatory. This logo will automatically appear alongside THE IMPERIAL EXPRESS branding on all applicable documents issued to your school's students.";
+export const SCHOOL_LOGO_PENDING_MESSAGE = 'School Logo Pending Verification';
 
 export const SCHOOL_CATEGORIES = ['Government', 'Private', 'Government Aided', 'Other'] as const;
 
