@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { clearSessionCookie, getSession, getClientIp, getUserAgent, writeAuditLog } from '@/lib/auth';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -17,6 +18,17 @@ export async function POST(req: Request) {
       userAgent: getUserAgent(req),
     });
   }
+
+  // Sign out Supabase Auth session as well when configured
+  try {
+    const supabase = await createSupabaseServerClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+  } catch {
+    // Non-blocking
+  }
+
   const res = NextResponse.json({ success: true });
   return clearSessionCookie(res);
 }

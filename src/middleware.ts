@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
+import { updateSupabaseSession, applySupabaseCookies } from '@/lib/supabase/middleware';
 
 const SESSION_COOKIE_NAME = 'ie_session';
 
@@ -30,6 +31,7 @@ function isMaintenanceExempt(pathname: string): boolean {
     pathname === '/maintenance' ||
     pathname === '/login' ||
     pathname === '/setup' ||
+    pathname === '/auth/callback' ||
     pathname === '/api/health' ||
     pathname === '/api/webhooks/deploy' ||
     pathname === '/api/payments/webhook' ||
@@ -40,6 +42,7 @@ function isMaintenanceExempt(pathname: string): boolean {
     pathname === '/api/auth/login' ||
     pathname === '/api/auth/logout' ||
     pathname === '/api/auth/me' ||
+    pathname === '/api/auth/supabase/session' ||
     pathname === '/api/events/stream'
   ) {
     return true;
@@ -120,7 +123,14 @@ export async function middleware(request: NextRequest) {
   const isSchoolRoute = pathname.startsWith('/school');
   const isExamRunner = pathname.startsWith('/exam/');
 
-  const role = await getSessionRole(request);
+  // Refresh Supabase Auth cookies (no-op when Supabase public env vars aren't set yet)
+  const sb = await updateSupabaseSession(request);
+
+  // Authoritative role resolution:
+  // 1) Existing `ie_session` HttpOnly JWT cookie (authoritative RBAC across all 7 roles)
+  // 2) Verified Supabase Auth `app_metadata.role` (NEVER `user_metadata`!)
+  const ieRole = await getSessionRole(request);
+  const role = ieRole || (sb.user ? sb.appMetadataRole || 'STUDENT' : null);
   const isSuperAdmin = role === 'SUPER_ADMIN';
 
   // 1. Check Global Maintenance Mode / Emergency Lockdown (fast 5s cached check)
@@ -128,38 +138,41 @@ export async function middleware(request: NextRequest) {
     const locked = await isMaintenanceLocked(request);
     if (locked) {
       if (isApi) {
-        return NextResponse.json(
-          { error: 'Website is currently under maintenance. Only authorized Super Admin access is permitted.' },
-          { status: 503 }
+        return applySupabaseCookies(
+          NextResponse.json(
+            { error: 'Website is currently under maintenance. Only authorized Super Admin access is permitted.' },
+            { status: 503 }
+          ),
+          sb.supabaseCookies
         );
       }
-      return NextResponse.redirect(buildPublicUrl(request, '/maintenance'));
+      return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/maintenance')), sb.supabaseCookies);
     }
   }
 
   // 2. Normal RBAC route protection for portals
   if (!isAdminRoute && !isStudentRoute && !isSchoolRoute && !isExamRunner) {
-    return NextResponse.next();
+    return sb.response;
   }
 
   if (!role) {
     const loginPath = isSchoolRoute ? '/login/school' : isStudentRoute || isExamRunner ? '/login/student' : '/login';
     const url = buildPublicUrl(request, loginPath);
     url.searchParams.set('next', pathname);
-    return NextResponse.redirect(url);
+    return applySupabaseCookies(NextResponse.redirect(url), sb.supabaseCookies);
   }
 
   if (isAdminRoute && !['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) {
-    return NextResponse.redirect(buildPublicUrl(request, '/'));
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/')), sb.supabaseCookies);
   }
   if (isSchoolRoute && !['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN'].includes(role)) {
-    return NextResponse.redirect(buildPublicUrl(request, '/'));
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/')), sb.supabaseCookies);
   }
   if ((isStudentRoute || isExamRunner) && !['STUDENT', 'PARENT', 'SUPER_ADMIN', 'ADMIN'].includes(role)) {
-    return NextResponse.redirect(buildPublicUrl(request, '/'));
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/')), sb.supabaseCookies);
   }
 
-  return NextResponse.next();
+  return sb.response;
 }
 
 export const config = {
