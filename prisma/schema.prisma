@@ -69,6 +69,19 @@ model School {
   status               String    @default("PENDING") // PENDING | APPROVED | REJECTED | SUSPENDED
   remarks              String?
   verifiedAt           DateTime?
+  verifiedById         String?
+  verifiedByName       String?
+  udiseCode            String?
+  registrationCode     String?
+  schoolCategory       String?
+  managementType       String?
+  affiliationNumber    String?
+  yearEstablished      Int?
+  block                String?
+  principalContact     String?
+  coordinatorName      String?
+  coordinatorEmail     String?
+  coordinatorContact   String?
   logoUrl              String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
@@ -81,6 +94,9 @@ model School {
   awards               Award[]
   teachers             SchoolTeacher[]
   attendanceRecords    AttendanceRecord[]
+  photos               SchoolPhoto[]
+  documents            SchoolDocument[]
+  verificationHistory  SchoolVerificationHistory[]
 
   @@index([status])
   @@index([state, district])
@@ -724,19 +740,9 @@ model AuditLog {
 
 
 
-model StudentPhotoHistory {
-  id            String         @id @default(cuid())
-  studentId     String
-  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  photoData     String         // Preserved previous photograph data URI
-  status        String         @default("REPLACED") // UPLOADED | REPLACED | VERIFIED | REJECTED
-  reason        String?
-  changedById   String?
-  changedByName String?
-  createdAt     DateTime       @default(now())
 
-  @@index([studentId, createdAt])
-}
+
+
 
 model AdSenseConfig {
   id                    String    @id @default("default")
@@ -882,19 +888,9 @@ model BackupRecord {
 
 
 
-model StudentPhotoHistory {
-  id            String         @id @default(cuid())
-  studentId     String
-  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  photoData     String         // Preserved previous photograph data URI
-  status        String         @default("REPLACED") // UPLOADED | REPLACED | VERIFIED | REJECTED
-  reason        String?
-  changedById   String?
-  changedByName String?
-  createdAt     DateTime       @default(now())
 
-  @@index([studentId, createdAt])
-}
+
+
 
 model DeploymentRecord {
   id          String   @id @default(cuid())
@@ -913,19 +909,9 @@ model DeploymentRecord {
 
 
 
-model StudentPhotoHistory {
-  id            String         @id @default(cuid())
-  studentId     String
-  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  photoData     String         // Preserved previous photograph data URI
-  status        String         @default("REPLACED") // UPLOADED | REPLACED | VERIFIED | REJECTED
-  reason        String?
-  changedById   String?
-  changedByName String?
-  createdAt     DateTime       @default(now())
 
-  @@index([studentId, createdAt])
-}
+
+
 
 model MaintenanceConfig {
   id                String    @id @default("default")
@@ -997,4 +983,54 @@ model StudentPhotoHistory {
   createdAt     DateTime       @default(now())
 
   @@index([studentId, createdAt])
+}
+
+model SchoolPhoto {
+  id         String   @id @default(cuid())
+  schoolId   String
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  category   String   // FRONT_VIEW | ENTRANCE | CLASSROOM_1 | CLASSROOM_2 | CAMPUS | COMPUTER_LAB | LIBRARY | SCIENCE_LAB | PLAYGROUND
+  label      String
+  fileData   String
+  mimeType   String   @default("image/jpeg")
+  sizeBytes  Int      @default(0)
+  status     String   @default("PENDING") // PENDING | VERIFIED | REJECTED
+  remarks    String?
+  uploadedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([schoolId, category])
+  @@index([schoolId])
+}
+
+model SchoolDocument {
+  id         String   @id @default(cuid())
+  schoolId   String
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  docType    String   // REGISTRATION_CERT | UDISE_SUPPORT | AFFILIATION_CERT | PRINCIPAL_AUTH_LETTER | OTHER
+  label      String
+  fileName   String
+  fileData   String
+  mimeType   String   @default("application/pdf")
+  sizeBytes  Int      @default(0)
+  status     String   @default("PENDING") // PENDING | VERIFIED | REJECTED
+  remarks    String?
+  uploadedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([schoolId, docType])
+}
+
+model SchoolVerificationHistory {
+  id             String   @id @default(cuid())
+  schoolId       String
+  school         School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  previousStatus String?
+  newStatus      String
+  remarks        String?
+  actorId        String?
+  actorName      String?
+  createdAt      DateTime @default(now())
+
+  @@index([schoolId, createdAt])
 }

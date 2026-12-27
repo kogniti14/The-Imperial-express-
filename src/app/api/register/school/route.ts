@@ -4,23 +4,58 @@ import prisma from '@/lib/prisma';
 import { hashPassword, writeAuditLog } from '@/lib/auth';
 import { generateSchoolCode, isValidIndianMobile } from '@/lib/utils';
 import { sendEmailNotification } from '@/lib/notifications';
+import {
+  isValidUdiseCode,
+  decodeBinaryDataUri,
+  SCHOOL_PHOTO_SLOTS,
+  SCHOOL_DOC_SLOTS,
+  REQUIRED_PHOTO_KEYS,
+  REQUIRED_DOC_KEYS,
+} from '@/lib/school-validation';
 
 const schema = z.object({
+  // Official School Information (20 mandatory fields)
   schoolName: z.string().min(3, 'School name is required'),
-  schoolCode: z.string().optional(),
-  principalName: z.string().min(2, 'Principal name is required'),
-  coordinatorName: z.string().min(2, 'Coordinator name is required'),
-  schoolEmail: z.string().email('Enter a valid school email address'),
-  schoolContactNumber: z.string().refine(isValidIndianMobile, 'Enter a valid 10-digit contact number'),
+  udiseCode: z.string().refine(isValidUdiseCode, 'UDISE Code must be exactly 11 numeric digits.'),
+  registrationCode: z.string().min(3, 'School Registration Code / Recognition Number is required'),
+  schoolCategory: z.enum(['Government', 'Private', 'Government Aided', 'Other']),
+  managementType: z.string().min(2, 'Select School Management Type'),
+  schoolBoard: z.string().min(2, 'Select School Board'),
+  affiliationNumber: z.string().optional().default(''),
+  yearEstablished: z.coerce
+    .number()
+    .int()
+    .min(1800, 'Enter a valid year of establishment')
+    .max(new Date().getFullYear(), 'Year of establishment cannot be in the future'),
   schoolAddress: z.string().min(5, 'Full school address is required'),
-  city: z.string().min(2, 'City is required'),
+  city: z.string().min(2, 'City/Town is required'),
   district: z.string().min(2, 'District is required'),
+  block: z.string().min(2, 'Block is required'),
   state: z.string().min(2, 'State is required'),
   pinCode: z.string().regex(/^\d{6}$/, 'Enter a valid 6-digit PIN code'),
-  schoolWebsite: z.string().optional(),
-  schoolBoard: z.string().min(2, 'Select school board'),
+  schoolEmail: z.string().email('Enter a valid official school email address'),
+  schoolContactNumber: z.string().refine(isValidIndianMobile, 'Enter a valid 10-digit school contact number'),
+  principalName: z.string().min(2, 'Principal / Headmaster name is required'),
+  principalContact: z.string().refine(isValidIndianMobile, 'Enter a valid 10-digit Principal contact number'),
+  coordinatorName: z.string().min(2, 'Authorised School Coordinator name is required'),
+  coordinatorEmail: z.string().email('Enter a valid Coordinator email address'),
+  coordinatorContact: z.string().refine(isValidIndianMobile, 'Enter a valid 10-digit Coordinator contact number'),
+  schoolWebsite: z.string().optional().default(''),
   totalStudentStrength: z.coerce.number().int().min(10, 'Enter valid total student strength'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
+
+  // Infrastructure Photographs & Verification Documents
+  photos: z.record(z.string(), z.string()).optional().default({}),
+  documents: z
+    .record(
+      z.string(),
+      z.object({
+        fileName: z.string().min(1),
+        dataUri: z.string().min(1),
+      })
+    )
+    .optional()
+    .default({}),
 });
 
 export async function POST(req: Request) {
@@ -32,13 +67,80 @@ export async function POST(req: Request) {
     }
     const d = parsed.data;
     const email = d.schoolEmail.trim().toLowerCase();
+    const coordEmail = d.coordinatorEmail.trim().toLowerCase();
+    const udise = d.udiseCode.trim();
 
+    // 1. Prevent duplicate account email
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
-      return NextResponse.json({ error: 'An account with this school email already exists.' }, { status: 409 });
+      return NextResponse.json({ error: 'An account with this official school email already exists.' }, { status: 409 });
     }
 
-    // Always auto-generate a guaranteed-unique School Code
+    // 2. Prevent duplicate UDISE Code
+    const dupUdise = await prisma.school.findFirst({ where: { udiseCode: udise }, select: { id: true } });
+    if (dupUdise) {
+      return NextResponse.json(
+        { error: 'This 11-digit UDISE Code is already registered with another school. Contact info@theimperialexpress.com if authorisation is required.' },
+        { status: 409 }
+      );
+    }
+
+    // 3. Validate mandatory infrastructure photographs (Front View, Entrance, Classroom 1 & 2)
+    const validatedPhotos: Array<{ category: string; label: string; fileData: string; mimeType: string; sizeBytes: number }> = [];
+    for (const key of REQUIRED_PHOTO_KEYS) {
+      if (!d.photos?.[key]) {
+        const meta = SCHOOL_PHOTO_SLOTS.find((s) => s.key === key);
+        return NextResponse.json({ error: `${meta?.label || key} photograph is mandatory.` }, { status: 400 });
+      }
+    }
+    for (const slot of SCHOOL_PHOTO_SLOTS) {
+      const raw = d.photos?.[slot.key];
+      if (!raw) continue;
+      const dec = decodeBinaryDataUri(raw, false);
+      if (!dec) {
+        return NextResponse.json(
+          { error: `Invalid or oversized photograph for "${slot.label}". Upload JPG, JPEG, PNG, or WEBP (max 5 MB).` },
+          { status: 400 }
+        );
+      }
+      validatedPhotos.push({
+        category: slot.key,
+        label: slot.label,
+        fileData: raw.trim(),
+        mimeType: dec.mime,
+        sizeBytes: dec.buffer.length,
+      });
+    }
+
+    // 4. Validate mandatory verification documents
+    const validatedDocs: Array<{ docType: string; label: string; fileName: string; fileData: string; mimeType: string; sizeBytes: number }> = [];
+    for (const key of REQUIRED_DOC_KEYS) {
+      if (!d.documents?.[key]?.dataUri) {
+        const meta = SCHOOL_DOC_SLOTS.find((s) => s.key === key);
+        return NextResponse.json({ error: `${meta?.label || key} is mandatory.` }, { status: 400 });
+      }
+    }
+    for (const slot of SCHOOL_DOC_SLOTS) {
+      const doc = d.documents?.[slot.key];
+      if (!doc?.dataUri) continue;
+      const dec = decodeBinaryDataUri(doc.dataUri, true);
+      if (!dec) {
+        return NextResponse.json(
+          { error: `Invalid or oversized document for "${slot.label}". Upload PDF, JPG, PNG, or WEBP (max 5 MB).` },
+          { status: 400 }
+        );
+      }
+      validatedDocs.push({
+        docType: slot.key,
+        label: slot.label,
+        fileName: doc.fileName.slice(0, 120),
+        fileData: doc.dataUri.trim(),
+        mimeType: dec.mime,
+        sizeBytes: dec.buffer.length,
+      });
+    }
+
+    // 5. Generate guaranteed-unique School Code
     let finalCode = generateSchoolCode(d.state);
     for (let attempt = 0; attempt < 10; attempt++) {
       const exists = await prisma.school.findUnique({ where: { schoolCode: finalCode } });
@@ -49,7 +151,7 @@ export async function POST(req: Request) {
     const user = await prisma.user.create({
       data: {
         email,
-        mobile: d.schoolContactNumber.replace(/\D/g, '').slice(-10),
+        mobile: d.coordinatorContact.replace(/\D/g, '').slice(-10),
         passwordHash: await hashPassword(d.password),
         name: d.coordinatorName.trim(),
         role: 'SCHOOL_COORDINATOR',
@@ -61,18 +163,40 @@ export async function POST(req: Request) {
         userId: user.id,
         schoolCode: finalCode,
         schoolName: d.schoolName.trim(),
+        udiseCode: udise,
+        registrationCode: d.registrationCode.trim(),
+        schoolCategory: d.schoolCategory,
+        managementType: d.managementType.trim(),
+        affiliationNumber: d.affiliationNumber?.trim() || null,
+        yearEstablished: d.yearEstablished,
         principalName: d.principalName.trim(),
+        principalContact: d.principalContact.replace(/\D/g, '').slice(-10),
+        coordinatorName: d.coordinatorName.trim(),
+        coordinatorEmail: coordEmail,
+        coordinatorContact: d.coordinatorContact.replace(/\D/g, '').slice(-10),
         schoolEmail: email,
         schoolContactNumber: d.schoolContactNumber.replace(/\D/g, '').slice(-10),
         schoolAddress: d.schoolAddress.trim(),
         city: d.city.trim(),
         district: d.district.trim(),
+        block: d.block.trim(),
         state: d.state,
         pinCode: d.pinCode,
         schoolWebsite: d.schoolWebsite?.trim() || null,
         schoolBoard: d.schoolBoard,
         totalStudentStrength: d.totalStudentStrength,
         status: 'PENDING',
+        photos: { create: validatedPhotos },
+        documents: { create: validatedDocs },
+        verificationHistory: {
+          create: {
+            previousStatus: null,
+            newStatus: 'PENDING',
+            remarks: `Submitted with ${validatedPhotos.length} infrastructure photos & ${validatedDocs.length} verification documents.`,
+            actorId: user.id,
+            actorName: d.coordinatorName.trim(),
+          },
+        },
       },
     });
 
@@ -81,7 +205,14 @@ export async function POST(req: Request) {
       action: 'SCHOOL_REGISTRATION_SUBMITTED',
       entity: 'School',
       entityId: school.id,
-      details: { schoolCode: finalCode, schoolName: school.schoolName },
+      details: {
+        schoolCode: finalCode,
+        schoolName: school.schoolName,
+        udiseCode: udise,
+        registrationCode: school.registrationCode,
+        photosCount: validatedPhotos.length,
+        docsCount: validatedDocs.length,
+      },
     });
 
     const appUrl = process.env.APP_URL || new URL(req.url).origin;
@@ -91,29 +222,19 @@ export async function POST(req: Request) {
       message: [
         `Dear ${d.coordinatorName} / ${d.principalName},`,
         '',
-        `Thank you for registering your institution with THE IMPERIAL EXPRESS. Below is a complete summary of your submitted application:`,
-        '',
-        `--------------------------------------------------`,
+        `Thank you for registering ${school.schoolName} with THE IMPERIAL EXPRESS.`,
         `Unique School Code    : ${finalCode}`,
-        `School Name           : ${school.schoolName}`,
-        `Principal Name        : ${school.principalName}`,
-        `Coordinator Name      : ${d.coordinatorName}`,
-        `Official School Email : ${school.schoolEmail}`,
-        `Contact Number        : ${school.schoolContactNumber}`,
-        `Board / Affiliation   : ${school.schoolBoard}`,
-        `Total Student Strength: ${school.totalStudentStrength}`,
-        `Full Address          : ${school.schoolAddress}, ${school.city}, ${school.district}, ${school.state} - ${school.pinCode}`,
-        `Website               : ${school.schoolWebsite || 'N/A'}`,
-        `Account Status        : PENDING SUPER ADMIN APPROVAL`,
-        `--------------------------------------------------`,
+        `UDISE Code            : ${udise} (11-digit format validated; pending council review)`,
+        `Registration Code     : ${school.registrationCode}`,
+        `Category / Management : ${school.schoolCategory} / ${school.managementType}`,
+        `Board / Affiliation   : ${school.schoolBoard}${school.affiliationNumber ? ` (${school.affiliationNumber})` : ''}`,
+        `Address               : ${school.schoolAddress}, Block ${school.block}, ${school.city}, ${school.district}, ${school.state} - ${school.pinCode}`,
+        `Photos Uploaded       : ${validatedPhotos.length}`,
+        `Documents Uploaded    : ${validatedDocs.length}`,
+        `Status                : PENDING VERIFICATION`,
         '',
-        `IMPORTANT: Your School Portal login will remain locked until the Super Admin verifies and approves your application. You will receive a separate confirmation email as soon as your account is approved.`,
-        '',
+        `Note: School Portal access unlocks after THE IMPERIAL EXPRESS Council verifies your institutional documents and photographs.`,
         `Portal Login (after approval): ${appUrl}/login/school`,
-        `For queries, reply or write to info@theimperialexpress.com.`,
-        '',
-        `Warm regards,`,
-        `THE IMPERIAL EXPRESS – Assessment Council`,
       ].join('\n'),
     });
 
@@ -124,8 +245,12 @@ export async function POST(req: Request) {
         id: school.id,
         schoolCode: school.schoolCode,
         schoolName: school.schoolName,
+        udiseCode: school.udiseCode,
+        registrationCode: school.registrationCode,
         schoolEmail: school.schoolEmail,
         status: school.status,
+        photosUploaded: validatedPhotos.length,
+        docsUploaded: validatedDocs.length,
       },
     });
   } catch (err) {

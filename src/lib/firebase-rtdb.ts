@@ -386,7 +386,7 @@ const SYNC_ENTITIES = new Set([
   'User', 'School', 'SchoolTeacher', 'StudentProfile',
   'AcademicSession', 'ClassLevel', 'Subject', 'ExamCentre', 'Examination', 'Coupon',
   'Registration', 'Payment', 'AdmitCard', 'Question', 'ExamQuestion', 'ExamAttempt',
-  'Result', 'CertificateTemplate', 'Certificate', 'Award', 'Resource', 'AttendanceRecord', 'StudentPhotoHistory',
+  'Result', 'CertificateTemplate', 'Certificate', 'Award', 'Resource', 'AttendanceRecord', 'StudentPhotoHistory', 'SchoolPhoto', 'SchoolDocument', 'SchoolVerificationHistory',
   'Announcement', 'GalleryItem', 'CmsPage', 'Faq', 'ContactEnquiry',
   'SupportTicket', 'SupportTicketReply', 'NotificationTemplate',
   'AdSenseConfig', 'AdSenseUnit', 'AuthSettings',

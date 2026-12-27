@@ -6,6 +6,7 @@ import {
   FileBadge, PenSquare, Users, IdCard, AlertCircle, GraduationCap, Plus, Trash2,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
+import { AdminSchoolVerification } from './AdminSchoolVerification';
 
 async function adminPost(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -28,7 +29,7 @@ export function AdminSchoolRoster({
   notify: (m: string) => void;
 }) {
   const isSuper = role === 'SUPER_ADMIN';
-  const [innerTab, setInnerTab] = useState<'students' | 'teachers'>('students');
+  const [innerTab, setInnerTab] = useState<'students' | 'teachers' | 'verification'>('students');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [school, setSchool] = useState<any>(null);
@@ -252,7 +253,20 @@ export function AdminSchoolRoster({
         >
           <GraduationCap className="h-4 w-4" /> Teachers &amp; Appreciation ({teachers.length})
         </button>
+        <button
+          type="button"
+          onClick={() => setInnerTab('verification')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+            innerTab === 'verification' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-800 hover:border-gold-400'
+          }`}
+        >
+          <Building2 className="h-4 w-4" /> UDISE, Docs &amp; School Gallery
+        </button>
       </div>
+
+      {innerTab === 'verification' && (
+        <AdminSchoolVerification schoolId={schoolId} notify={notify} onStatusChanged={load} />
+      )}
 
       {/* Inline Marks Entry / Update Modal */}
       {editingReg && (
