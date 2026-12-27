@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarCheck, Download, CheckCircle2, AlertCircle, Save, Users } from 'lucide-react';
+import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
 type AttStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
 
@@ -274,8 +275,20 @@ export function AdminAttendancePanel({ notify }: { notify: (msg: string) => void
                     return (
                       <tr key={stu.id}>
                         <td className="px-4 py-2.5">
-                          <div className="font-semibold text-imperial-950">{stu.fullName}</div>
-                          <div className="font-mono text-[10px] text-imperial-500">{stu.studentUid}</div>
+                          <div className="flex items-center gap-2.5">
+                            <StudentPhotoAvatar
+                              studentUid={stu.studentUid}
+                              hasPhoto={Boolean(stu.hasPhoto ?? stu.photoUrl)}
+                              photoUpdatedAt={stu.photoUpdatedAt}
+                              photoStatus={stu.photoStatus}
+                              name={stu.fullName}
+                              size="xs"
+                            />
+                            <div>
+                              <div className="font-semibold text-imperial-950">{stu.fullName}</div>
+                              <div className="font-mono text-[10px] text-imperial-500">{stu.studentUid}</div>
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-2.5 whitespace-nowrap">Class {stu.currentClass} {stu.section || ''}</td>
                         <td className="px-4 py-2.5 text-imperial-600">{stu.schoolName}</td>

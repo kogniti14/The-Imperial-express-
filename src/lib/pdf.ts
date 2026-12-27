@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb, PDFPage, PDFFont, PDFImage } from 'pdf
 import QRCode from 'qrcode';
 import fs from 'fs';
 import path from 'path';
+import { decodePhotoDataUri } from './student-photo';
 
 async function embedOfficialLogo(doc: PDFDocument, variant: 'full' | 'emblem' = 'emblem'): Promise<PDFImage | null> {
   try {
@@ -238,6 +239,8 @@ export async function generateAdmitCardPdf(data: {
   academicSession: string;
   instructions: string[];
   verifyUrl: string;
+  studentPhotoDataUri?: string | null;
+  studentPhotoStatus?: string | null;
 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([595.28, 841.89]);
@@ -271,11 +274,44 @@ export async function generateAdmitCardPdf(data: {
   page.drawText('SEAT NO.', { x: 455, y: 686, size: 8, font: sansBold, color: SLATE });
   page.drawText(sanitizePdfText(data.seatNumber || 'TBA'), { x: 455, y: 668, size: 12, font: sansBold, color: NAVY });
 
-  // Candidate Box + Photo placeholder
-  page.drawRectangle({ x: 446, y: 502, width: 103, height: 132, color: IVORY, borderColor: NAVY, borderWidth: 1 });
-  page.drawText('CANDIDATE', { x: 468, y: 576, size: 8, font: sansBold, color: SLATE });
-  page.drawText('PHOTOGRAPH', { x: 465, y: 564, size: 8, font: sansBold, color: SLATE });
-  page.drawText('(Affix / Verified)', { x: 465, y: 548, size: 7.5, font: sans, color: SLATE });
+  // Candidate Box + Automatic Centralized Passport Photograph
+  const boxX = 446;
+  const boxY = 502;
+  const boxW = 103;
+  const boxH = 132;
+  page.drawRectangle({ x: boxX, y: boxY, width: boxW, height: boxH, color: IVORY, borderColor: NAVY, borderWidth: 1 });
+  let embeddedPhoto: PDFImage | null = null;
+  if (data.studentPhotoDataUri) {
+    try {
+      const dec = decodePhotoDataUri(data.studentPhotoDataUri);
+      if (dec?.mime === 'image/jpeg') embeddedPhoto = await doc.embedJpg(dec.buffer);
+      else if (dec?.mime === 'image/png') embeddedPhoto = await doc.embedPng(dec.buffer);
+    } catch {
+      embeddedPhoto = null;
+    }
+  }
+  if (embeddedPhoto) {
+    const pad = 4;
+    const maxW = boxW - pad * 2;
+    const maxH = boxH - pad * 2;
+    const ratio = Math.min(maxW / embeddedPhoto.width, maxH / embeddedPhoto.height);
+    const drawW = embeddedPhoto.width * ratio;
+    const drawH = embeddedPhoto.height * ratio;
+    page.drawImage(embeddedPhoto, {
+      x: boxX + (boxW - drawW) / 2,
+      y: boxY + (boxH - drawH) / 2,
+      width: drawW,
+      height: drawH,
+    });
+    if (data.studentPhotoStatus === 'VERIFIED') {
+      page.drawRectangle({ x: boxX, y: boxY - 13, width: boxW, height: 12, color: NAVY });
+      page.drawText('PHOTO VERIFIED', { x: boxX + 20, y: boxY - 10, size: 6.5, font: sansBold, color: GOLD_LIGHT });
+    }
+  } else {
+    page.drawText('CANDIDATE', { x: 468, y: 576, size: 8, font: sansBold, color: SLATE });
+    page.drawText('PHOTOGRAPH', { x: 465, y: 564, size: 8, font: sansBold, color: SLATE });
+    page.drawText('(Photo Pending)', { x: 467, y: 548, size: 7.5, font: sans, color: SLATE });
+  }
 
   let y = 620;
   const info: Array<[string, string]> = [

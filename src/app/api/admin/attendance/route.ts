@@ -132,6 +132,9 @@ export async function GET(req: Request) {
         section: true,
         schoolId: true,
         schoolName: true,
+        photoUrl: true,
+        photoStatus: true,
+        photoUpdatedAt: true,
       },
       orderBy: [{ currentClass: 'asc' }, { fullName: 'asc' }],
       take: 300,
@@ -168,10 +171,11 @@ export async function GET(req: Request) {
   ]);
 
   const existingByStudent = new Map(existing.map((r) => [r.studentId, r]));
-  const roster = students.map((s) => {
+  const roster = students.map(({ photoUrl, ...s }) => {
     const rec = existingByStudent.get(s.id);
     return {
       ...s,
+      hasPhoto: Boolean(photoUrl),
       status: rec?.status || null,
       remarks: rec?.remarks || '',
       markedAt: rec?.updatedAt || null,

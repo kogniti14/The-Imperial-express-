@@ -131,6 +131,10 @@ model StudentProfile {
   state              String
   pinCode            String
   photoUrl           String?
+  photoStatus        String    @default("PENDING") // PENDING | VERIFIED | REJECTED
+  photoUploadedAt    DateTime?
+  photoUpdatedAt     DateTime?
+  photoRemarks       String?
   parentConsentGiven Boolean   @default(false)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -142,6 +146,7 @@ model StudentProfile {
   certificates       Certificate[]
   awards             Award[]
   attendanceRecords  AttendanceRecord[]
+  photoHistory       StudentPhotoHistory[]
 
   @@index([currentClass])
   @@index([schoolId])
@@ -718,31 +723,19 @@ model AuditLog {
 }
 
 
-model AttendanceRecord {
+
+model StudentPhotoHistory {
   id            String         @id @default(cuid())
   studentId     String
   student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  schoolId      String?
-  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  examinationId String?
-  examination   Examination?   @relation(fields: [examinationId], references: [id], onDelete: SetNull)
-  examKey       String         @default("GENERAL") // examinationId for EXAM mode, "GENERAL" otherwise
-  date          DateTime       // Normalized UTC date (00:00:00Z)
-  type          String         @default("DAILY") // DAILY | CLASS | EXAM
-  classLevel    String
-  section       String?        @default("A")
-  status        String         @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
-  remarks       String?
-  markedById    String?
-  markedByName  String?
+  photoData     String         // Preserved previous photograph data URI
+  status        String         @default("REPLACED") // UPLOADED | REPLACED | VERIFIED | REJECTED
+  reason        String?
+  changedById   String?
+  changedByName String?
   createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
 
-  @@unique([studentId, date, type, examKey])
-  @@index([date, type])
-  @@index([classLevel, date])
-  @@index([schoolId, date])
-  @@index([examinationId, date])
+  @@index([studentId, createdAt])
 }
 
 model AdSenseConfig {
@@ -888,31 +881,19 @@ model BackupRecord {
 }
 
 
-model AttendanceRecord {
+
+model StudentPhotoHistory {
   id            String         @id @default(cuid())
   studentId     String
   student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  schoolId      String?
-  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  examinationId String?
-  examination   Examination?   @relation(fields: [examinationId], references: [id], onDelete: SetNull)
-  examKey       String         @default("GENERAL") // examinationId for EXAM mode, "GENERAL" otherwise
-  date          DateTime       // Normalized UTC date (00:00:00Z)
-  type          String         @default("DAILY") // DAILY | CLASS | EXAM
-  classLevel    String
-  section       String?        @default("A")
-  status        String         @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
-  remarks       String?
-  markedById    String?
-  markedByName  String?
+  photoData     String         // Preserved previous photograph data URI
+  status        String         @default("REPLACED") // UPLOADED | REPLACED | VERIFIED | REJECTED
+  reason        String?
+  changedById   String?
+  changedByName String?
   createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
 
-  @@unique([studentId, date, type, examKey])
-  @@index([date, type])
-  @@index([classLevel, date])
-  @@index([schoolId, date])
-  @@index([examinationId, date])
+  @@index([studentId, createdAt])
 }
 
 model DeploymentRecord {
@@ -931,31 +912,19 @@ model DeploymentRecord {
 }
 
 
-model AttendanceRecord {
+
+model StudentPhotoHistory {
   id            String         @id @default(cuid())
   studentId     String
   student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  schoolId      String?
-  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  examinationId String?
-  examination   Examination?   @relation(fields: [examinationId], references: [id], onDelete: SetNull)
-  examKey       String         @default("GENERAL") // examinationId for EXAM mode, "GENERAL" otherwise
-  date          DateTime       // Normalized UTC date (00:00:00Z)
-  type          String         @default("DAILY") // DAILY | CLASS | EXAM
-  classLevel    String
-  section       String?        @default("A")
-  status        String         @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
-  remarks       String?
-  markedById    String?
-  markedByName  String?
+  photoData     String         // Preserved previous photograph data URI
+  status        String         @default("REPLACED") // UPLOADED | REPLACED | VERIFIED | REJECTED
+  reason        String?
+  changedById   String?
+  changedByName String?
   createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
 
-  @@unique([studentId, date, type, examKey])
-  @@index([date, type])
-  @@index([classLevel, date])
-  @@index([schoolId, date])
-  @@index([examinationId, date])
+  @@index([studentId, createdAt])
 }
 
 model MaintenanceConfig {
@@ -1014,4 +983,18 @@ model AttendanceRecord {
   @@index([classLevel, date])
   @@index([schoolId, date])
   @@index([examinationId, date])
+}
+
+model StudentPhotoHistory {
+  id            String         @id @default(cuid())
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  photoData     String         // Preserved previous photograph data URI
+  status        String         @default("REPLACED") // UPLOADED | REPLACED | VERIFIED | REJECTED
+  reason        String?
+  changedById   String?
+  changedByName String?
+  createdAt     DateTime       @default(now())
+
+  @@index([studentId, createdAt])
 }

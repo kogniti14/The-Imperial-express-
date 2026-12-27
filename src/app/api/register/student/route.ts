@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog } from '@/lib/auth';
+import { validatePhotoDataUri } from '@/lib/student-photo';
 import { generateRegNumber, generateStudentUid, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
 
 const schema = z.object({
   // Step 1: Personal
   fullName: z.string().min(2, 'Full name is required'),
+  photoDataUri: z.string().optional(),
   dateOfBirth: z.string().min(4, 'Date of birth is required'),
   gender: z.enum(['Male', 'Female', 'Other', 'Prefer not to say']),
   parentName: z.string().min(2, 'Parent/Guardian name is required'),
@@ -118,6 +120,15 @@ export async function POST(req: Request) {
 
     let student = user.studentProfile;
     if (!student) {
+      // Strictly compulsory Passport Size Photograph for all new student registrations
+      const photoCheck = validatePhotoDataUri(d.photoDataUri);
+      if (!photoCheck.valid) {
+        return NextResponse.json(
+          { error: photoCheck.error || 'Passport Size Photograph is Required.' },
+          { status: 400 }
+        );
+      }
+
       // Guaranteed-unique automatic Student ID
       let studentUid = generateStudentUid();
       for (let i = 0; i < 10; i++) {
@@ -125,6 +136,7 @@ export async function POST(req: Request) {
         if (!exists) break;
         studentUid = generateStudentUid();
       }
+      const now = new Date();
       student = await prisma.studentProfile.create({
         data: {
           userId: user.id,
@@ -145,14 +157,35 @@ export async function POST(req: Request) {
           district: d.district?.trim() || d.city.trim(),
           state: d.state,
           pinCode: d.pinCode,
+          photoUrl: d.photoDataUri!.trim(),
+          photoStatus: 'PENDING',
+          photoUploadedAt: now,
+          photoUpdatedAt: now,
           parentConsentGiven: true,
         },
       });
-    } else if (matchedSchool && student.schoolId !== matchedSchool.id) {
-      student = await prisma.studentProfile.update({
-        where: { id: student.id },
-        data: { schoolId: matchedSchool.id, schoolName: matchedSchool.schoolName },
-      });
+    } else {
+      const updates: Record<string, any> = {};
+      if (matchedSchool && student.schoolId !== matchedSchool.id) {
+        updates.schoolId = matchedSchool.id;
+        updates.schoolName = matchedSchool.schoolName;
+      }
+      if (!student.photoUrl && d.photoDataUri) {
+        const photoCheck = validatePhotoDataUri(d.photoDataUri);
+        if (photoCheck.valid) {
+          const now = new Date();
+          updates.photoUrl = d.photoDataUri.trim();
+          updates.photoStatus = 'PENDING';
+          updates.photoUploadedAt = now;
+          updates.photoUpdatedAt = now;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        student = await prisma.studentProfile.update({
+          where: { id: student.id },
+          data: updates,
+        });
+      }
     }
 
     // Prevent duplicate registration for same student + exam + session

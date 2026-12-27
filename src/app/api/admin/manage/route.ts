@@ -20,14 +20,20 @@ export async function GET(req: Request) {
 
   try {
     switch (entity) {
-      case 'students':
-        return NextResponse.json({
-          items: await prisma.studentProfile.findMany({
-            include: { user: { select: { email: true, mobile: true, isActive: true } }, school: { select: { schoolName: true, schoolCode: true } }, _count: { select: { registrations: true, results: true } } },
-            orderBy: { createdAt: 'desc' },
-            take: 300,
-          }),
+      case 'students': {
+        const list = await prisma.studentProfile.findMany({
+          include: {
+            user: { select: { email: true, mobile: true, isActive: true } },
+            school: { select: { schoolName: true, schoolCode: true } },
+            _count: { select: { registrations: true, results: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 300,
         });
+        return NextResponse.json({
+          items: list.map(({ photoUrl, ...rest }) => ({ ...rest, hasPhoto: Boolean(photoUrl) })),
+        });
+      }
       case 'schools':
         return NextResponse.json({
           items: await prisma.school.findMany({

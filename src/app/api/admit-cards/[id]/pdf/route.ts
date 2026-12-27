@@ -68,6 +68,8 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
         'For online mode, stay in full-screen exam view; answers auto-save and auto-submit on timeout.',
       ],
       verifyUrl: `${appUrl}/verify/${admit.qrCodeToken}`,
+      studentPhotoDataUri: admit.student.photoUrl,
+      studentPhotoStatus: admit.student.photoStatus,
     });
 
     return new NextResponse(Buffer.from(pdfBytes), {

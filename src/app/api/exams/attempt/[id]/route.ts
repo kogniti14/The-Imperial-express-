@@ -68,7 +68,7 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
     where: { id },
     include: {
       examination: true,
-      student: { select: { userId: true, fullName: true, currentClass: true } },
+      student: { select: { userId: true, studentUid: true, fullName: true, currentClass: true, photoUrl: true, photoStatus: true, photoUpdatedAt: true } },
     },
   });
 
@@ -85,7 +85,7 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       where: { id },
       include: {
         examination: true,
-        student: { select: { userId: true, fullName: true, currentClass: true } },
+        student: { select: { userId: true, studentUid: true, fullName: true, currentClass: true, photoUrl: true, photoStatus: true, photoUpdatedAt: true } },
       },
     });
     if (!attempt) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -151,6 +151,14 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       durationMinutes: attempt.examination.durationMinutes,
       negativeMarking: attempt.examination.negativeMarking,
       answerKeyReleased: attempt.examination.answerKeyReleased,
+    },
+    candidate: {
+      studentUid: attempt.student.studentUid,
+      fullName: attempt.student.fullName,
+      currentClass: attempt.student.currentClass,
+      hasPhoto: Boolean(attempt.student.photoUrl),
+      photoStatus: attempt.student.photoStatus,
+      photoUpdatedAt: attempt.student.photoUpdatedAt,
     },
     questions,
   });

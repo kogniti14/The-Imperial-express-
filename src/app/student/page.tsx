@@ -10,6 +10,8 @@ import {
   Bell, LifeBuoy, Download, CheckCircle2,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
+import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 export default function StudentDashboardPage() {
@@ -21,6 +23,8 @@ export default function StudentDashboardPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [profileForm, setProfileForm] = useState<any>({});
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+  const [newPhotoUri, setNewPhotoUri] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [ticketForm, setTicketForm] = useState({ subject: '', category: 'GENERAL', message: '' });
 
   const load = useCallback(async () => {
@@ -197,6 +201,68 @@ export default function StudentDashboardPage() {
 
       {tab === 'profile' && (
         <div className="space-y-6 max-w-2xl">
+          <div className="card space-y-4">
+            <div className="flex flex-wrap items-center gap-5">
+              <StudentPhotoAvatar
+                studentUid={student.studentUid}
+                hasPhoto={Boolean(student.photoUrl)}
+                photoUpdatedAt={student.photoUpdatedAt}
+                photoStatus={student.photoStatus}
+                name={student.fullName}
+                size="xl"
+                showStatus
+              />
+              <div className="flex-1 min-w-[200px] space-y-1 text-xs">
+                <h2 className="font-serif text-2xl font-bold text-imperial-950">{student.fullName}</h2>
+                <div className="font-mono text-gold-700 font-bold">{student.studentUid}</div>
+                <p className="text-imperial-600">
+                  {student.photoUrl
+                    ? student.photoStatus === 'VERIFIED'
+                      ? 'Your passport photograph is verified and linked automatically to your Admit Cards, Attendance Sheet, Exam Portal, and Results.'
+                      : student.photoStatus === 'REJECTED'
+                      ? `Photograph rejected${student.photoRemarks ? `: ${student.photoRemarks}` : ''}. Please upload a clear replacement photograph below.`
+                      : 'Your photograph is saved and awaiting council verification.'
+                    : 'Photograph Pending: Please upload your passport-size photograph below so it appears automatically on your Admit Cards and Exam Portal.'}
+                </p>
+              </div>
+            </div>
+            <PassportPhotoUploader
+              value={newPhotoUri}
+              onChange={setNewPhotoUri}
+              required={false}
+              label={student.photoUrl ? 'Update / Replace Passport Photograph' : 'Upload Passport Size Photograph'}
+            />
+            {newPhotoUri && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={async () => {
+                    setUploadingPhoto(true);
+                    try {
+                      const res = await fetch(`/api/students/${encodeURIComponent(student.studentUid)}/photo`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'upload', photoDataUri: newPhotoUri, reason: 'Student self-service upload' }),
+                      });
+                      const d = await res.json();
+                      if (res.ok) {
+                        setMsg(d.message || 'Photograph uploaded!');
+                        setNewPhotoUri('');
+                        load();
+                      } else setMsg(d.error || 'Upload failed.');
+                    } finally {
+                      setUploadingPhoto(false);
+                    }
+                  }}
+                  className="btn-gold text-xs"
+                >
+                  {uploadingPhoto ? 'Uploading…' : 'Save Photograph'}
+                </button>
+              </div>
+            )}
+          </div>
+
           <form onSubmit={saveProfile} className="card space-y-4">
             <h2 className="font-serif text-2xl font-bold text-imperial-950">My Student Profile</h2>
             <div className="grid sm:grid-cols-2 gap-4 text-sm bg-ivory-100 rounded-xl p-4">

@@ -20,6 +20,8 @@ import { AdminAuthSettingsPanel } from '@/components/admin/AdminAuthSettingsPane
 import { AdminSystemControlPanel } from '@/components/admin/AdminSystemControlPanel';
 import { AdminMaintenancePanel } from '@/components/admin/AdminMaintenancePanel';
 import { AdminAttendancePanel } from '@/components/admin/AdminAttendancePanel';
+import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
+import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
 async function adminCall(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin/manage', {
@@ -50,6 +52,7 @@ export default function AdminDashboardPage() {
   const [selectedExamId, setSelectedExamId] = useState('');
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const [schoolSection, setSchoolSection] = useState<'APPROVED' | 'PENDING' | 'REJECTED'>('APPROVED');
+  const [photoStudent, setPhotoStudent] = useState<any>(null);
   const [tempCred, setTempCred] = useState<{ email: string; name: string; tempPassword: string } | null>(null);
   const [quickForm, setQuickForm] = useState<Record<string, any>>({});
 
@@ -280,23 +283,49 @@ export default function AdminDashboardPage() {
       {tab === 'results' && isTabReady && <AdminResultsPanel items={safeItems} exams={examsList} onRefresh={() => loadTab('results')} notify={notify} />}
       {tab === 'reports' && <AdminReportsPanel />}
 
-      {/* STUDENTS WITH SUPER ADMIN DISCIPLINE BLOCK/UNBLOCK */}
+      {/* STUDENTS WITH CENTRALIZED PHOTOGRAPH + SUPER ADMIN DISCIPLINE CONTROL */}
       {tab === 'students' && isTabReady && (
         <div className="card overflow-x-auto p-0">
+          {photoStudent && (
+            <AdminStudentPhotoModal
+              student={photoStudent}
+              onClose={() => setPhotoStudent(null)}
+              onUpdated={() => loadTab('students')}
+              notify={notify}
+            />
+          )}
           <table className="w-full text-sm text-left">
-            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Student ID</th><th className="px-4 py-3">Name</th><th className="px-4 py-3">Class</th><th className="px-4 py-3">School</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Discipline Control</th></tr></thead>
+            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Photo</th><th className="px-4 py-3">Student ID</th><th className="px-4 py-3">Name</th><th className="px-4 py-3">Class</th><th className="px-4 py-3">School</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
             <tbody className="divide-y divide-ivory-200">
               {safeItems.map((s: any) => {
                 const active = s.user?.isActive !== false;
                 return (
                   <tr key={s.id}>
+                    <td className="px-4 py-2">
+                      <StudentPhotoAvatar
+                        studentUid={s.studentUid}
+                        hasPhoto={Boolean(s.hasPhoto ?? s.photoUrl)}
+                        photoUpdatedAt={s.photoUpdatedAt}
+                        photoStatus={s.photoStatus}
+                        name={s.fullName}
+                        size="sm"
+                        showStatus
+                      />
+                    </td>
                     <td className="px-4 py-3 font-mono font-bold text-xs text-imperial-950">{s.studentUid}</td>
                     <td className="px-4 py-3 font-semibold">{s.fullName}</td>
                     <td className="px-4 py-3">C{s.currentClass}-{s.section}</td>
                     <td className="px-4 py-3 text-xs">{s.schoolName}</td>
                     <td className="px-4 py-3 text-xs">{s.user?.email}</td>
                     <td className="px-4 py-3"><span className={active ? 'badge-emerald' : 'badge-rose'}>{active ? 'ACTIVE' : 'BLOCKED'}</span></td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-3">
+                      <button
+                        type="button"
+                        onClick={() => setPhotoStudent(s)}
+                        className="text-xs font-bold text-gold-700 hover:underline"
+                      >
+                        Manage Photo
+                      </button>
                       {overview?.role === 'SUPER_ADMIN' ? (
                         active ? (
                           <button

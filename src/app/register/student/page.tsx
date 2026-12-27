@@ -10,6 +10,7 @@ import {
   Download, CreditCard, Tag,
 } from 'lucide-react';
 import { INDIAN_STATES, SCHOOL_BOARDS, formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
+import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 
 interface ExamItem {
   id: string;
@@ -45,6 +46,7 @@ function StudentRegisterInner() {
 
   const [form, setForm] = useState({
     fullName: '',
+    photoDataUri: '',
     dateOfBirth: '',
     gender: 'Male',
     parentName: '',
@@ -126,6 +128,7 @@ function StudentRegisterInner() {
   function validateStep(): boolean {
     setError(null);
     if (step === 0) {
+      if (!form.photoDataUri) { setError('Passport Size Photograph is Required.'); return false; }
       if (form.fullName.trim().length < 2) { setError('Enter student full name.'); return false; }
       if (!form.dateOfBirth) { setError('Select student date of birth.'); return false; }
       if (form.parentName.trim().length < 2) { setError('Enter parent/guardian name.'); return false; }
@@ -248,6 +251,13 @@ function StudentRegisterInner() {
                   <div><label className="label">Parent / Guardian Name *</label><input className="input" value={form.parentName} onChange={(e) => setForm({ ...form, parentName: e.target.value })} /></div>
                   <div><label className="label">Parent Mobile Number *</label><input className="input" maxLength={10} placeholder="10-digit mobile" value={form.parentMobile} onChange={(e) => setForm({ ...form, parentMobile: e.target.value })} /></div>
                   <div><label className="label">Email Address *</label><input type="email" className="input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+                  <div className="sm:col-span-2">
+                    <PassportPhotoUploader
+                      value={form.photoDataUri}
+                      onChange={(uri) => setForm((f) => ({ ...f, photoDataUri: uri }))}
+                      required
+                    />
+                  </div>
                   <div className="sm:col-span-2">
                     <label className="label">Create Student Dashboard Password (Optional)</label>
                     <input type="password" className="input" placeholder="Min 6 chars (leave blank for default IE@last6digits)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />

@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Clock, Flag, CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
 import { BrandCrest } from '@/components/BrandCrest';
+import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
 export default function OnlineExamRunner({ params }: { params: Promise<{ attemptId: string }> }) {
   const { attemptId } = React.use(params);
@@ -144,6 +145,16 @@ export default function OnlineExamRunner({ params }: { params: Promise<{ attempt
           </div>
         </div>
         <div className="flex items-center gap-3 shrink-0">
+          {data.candidate && (
+            <StudentPhotoAvatar
+              studentUid={data.candidate.studentUid}
+              hasPhoto={data.candidate.hasPhoto}
+              photoUpdatedAt={data.candidate.photoUpdatedAt}
+              photoStatus={data.candidate.photoStatus}
+              name={data.candidate.fullName}
+              size="xs"
+            />
+          )}
           <div className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-sm font-bold ${(secondsLeft || 0) < 120 ? 'bg-rose-600 text-white' : 'bg-imperial-900 text-gold-300 border border-gold-500/40'}`}>
             <Clock className="h-4 w-4" /> {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
           </div>
