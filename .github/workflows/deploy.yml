@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: "0 2 * * *" # Daily automated backup & integrity check at 02:00 UTC (07:30 IST)
   workflow_dispatch:
 
 concurrency:
@@ -39,6 +41,9 @@ jobs:
         run: |
           npx prisma generate
           npx prisma db push --skip-generate
+
+      - name: Zero Data Loss pre-deploy safety gate
+        run: node scripts/safe-migrate-check.mjs
 
       - name: TypeScript typecheck
         run: npx tsc --noEmit

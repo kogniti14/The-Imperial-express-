@@ -4,8 +4,6 @@ import { firebaseRequest, getFirebaseConfigStatus } from './firebase-rtdb';
 
 /**
  * Checks whether a strong user-configured encryption secret is active for the vault.
- * Warns if falling back to the built-in default so Super Admin sets a stable JWT_SECRET
- * or BACKUP_ENCRYPTION_KEY across Hostinger redeploys.
  */
 export function isUsingFallbackVaultKey(): boolean {
   return !(process.env.BACKUP_ENCRYPTION_KEY?.trim() || process.env.JWT_SECRET?.trim());
@@ -13,8 +11,7 @@ export function isUsingFallbackVaultKey(): boolean {
 
 /**
  * Derives a 256-bit AES-GCM key from BACKUP_ENCRYPTION_KEY or JWT_SECRET.
- * Ensures private database backups stored under /_private_vault are unreadable ciphertext
- * even if someone accidentally misconfigured Firebase Realtime Database rules.
+ * Ensures private database backups stored under /_private_vault are unreadable ciphertext.
  */
 function getVaultKey(): Buffer {
   const secret =
@@ -24,28 +21,40 @@ function getVaultKey(): Buffer {
   return crypto.createHash('sha256').update(`ie-vault-v1:${secret}`).digest();
 }
 
-export function encryptVaultPayload(data: unknown, counts?: Record<string, number>): string {
+export function encryptVaultPayload(
+  data: unknown,
+  counts?: Record<string, number>,
+  meta?: { trigger?: string; createdBy?: string }
+): string {
   const key = getVaultKey();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const json = JSON.stringify(data);
+  const sha256 = crypto.createHash('sha256').update(json, 'utf8').digest('hex');
   const encrypted = Buffer.concat([cipher.update(json, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return JSON.stringify({
-    v: 2,
+    v: 3,
     alg: 'AES-256-GCM',
+    sha256,
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     ct: encrypted.toString('base64'),
     savedAt: new Date().toISOString(),
+    trigger: meta?.trigger || 'AUTO_SYNC',
+    createdBy: meta?.createdBy || 'system',
     ...(counts ? { counts } : {}),
   });
 }
 
-export function decryptVaultPayload<T = any>(raw: string): T | null {
+export function decryptVaultPayload<T = any>(
+  raw: string | Record<string, any>
+): { data: T | null; checksumValid: boolean; expectedSha256: string | null } {
   try {
     const env = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!env?.iv || !env?.tag || !env?.ct) return null;
+    if (!env?.iv || !env?.tag || !env?.ct) {
+      return { data: null, checksumValid: false, expectedSha256: null };
+    }
     const key = getVaultKey();
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(env.iv, 'base64'));
     decipher.setAuthTag(Buffer.from(env.tag, 'base64'));
@@ -53,91 +62,22 @@ export function decryptVaultPayload<T = any>(raw: string): T | null {
       decipher.update(Buffer.from(env.ct, 'base64')),
       decipher.final(),
     ]);
-    return JSON.parse(dec.toString('utf8')) as T;
+    const jsonStr = dec.toString('utf8');
+    const actualSha = crypto.createHash('sha256').update(jsonStr, 'utf8').digest('hex');
+    const expectedSha = env.sha256 ? String(env.sha256) : null;
+    const checksumValid = !expectedSha || actualSha === expectedSha;
+    return {
+      data: JSON.parse(jsonStr) as T,
+      checksumValid,
+      expectedSha256: expectedSha,
+    };
   } catch {
-    return null;
+    return { data: null, checksumValid: false, expectedSha256: null };
   }
 }
 
-/**
- * Inspects metadata of /_private_vault/db_snapshot without exposing encrypted ciphertext.
- */
-export async function getFirebaseVaultStatus() {
-  const status = getFirebaseConfigStatus();
-  const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
-  const usingFallbackKey = isUsingFallbackVaultKey();
-  if (!status.databaseUrl || !status.hasCredentials) {
-    return {
-      configured: false,
-      activeForDb: dbUrl.startsWith('file:'),
-      usingFallbackKey,
-      savedAt: null,
-      version: null,
-      counts: null,
-      error: 'Firebase credentials not configured.',
-    };
-  }
-  const res = await firebaseRequest<any>('GET', '_private_vault/db_snapshot');
-  if (!res.ok) {
-    return {
-      configured: true,
-      activeForDb: dbUrl.startsWith('file:'),
-      usingFallbackKey,
-      savedAt: null,
-      version: null,
-      counts: null,
-      error: res.error || 'Unable to inspect vault.',
-    };
-  }
-  if (!res.data) {
-    return {
-      configured: true,
-      activeForDb: dbUrl.startsWith('file:'),
-      usingFallbackKey,
-      savedAt: null,
-      version: null,
-      counts: null,
-      error: null,
-    };
-  }
-  return {
-    configured: true,
-    activeForDb: dbUrl.startsWith('file:'),
-    usingFallbackKey,
-    savedAt: res.data.savedAt || null,
-    version: res.data.v || null,
-    counts: res.data.counts || null,
-    hasCiphertext: Boolean(res.data.iv && res.data.tag && res.data.ct),
-    error: null,
-  };
-}
-
-/**
- * Saves an AES-256-GCM encrypted backup of ALL 37 persistent business/config tables
- * to /_private_vault/db_snapshot in exact foreign-key restore order.
- * Strictly requires Firebase Service Account / Secret auth. Never stores plaintext PII/hashes!
- */
-export async function backupEncryptedDbToFirebase(force = false) {
-  const status = getFirebaseConfigStatus();
-  if (!status.databaseUrl || !status.hasCredentials) {
-    return { ok: false, skipped: true, reason: 'Firebase auth credentials not set' };
-  }
-
-  // Only automatic for SQLite ephemeral containers; allow manual trigger if force=true
-  const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
-  if (!force && !dbUrl.startsWith('file:')) {
-    return { ok: false, skipped: true, reason: 'External persistent database active' };
-  }
-
-  const usingFallbackKey = isUsingFallbackVaultKey();
-  if (usingFallbackKey && process.env.NODE_ENV === 'production') {
-    console.warn(
-      '[firebase-vault] WARNING: Set a stable JWT_SECRET or BACKUP_ENCRYPTION_KEY in Hostinger Environment Variables to protect encrypted vault backups.'
-    );
-  }
-
+async function collectAllTables() {
   const [
-    // Level 0 — no foreign keys
     users,
     academicSessions,
     classLevels,
@@ -159,22 +99,18 @@ export async function backupEncryptedDbToFirebase(force = false) {
     authSettings,
     maintenanceConfigs,
     maintenanceHistory,
-    // Level 1
     schools,
     schoolTeachers,
     studentProfiles,
     questions,
     supportTickets,
-    // Level 2
     examQuestions,
     registrations,
     supportTicketReplies,
-    // Level 3
     payments,
     admitCards,
     results,
     examAttempts,
-    // Level 4
     resultAuditLogs,
     certificates,
     awards,
@@ -279,25 +215,175 @@ export async function backupEncryptedDbToFirebase(force = false) {
     maintenanceConfigs: maintenanceConfigs.length,
     supportTickets: supportTickets.length,
     questions: questions.length,
+    galleryItems: galleryItems.length,
   };
 
-  const payload = {
-    version: 2,
-    savedAt: new Date().toISOString(),
-    tables,
-  };
+  return { tables, counts, userCount: users.length };
+}
 
-  const envelope = encryptVaultPayload(payload, counts);
-  const res = await firebaseRequest('PUT', '_private_vault/db_snapshot', JSON.parse(envelope));
+/**
+ * Inspects metadata of /_private_vault/db_snapshot without exposing encrypted ciphertext.
+ */
+export async function getFirebaseVaultStatus() {
+  const status = getFirebaseConfigStatus();
+  const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
+  const usingFallbackKey = isUsingFallbackVaultKey();
+  if (!status.databaseUrl || !status.hasCredentials) {
+    return {
+      configured: false,
+      activeForDb: dbUrl.startsWith('file:'),
+      usingFallbackKey,
+      savedAt: null,
+      version: null,
+      sha256: null,
+      counts: null,
+      error: 'Firebase credentials not configured.',
+    };
+  }
+  const res = await firebaseRequest<any>('GET', '_private_vault/db_snapshot');
+  if (!res.ok) {
+    return {
+      configured: true,
+      activeForDb: dbUrl.startsWith('file:'),
+      usingFallbackKey,
+      savedAt: null,
+      version: null,
+      sha256: null,
+      counts: null,
+      error: res.error || 'Unable to inspect vault.',
+    };
+  }
+  if (!res.data) {
+    return {
+      configured: true,
+      activeForDb: dbUrl.startsWith('file:'),
+      usingFallbackKey,
+      savedAt: null,
+      version: null,
+      sha256: null,
+      counts: null,
+      error: null,
+    };
+  }
+  return {
+    configured: true,
+    activeForDb: dbUrl.startsWith('file:'),
+    usingFallbackKey,
+    savedAt: res.data.savedAt || null,
+    version: res.data.v || null,
+    sha256: res.data.sha256 || null,
+    counts: res.data.counts || null,
+    hasCiphertext: Boolean(res.data.iv && res.data.tag && res.data.ct),
+    error: null,
+  };
+}
+
+/**
+ * Saves an AES-256-GCM encrypted backup of ALL 37 persistent tables to /_private_vault/db_snapshot.
+ * Optionally writes an immutable historical version under /_private_vault/history/<id> too!
+ */
+export async function backupEncryptedDbToFirebase(
+  force = false,
+  options?: { saveHistory?: boolean; trigger?: string; createdBy?: string }
+) {
+  const status = getFirebaseConfigStatus();
+  if (!status.databaseUrl || !status.hasCredentials) {
+    return { ok: false, skipped: true, reason: 'Firebase auth credentials not set' };
+  }
+
+  const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
+  if (!force && !dbUrl.startsWith('file:')) {
+    return { ok: false, skipped: true, reason: 'External persistent database active' };
+  }
+
+  const usingFallbackKey = isUsingFallbackVaultKey();
+  if (usingFallbackKey && process.env.NODE_ENV === 'production') {
+    console.warn(
+      '[firebase-vault] WARNING: Set a stable JWT_SECRET or BACKUP_ENCRYPTION_KEY in Hostinger Environment Variables to protect encrypted vault backups.'
+    );
+  }
+
+  const { tables, counts, userCount } = await collectAllTables();
+  const savedAt = new Date().toISOString();
+  const payload = { version: 3, savedAt, tables };
+  const envelopeObj = JSON.parse(
+    encryptVaultPayload(payload, counts, {
+      trigger: options?.trigger || (force ? 'MANUAL' : 'AUTO_SYNC'),
+      createdBy: options?.createdBy || 'system',
+    })
+  );
+
+  // Never overwrite the latest verified cloud snapshot with an empty DB!
+  const writeLatest = userCount > 0 || force;
+  let res: { ok: boolean; status: number; error?: string } = { ok: true, status: 200 };
+  if (writeLatest) {
+    res = await firebaseRequest('PUT', '_private_vault/db_snapshot', envelopeObj);
+  }
+
+  let historyId: string | null = null;
+  if (res.ok && options?.saveHistory) {
+    historyId = `snap_${savedAt.replace(/[-:.TZ]/g, '').slice(0, 14)}_${crypto.randomBytes(3).toString('hex')}`;
+    await firebaseRequest('PUT', `_private_vault/history/${historyId}`, envelopeObj);
+    // Keep last 20 historical versions (never deletes the newest verified backup)
+    try {
+      const listRes = await firebaseRequest<Record<string, boolean>>('GET', '_private_vault/history', undefined, 'shallow=true');
+      if (listRes.ok && listRes.data && typeof listRes.data === 'object') {
+        const keys = Object.keys(listRes.data).sort().reverse();
+        for (const oldKey of keys.slice(20)) {
+          await firebaseRequest('DELETE', `_private_vault/history/${oldKey}`);
+        }
+      }
+    } catch {
+      // Non-blocking rotation
+    }
+  }
+
   return {
     ok: res.ok,
     status: res.status,
-    savedAt: payload.savedAt,
+    savedAt,
+    sha256: envelopeObj.sha256,
+    historyId,
     usingFallbackKey,
-    userCount: users.length,
+    userCount,
     counts,
     error: res.ok ? null : res.error || 'Vault upload failed',
   };
+}
+
+/**
+ * Lists metadata of all immutable historical backups stored in /_private_vault/history.
+ */
+export async function listCloudVaultBackups() {
+  const status = getFirebaseConfigStatus();
+  if (!status.databaseUrl || !status.hasCredentials) {
+    return { configured: false, backups: [] as any[], error: null };
+  }
+  const keysRes = await firebaseRequest<Record<string, boolean>>('GET', '_private_vault/history', undefined, 'shallow=true');
+  if (!keysRes.ok) {
+    return { configured: true, backups: [] as any[], error: keysRes.error || 'Unable to list cloud backups' };
+  }
+  if (!keysRes.data || typeof keysRes.data !== 'object') {
+    return { configured: true, backups: [] as any[], error: null };
+  }
+  const keys = Object.keys(keysRes.data).sort().reverse().slice(0, 20);
+  const items = await Promise.all(
+    keys.map(async (id) => {
+      const r = await firebaseRequest<any>('GET', `_private_vault/history/${id}`);
+      if (!r.ok || !r.data) return null;
+      return {
+        id,
+        savedAt: r.data.savedAt || null,
+        version: r.data.v || null,
+        sha256: r.data.sha256 || null,
+        trigger: r.data.trigger || 'MANUAL',
+        createdBy: r.data.createdBy || 'system',
+        counts: r.data.counts || null,
+        hasCiphertext: Boolean(r.data.iv && r.data.tag && r.data.ct),
+      };
+    })
+  );
+  return { configured: true, backups: items.filter(Boolean), error: null };
 }
 
 const gVaultRestore = globalThis as unknown as {
@@ -325,11 +411,99 @@ async function restoreTableRows(model: any, rows: any[] | undefined, uniqueField
   return count;
 }
 
+async function applyTablesRestore(t: Record<string, any[]>) {
+  const usersN = await restoreTableRows(prisma.user, t.users, 'id');
+  await restoreTableRows(prisma.academicSession, t.academicSessions, 'id');
+  await restoreTableRows(prisma.classLevel, t.classLevels, 'id');
+  await restoreTableRows(prisma.subject, t.subjects, 'id');
+  await restoreTableRows(prisma.examCentre, t.examCentres, 'id');
+  const examsN = await restoreTableRows(prisma.examination, t.examinations, 'id');
+  await restoreTableRows(prisma.coupon, t.coupons, 'id');
+  await restoreTableRows(prisma.certificateTemplate, t.certificateTemplates, 'id');
+  await restoreTableRows(prisma.announcement, t.announcements, 'id');
+  await restoreTableRows(prisma.galleryItem, t.galleryItems, 'id');
+  await restoreTableRows(prisma.cmsPage, t.cmsPages, 'id');
+  await restoreTableRows(prisma.faq, t.faqs, 'id');
+  await restoreTableRows(prisma.contactEnquiry, t.contactEnquiries, 'id');
+  await restoreTableRows(prisma.notificationTemplate, t.notificationTemplates, 'id');
+  await restoreTableRows(prisma.systemSetting, t.systemSettings, 'key');
+  await restoreTableRows(prisma.adSenseConfig, t.adSenseConfigs, 'id');
+  await restoreTableRows(prisma.adSenseUnit, t.adSenseUnits, 'id');
+  await restoreTableRows(prisma.adSenseReportSnapshot, t.adSenseReportSnapshots, 'id');
+  await restoreTableRows(prisma.authSettings, t.authSettings, 'id');
+  await restoreTableRows(prisma.maintenanceConfig, t.maintenanceConfigs, 'id');
+  await restoreTableRows(prisma.maintenanceHistory, t.maintenanceHistory, 'id');
+
+  const schoolsN = await restoreTableRows(prisma.school, t.schools, 'id');
+  await restoreTableRows(prisma.schoolTeacher, t.schoolTeachers, 'id');
+  const studentsN = await restoreTableRows(prisma.studentProfile, t.studentProfiles, 'id');
+  await restoreTableRows(prisma.question, t.questions, 'id');
+  await restoreTableRows(prisma.supportTicket, t.supportTickets, 'id');
+
+  await restoreTableRows(prisma.examQuestion, t.examQuestions, 'id');
+  const regsN = await restoreTableRows(prisma.registration, t.registrations, 'id');
+  await restoreTableRows(prisma.supportTicketReply, t.supportTicketReplies, 'id');
+
+  const paymentsN = await restoreTableRows(prisma.payment, t.payments, 'id');
+  await restoreTableRows(prisma.admitCard, t.admitCards, 'id');
+  const resultsN = await restoreTableRows(prisma.result, t.results, 'id');
+  await restoreTableRows(prisma.examAttempt, t.examAttempts, 'id');
+
+  await restoreTableRows(prisma.resultAuditLog, t.resultAuditLogs, 'id');
+  const certsN = await restoreTableRows(prisma.certificate, t.certificates, 'id');
+  await restoreTableRows(prisma.award, t.awards, 'id');
+  await restoreTableRows(prisma.resource, t.resources, 'id');
+
+  return { usersN, schoolsN, studentsN, examsN, regsN, paymentsN, resultsN, certsN };
+}
+
+/**
+ * Explicitly restores a selected historical cloud backup (or 'latest') NON-DESTRUCTIVELY
+ * (upsert update: {}). Always takes a PRE-RESTORE safety backup first!
+ */
+export async function restoreCloudVaultBackup(backupId: string, actor: string) {
+  if (backupId !== 'latest' && !/^[a-zA-Z0-9_-]+$/.test(backupId)) {
+    return { ok: false, error: 'Invalid backup identifier.' };
+  }
+
+  // 1. Pre-restore safety snapshot so restoration is always reversible
+  await backupEncryptedDbToFirebase(true, {
+    saveHistory: true,
+    trigger: 'PRE_RESTORE',
+    createdBy: actor,
+  }).catch(() => {});
+
+  // 2. Fetch selected encrypted snapshot
+  const nodePath = backupId === 'latest' ? '_private_vault/db_snapshot' : `_private_vault/history/${backupId}`;
+  const res = await firebaseRequest<any>('GET', nodePath);
+  if (!res.ok || !res.data?.iv || !res.data?.tag || !res.data?.ct) {
+    return { ok: false, error: res.error || 'Selected cloud backup was not found or unreadable.' };
+  }
+
+  // 3. Decrypt & verify SHA-256 integrity checksum
+  const decrypted = decryptVaultPayload<{ version: number; savedAt: string; tables: Record<string, any[]> }>(res.data);
+  if (!decrypted.data?.tables) {
+    return { ok: false, error: 'Failed to decrypt backup (check JWT_SECRET / BACKUP_ENCRYPTION_KEY matches).' };
+  }
+  if (!decrypted.checksumValid) {
+    return { ok: false, error: 'Backup integrity verification FAILED (SHA-256 mismatch). Restore aborted!' };
+  }
+
+  // 4. Non-destructive upsert restore in FK order
+  const restored = await applyTablesRestore(decrypted.data.tables);
+  return {
+    ok: true,
+    backupId,
+    savedAt: decrypted.data.savedAt,
+    checksumVerified: true,
+    restored,
+  };
+}
+
 /**
  * Self-healing runtime guard:
- * Even if Hostinger runs `next start` directly (skipping prepare-hostinger.mjs) or wipes SQLite
- * on a container redeploy, the VERY FIRST request that sees an empty User table automatically
- * restores ALL 37 tables from /_private_vault/db_snapshot in exact foreign-key order.
+ * Even if Hostinger runs `next start` directly or wipes SQLite on redeploy, the VERY FIRST
+ * request seeing an empty User table restores ALL 37 tables from /_private_vault/db_snapshot.
  * Non-destructive (update: {}) — NEVER overwrites existing records!
  */
 export async function ensureDatabaseHydratedFromVault(): Promise<boolean> {
@@ -339,7 +513,7 @@ export async function ensureDatabaseHydratedFromVault(): Promise<boolean> {
   const status = getFirebaseConfigStatus();
   if (!status.databaseUrl || !status.hasCredentials) return false;
 
-  if (gVaultRestoreDone()) return false;
+  if (gVaultRestore.__ieVaultRestoreDone) return false;
 
   if (gVaultRestore.__ieVaultRestorePromise) {
     return gVaultRestore.__ieVaultRestorePromise;
@@ -358,62 +532,16 @@ export async function ensureDatabaseHydratedFromVault(): Promise<boolean> {
         return false;
       }
 
-      const snap = decryptVaultPayload<{ version: number; savedAt: string; tables: Record<string, any[]> }>(res.data);
-      const t = snap?.tables;
-      if (!t || !Array.isArray(t.users) || t.users.length === 0) {
+      const decrypted = decryptVaultPayload<{ version: number; savedAt: string; tables: Record<string, any[]> }>(res.data);
+      const t = decrypted.data?.tables;
+      if (!decrypted.checksumValid || !t || !Array.isArray(t.users) || t.users.length === 0) {
         return false;
       }
 
-      // Level 0
-      const usersN = await restoreTableRows(prisma.user, t.users, 'id');
-      await restoreTableRows(prisma.academicSession, t.academicSessions, 'id');
-      await restoreTableRows(prisma.classLevel, t.classLevels, 'id');
-      await restoreTableRows(prisma.subject, t.subjects, 'id');
-      await restoreTableRows(prisma.examCentre, t.examCentres, 'id');
-      await restoreTableRows(prisma.examination, t.examinations, 'id');
-      await restoreTableRows(prisma.coupon, t.coupons, 'id');
-      await restoreTableRows(prisma.certificateTemplate, t.certificateTemplates, 'id');
-      await restoreTableRows(prisma.announcement, t.announcements, 'id');
-      await restoreTableRows(prisma.galleryItem, t.galleryItems, 'id');
-      await restoreTableRows(prisma.cmsPage, t.cmsPages, 'id');
-      await restoreTableRows(prisma.faq, t.faqs, 'id');
-      await restoreTableRows(prisma.contactEnquiry, t.contactEnquiries, 'id');
-      await restoreTableRows(prisma.notificationTemplate, t.notificationTemplates, 'id');
-      await restoreTableRows(prisma.systemSetting, t.systemSettings, 'key');
-      await restoreTableRows(prisma.adSenseConfig, t.adSenseConfigs, 'id');
-      await restoreTableRows(prisma.adSenseUnit, t.adSenseUnits, 'id');
-      await restoreTableRows(prisma.adSenseReportSnapshot, t.adSenseReportSnapshots, 'id');
-      await restoreTableRows(prisma.authSettings, t.authSettings, 'id');
-      await restoreTableRows(prisma.maintenanceConfig, t.maintenanceConfigs, 'id');
-      await restoreTableRows(prisma.maintenanceHistory, t.maintenanceHistory, 'id');
-
-      // Level 1
-      await restoreTableRows(prisma.school, t.schools, 'id');
-      await restoreTableRows(prisma.schoolTeacher, t.schoolTeachers, 'id');
-      await restoreTableRows(prisma.studentProfile, t.studentProfiles, 'id');
-      await restoreTableRows(prisma.question, t.questions, 'id');
-      await restoreTableRows(prisma.supportTicket, t.supportTickets, 'id');
-
-      // Level 2
-      await restoreTableRows(prisma.examQuestion, t.examQuestions, 'id');
-      await restoreTableRows(prisma.registration, t.registrations, 'id');
-      await restoreTableRows(prisma.supportTicketReply, t.supportTicketReplies, 'id');
-
-      // Level 3
-      await restoreTableRows(prisma.payment, t.payments, 'id');
-      await restoreTableRows(prisma.admitCard, t.admitCards, 'id');
-      await restoreTableRows(prisma.result, t.results, 'id');
-      await restoreTableRows(prisma.examAttempt, t.examAttempts, 'id');
-
-      // Level 4
-      await restoreTableRows(prisma.resultAuditLog, t.resultAuditLogs, 'id');
-      await restoreTableRows(prisma.certificate, t.certificates, 'id');
-      await restoreTableRows(prisma.award, t.awards, 'id');
-      await restoreTableRows(prisma.resource, t.resources, 'id');
-
+      const restored = await applyTablesRestore(t);
       gVaultRestore.__ieVaultRestoreDone = true;
-      console.log(`[firebase-vault] Auto-hydrated ${usersN} users & all 37 tables on runtime boot!`);
-      return usersN > 0;
+      console.log(`[firebase-vault] Auto-hydrated ${restored.usersN} users & all 37 tables on runtime boot!`);
+      return restored.usersN > 0;
     } catch (err) {
       console.warn('[firebase-vault] Runtime hydration skipped:', err instanceof Error ? err.message : err);
       return false;
@@ -423,8 +551,4 @@ export async function ensureDatabaseHydratedFromVault(): Promise<boolean> {
   })();
 
   return gVaultRestore.__ieVaultRestorePromise;
-}
-
-function gVaultRestoreDone(): boolean {
-  return Boolean(gVaultRestore.__ieVaultRestoreDone);
 }

@@ -13,6 +13,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "db:backup": "node scripts/backup-db.mjs",
+    "db:safety-check": "node scripts/safe-migrate-check.mjs",
     "git:autosync": "node scripts/auto-sync.mjs",
     "typecheck": "tsc --noEmit"
   },

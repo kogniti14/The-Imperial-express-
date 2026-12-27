@@ -114,7 +114,15 @@ async function restoreFromFirebaseVaultIfEmpty(prisma) {
     const decipher = crypto.createDecipheriv('aes-256-gcm', getVaultKey(), Buffer.from(env.iv, 'base64'));
     decipher.setAuthTag(Buffer.from(env.tag, 'base64'));
     const dec = Buffer.concat([decipher.update(Buffer.from(env.ct, 'base64')), decipher.final()]);
-    const snap = JSON.parse(dec.toString('utf8'));
+    const jsonStr = dec.toString('utf8');
+    if (env.sha256) {
+      const actualSha = crypto.createHash('sha256').update(jsonStr, 'utf8').digest('hex');
+      if (actualSha !== env.sha256) {
+        console.error('[prepare-hostinger] Vault integrity check FAILED (SHA-256 mismatch) — restore aborted!');
+        return false;
+      }
+    }
+    const snap = JSON.parse(jsonStr);
     const t = snap?.tables;
     if (!t) return false;
 

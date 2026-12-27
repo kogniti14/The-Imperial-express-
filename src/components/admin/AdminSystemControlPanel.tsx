@@ -5,6 +5,7 @@ import {
   Activity, CheckCircle2, AlertCircle, RefreshCw, GitBranch, HardDrive,
   Server, Database, Radio, ShieldAlert, Rocket,
 } from 'lucide-react';
+import { AdminDataProtectionPanel } from './AdminDataProtectionPanel';
 
 function fmtUptime(secs: number) {
   const h = Math.floor(secs / 3600);
@@ -29,7 +30,7 @@ function fmtTime(val?: string | null) {
 export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [liveSync, setLiveSync] = useState<any>(null);
-  const [view, setView] = useState<'overview' | 'sync'>('sync');
+  const [view, setView] = useState<'protection' | 'sync' | 'overview'>('protection');
   const [loading, setLoading] = useState(true);
   const [sseConnected, setSseConnected] = useState(false);
   const [liveFeed, setLiveFeed] = useState<any[]>([]);
@@ -186,6 +187,13 @@ export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => v
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
+          onClick={() => setView('protection')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${view === 'protection' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-700 hover:bg-ivory-200'}`}
+        >
+          Data Protection &amp; Recovery
+        </button>
+        <button
+          type="button"
           onClick={() => setView('sync')}
           className={`rounded-xl px-4 py-2 text-xs font-bold transition ${view === 'sync' ? 'bg-imperial-950 text-gold-300 shadow-sm' : 'bg-white border border-ivory-300 text-imperial-700 hover:bg-ivory-200'}`}
         >
@@ -199,6 +207,10 @@ export function AdminSystemControlPanel({ notify }: { notify: (msg: string) => v
           Backups, Incidents &amp; SSE Feed
         </button>
       </div>
+
+      {view === 'protection' && (
+        <AdminDataProtectionPanel data={data} onReload={load} notify={notify} setError={setError} />
+      )}
 
       {view === 'sync' && liveSync && (
         <div className="space-y-5">
