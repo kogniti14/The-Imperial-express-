@@ -11,6 +11,7 @@ import {
   getClientIp,
   getUserAgent,
   writeAuditLog,
+  type ProfileStatus,
   type UserRole,
 } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
@@ -239,6 +240,9 @@ export async function POST(req: Request) {
     });
 
     const remember = Boolean(parsed.data.rememberMe);
+    const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role);
+    const effectiveProfileStatus = isStaff ? 'COMPLETED' : ((user.profileStatus || 'COMPLETED') as ProfileStatus);
+
     const token = await signSessionToken(
       {
         userId: user.id,
@@ -247,6 +251,7 @@ export async function POST(req: Request) {
         role: user.role as UserRole,
         schoolId: user.school?.id || null,
         studentId: user.studentProfile?.id || null,
+        profileStatus: effectiveProfileStatus,
         sessionVersion: user.sessionVersion,
       },
       SESSION_TTL_JWT
@@ -265,17 +270,19 @@ export async function POST(req: Request) {
       userAgent: ua,
     });
 
-    const baseRedirect = getRoleRedirect(user.role);
+    const baseRedirect = getRoleRedirect(user.role, effectiveProfileStatus);
     const redirectTo = user.mustChangePassword ? '/change-password' : baseRedirect;
 
     const res = NextResponse.json({
       success: true,
       mustChangePassword: Boolean(user.mustChangePassword),
+      profileStatus: effectiveProfileStatus,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
+        profileStatus: effectiveProfileStatus,
         schoolId: user.school?.id || null,
         studentId: user.studentProfile?.id || null,
       },

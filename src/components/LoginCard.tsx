@@ -202,7 +202,7 @@ export function LoginCard({
       setError('Google OAuth 2.0 is not yet configured in server .env (add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET).');
       return;
     }
-    window.location.href = '/api/auth/google';
+    window.location.href = `/api/auth/google?portal=${portal}`;
   }
 
   return (

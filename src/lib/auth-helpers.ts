@@ -35,8 +35,28 @@ export function generateSixDigitOtp(): string {
   return String(crypto.randomInt(100000, 999999));
 }
 
-export function getRoleRedirect(role: string): string {
+export function validateStrongPassword(password: string): { ok: boolean; error?: string } {
+  if (!password || password.length < 8) {
+    return { ok: false, error: 'Password must be at least 8 characters long.' };
+  }
+  if (!/[A-Z]/.test(password)) {
+    return { ok: false, error: 'Password must include at least one uppercase letter (A–Z).' };
+  }
+  if (!/[a-z]/.test(password)) {
+    return { ok: false, error: 'Password must include at least one lowercase letter (a–z).' };
+  }
+  if (!/[0-9]/.test(password)) {
+    return { ok: false, error: 'Password must include at least one number (0–9).' };
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    return { ok: false, error: 'Password must include at least one special character (e.g. @, #, !, $).' };
+  }
+  return { ok: true };
+}
+
+export function getRoleRedirect(role: string, profileStatus?: string | null): string {
   if (['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) return '/admin';
+  if (profileStatus && profileStatus !== 'COMPLETED') return '/complete-profile';
   if (role === 'SCHOOL_COORDINATOR') return '/school';
   return '/student';
 }
@@ -52,7 +72,7 @@ export async function getOrCreateAuthSettings() {
       mobileOtpEnabled: true,
       forgotPasswordEnabled: true,
       allowGoogleRegistration: true,
-      otpExpiryMinutes: 10,
+      otpExpiryMinutes: 5,
       otpMaxResends: 3,
       resetTokenExpiryMinutes: 30,
       smsProvider: 'NONE',

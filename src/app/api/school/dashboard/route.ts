@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAuth } from '@/lib/auth';
+import { requireCompletedProfile } from '@/lib/auth';
 
 export async function GET() {
-  const { session, errorResponse } = await requireAuth(['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN']);
+  const { session, errorResponse } = await requireCompletedProfile(['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN']);
   if (errorResponse) return errorResponse;
 
   const school = session.schoolId
@@ -113,7 +113,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
-  const { session, errorResponse } = await requireAuth(['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN']);
+  const { session, errorResponse } = await requireCompletedProfile(['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN']);
   if (errorResponse) return errorResponse;
 
   const body = await req.json();

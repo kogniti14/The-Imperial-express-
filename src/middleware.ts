@@ -52,14 +52,17 @@ function isMaintenanceExempt(pathname: string): boolean {
   return false;
 }
 
-async function getSessionRole(request: NextRequest): Promise<string | null> {
+async function getSessionInfo(request: NextRequest): Promise<{ role: string | null; profileStatus: string }> {
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return null;
+  if (!token) return { role: null, profileStatus: 'COMPLETED' };
   try {
     const { payload } = await jwtVerify(token, getSecret());
-    return payload.role ? String(payload.role) : null;
+    return {
+      role: payload.role ? String(payload.role) : null,
+      profileStatus: payload.profileStatus ? String(payload.profileStatus) : 'COMPLETED',
+    };
   } catch {
-    return null;
+    return { role: null, profileStatus: 'COMPLETED' };
   }
 }
 
@@ -124,16 +127,19 @@ export async function middleware(request: NextRequest) {
   const isStudentRoute = pathname.startsWith('/student');
   const isSchoolRoute = pathname.startsWith('/school');
   const isExamRunner = pathname.startsWith('/exam/');
+  const isCompleteProfile = pathname.startsWith('/complete-profile');
 
   // Refresh Supabase Auth cookies (no-op when Supabase public env vars aren't set yet)
   const sb = await updateSupabaseSession(request);
 
-  // Authoritative role resolution:
+  // Authoritative role & profile completion resolution:
   // 1) Existing `ie_session` HttpOnly JWT cookie (authoritative RBAC across all 7 roles)
   // 2) Verified Supabase Auth `app_metadata.role` (NEVER `user_metadata`!)
-  const ieRole = await getSessionRole(request);
-  const role = ieRole || (sb.user ? sb.appMetadataRole || 'STUDENT' : null);
+  const ieSession = await getSessionInfo(request);
+  const role = ieSession.role || (sb.user ? sb.appMetadataRole || 'STUDENT' : null);
+  const profileStatus = ieSession.profileStatus || 'COMPLETED';
   const isSuperAdmin = role === 'SUPER_ADMIN';
+  const isStaff = Boolean(role && ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role));
 
   // 1. Check Global Maintenance Mode / Emergency Lockdown (fast 5s cached check)
   if (!isMaintenanceExempt(pathname) && !isSuperAdmin) {
@@ -152,16 +158,25 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 2. Normal RBAC route protection for portals
-  if (!isAdminRoute && !isStudentRoute && !isSchoolRoute && !isExamRunner) {
+  // 2. Normal RBAC + Mandatory First-Time Profile Completion guards
+  if (!isAdminRoute && !isStudentRoute && !isSchoolRoute && !isExamRunner && !isCompleteProfile) {
     return sb.response;
   }
 
   if (!role) {
-    const loginPath = isSchoolRoute ? '/login/school' : isStudentRoute || isExamRunner ? '/login/student' : '/login';
+    const loginPath = isSchoolRoute ? '/login/school' : isStudentRoute || isExamRunner || isCompleteProfile ? '/login/student' : '/login';
     const url = buildPublicUrl(request, loginPath);
     url.searchParams.set('next', pathname);
     return applySupabaseCookies(NextResponse.redirect(url), sb.supabaseCookies);
+  }
+
+  // Strictly block dashboard/exam direct URL access until mandatory profile is COMPLETED!
+  if ((isStudentRoute || isSchoolRoute || isExamRunner) && !isStaff && profileStatus !== 'COMPLETED') {
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/complete-profile')), sb.supabaseCookies);
+  }
+
+  if (isCompleteProfile && isStaff) {
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/admin')), sb.supabaseCookies);
   }
 
   if (isAdminRoute && !['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) {

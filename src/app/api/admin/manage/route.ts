@@ -280,6 +280,10 @@ export async function POST(req: Request) {
 
       const appUrl = process.env.APP_URL || new URL(req.url).origin;
       if (action === 'approve') {
+        await prisma.user.update({
+          where: { id: school.userId },
+          data: { profileStatus: 'COMPLETED', profileCompletedAt: new Date() },
+        }).catch(() => {});
         await sendEmailNotification({
           to: school.schoolEmail,
           subject: `School Account Approved – ${school.schoolCode} | THE IMPERIAL EXPRESS`,

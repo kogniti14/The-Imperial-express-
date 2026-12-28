@@ -21,7 +21,9 @@ export async function GET(req: Request) {
     );
   }
 
-  const origin = process.env.APP_URL?.replace(/\/+$/, '') || new URL(req.url).origin;
+  const reqUrl = new URL(req.url);
+  const portalHint = reqUrl.searchParams.get('portal') === 'school' ? 'SCHOOL' : 'STUDENT';
+  const origin = process.env.APP_URL?.replace(/\/+$/, '') || reqUrl.origin;
   const redirectUri = `${origin}/api/auth/google/callback`;
   const state = crypto.randomBytes(24).toString('hex');
 
@@ -33,11 +35,19 @@ export async function GET(req: Request) {
   url.searchParams.set('state', state);
   url.searchParams.set('prompt', 'select_account');
 
+  const isHttpsProd = process.env.NODE_ENV === 'production' && origin.startsWith('https://');
   const res = NextResponse.redirect(url.toString());
   res.cookies.set('ie_google_oauth_state', state, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsProd,
+    path: '/',
+    maxAge: 600,
+  });
+  res.cookies.set('ie_google_oauth_portal', portalHint, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isHttpsProd,
     path: '/',
     maxAge: 600,
   });

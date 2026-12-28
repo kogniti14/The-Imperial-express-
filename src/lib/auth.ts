@@ -82,6 +82,8 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, string[]> = {
   PARENT: ['registrations', 'payments', 'admit-cards', 'results', 'certificates'],
 };
 
+export type ProfileStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'PENDING_VERIFICATION' | 'COMPLETED';
+
 export interface SessionPayload {
   userId: string;
   email: string;
@@ -89,6 +91,7 @@ export interface SessionPayload {
   role: UserRole;
   schoolId?: string | null;
   studentId?: string | null;
+  profileStatus?: ProfileStatus;
   sessionVersion?: number;
   impersonated?: boolean;
   impersonatorId?: string | null;
@@ -132,6 +135,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       role: String(payload.role) as UserRole,
       schoolId: payload.schoolId ? String(payload.schoolId) : null,
       studentId: payload.studentId ? String(payload.studentId) : null,
+      profileStatus: payload.profileStatus ? (String(payload.profileStatus) as ProfileStatus) : 'COMPLETED',
       sessionVersion: payload.sessionVersion !== undefined ? Number(payload.sessionVersion) : 1,
       impersonated: Boolean(payload.impersonated),
       impersonatorId: payload.impersonatorId ? String(payload.impersonatorId) : null,
@@ -199,18 +203,18 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
   }
   // Enforce immediate Super Admin discipline block / account deactivation & sessionVersion revocation
   // Retry once & self-heal from encrypted Firebase Vault before ever rejecting/clearing a valid cookie!
-  let dbUser: { isActive: boolean; role: string; lastActivityAt: Date | null; sessionVersion: number } | null = null;
+  let dbUser: { isActive: boolean; role: string; lastActivityAt: Date | null; sessionVersion: number; profileStatus: string } | null = null;
   try {
     dbUser = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true },
+      select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true, profileStatus: true },
     });
     if (!dbUser) {
       const hydrated = await ensureDatabaseHydratedFromVault();
       if (hydrated) {
         dbUser = await prisma.user.findUnique({
           where: { id: session.userId },
-          select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true },
+          select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true, profileStatus: true },
         });
       }
     }
@@ -277,7 +281,40 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
       prisma.user.update({ where: { id: session.userId }, data: { lastActivityAt: new Date() } }).catch(() => {});
     }
   }
-  return { session: { ...session, role: dbUser.role as UserRole }, errorResponse: null };
+  return {
+    session: {
+      ...session,
+      role: dbUser.role as UserRole,
+      profileStatus: (dbUser.profileStatus || 'COMPLETED') as ProfileStatus,
+    },
+    errorResponse: null,
+  };
+}
+
+/**
+ * Blocks access to dashboard/platform APIs when a non-staff user has not completed
+ * their mandatory first-time profile. Always verifies live DB `profileStatus`.
+ */
+export async function requireCompletedProfile(allowedRoles?: UserRole[]) {
+  const auth = await requireAuth(allowedRoles);
+  if (auth.errorResponse) return auth;
+  const s = auth.session;
+  const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(s.role);
+  if (!isStaff && s.profileStatus && s.profileStatus !== 'COMPLETED') {
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        {
+          error: 'Please complete your profile before accessing the dashboard.',
+          code: 'PROFILE_INCOMPLETE',
+          profileStatus: s.profileStatus,
+          redirectTo: '/complete-profile',
+        },
+        { status: 403 }
+      ),
+    };
+  }
+  return auth;
 }
 
 export async function requireSuperAdmin() {

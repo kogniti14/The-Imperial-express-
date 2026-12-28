@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { hashPassword, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
-import { hashResetToken, hashOtpValue, safeHashEqual } from '@/lib/auth-helpers';
+import { hashResetToken, hashOtpValue, safeHashEqual, validateStrongPassword } from '@/lib/auth-helpers';
 import { sendEmailNotification } from '@/lib/notifications';
 
 const schema = z.object({
@@ -12,6 +12,7 @@ const schema = z.object({
   smsCode: z.string().optional(),
   emailCode: z.string().optional(),
   newPassword: z.string().min(8, 'New password must be at least 8 characters long.'),
+  confirmPassword: z.string().optional(),
 });
 
 export async function POST(req: Request) {
@@ -23,6 +24,13 @@ export async function POST(req: Request) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid input.' }, { status: 400 });
+    }
+    const strength = validateStrongPassword(parsed.data.newPassword);
+    if (!strength.ok) {
+      return NextResponse.json({ error: strength.error }, { status: 400 });
+    }
+    if (parsed.data.confirmPassword !== undefined && parsed.data.newPassword !== parsed.data.confirmPassword) {
+      return NextResponse.json({ error: 'New password and confirm password do not match.' }, { status: 400 });
     }
 
     let userId: string | null = null;
@@ -103,8 +111,8 @@ export async function POST(req: Request) {
 
     await sendEmailNotification({
       to: userEmail,
-      subject: 'Security Alert: Your Password Was Changed | THE IMPERIAL EXPRESS',
-      message: `Dear ${userName || 'User'},\n\nYour password has been updated and all prior sessions have been signed out for security.\nIf you did not make this change, contact info@theimperialexpress.com immediately.`,
+      subject: 'Your Password Has Been Successfully Updated',
+      message: `Dear ${userName || 'User'},\n\nYour password on THE IMPERIAL EXPRESS has been successfully updated and all prior sessions have been signed out for security.\n\nIf you did not make this change, please contact info@theimperialexpress.com immediately.`,
     });
 
     return NextResponse.json({

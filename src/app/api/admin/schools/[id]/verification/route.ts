@@ -106,6 +106,13 @@ export async function POST(
         },
       });
 
+      if (nextStatus === 'APPROVED') {
+        await prisma.user.update({
+          where: { id: school.userId },
+          data: { profileStatus: 'COMPLETED', profileCompletedAt: now },
+        }).catch(() => {});
+      }
+
       await prisma.schoolVerificationHistory.create({
         data: {
           schoolId,
