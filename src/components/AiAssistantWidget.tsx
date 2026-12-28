@@ -9,7 +9,6 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
-  Paperclip,
   Send,
   Sparkles,
   ThumbsDown,
@@ -18,15 +17,25 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALLOWED_ATTACHMENT_TYPES,
-  MAX_TICKET_ATTACHMENT_BYTES,
   QUICK_ACTIONS,
-  SLA_MESSAGE,
   SUPPORT_AGENT_NAME,
-  SUPPORT_CATEGORIES,
-  SUPPORT_WELCOME_MESSAGE,
-  USER_CATEGORIES,
 } from '@/lib/support-constants';
+
+interface IntakeState {
+  name?: string;
+  email?: string;
+  phone?: string;
+  stage: 'ASK_NAME' | 'ASK_EMAIL' | 'ASK_MOBILE' | 'CONFIRM_PREFILLED' | 'READY';
+  prefilled?: boolean;
+}
+
+interface DialogueContext {
+  activeTopic?: string | null;
+  followUpSent?: boolean;
+  lastRef?: string | null;
+  schoolCode?: string | null;
+  studentCode?: string | null;
+}
 
 interface Msg {
   id: string;
@@ -34,98 +43,93 @@ interface Msg {
   text: string;
   at: string;
   links?: Array<{ label: string; href: string }>;
-  canEscalate?: boolean;
   showSatisfactionPrompt?: boolean;
   actionPerformed?: string;
-  category?: string;
-  subcategory?: string;
-  priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
-  summary?: string;
-  troubleshootingSteps?: string;
-  escalationReason?: string;
-  rated?: 'HELPFUL' | 'NOT_HELPFUL' | 'RESOLVED' | 'UNRESOLVED';
+  rated?: 'RESOLVED' | 'UNRESOLVED';
 }
 
-interface AttachmentDraft {
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-  dataUri: string;
-}
+const FALLBACK_WELCOME =
+  'Welcome to THE IMPERIAL EXPRESS Support!\nI am your AI Support Assistant. I am here to help you with registration, payments, examinations, results, certificates, and any technical issues related to our website.\nBefore we begin, I would like to know a few details so I can assist you properly.';
 
 function nowTime() {
   return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 }
 
-function welcomeMsg(): Msg {
-  return {
-    id: 'welcome',
-    role: 'bot',
-    text: SUPPORT_WELCOME_MESSAGE,
-    at: nowTime(),
-  };
-}
-
 export function AiAssistantWidget() {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [initialized, setInitialized] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Msg[]>([welcomeMsg()]);
-  const [escalating, setEscalating] = useState(false);
-  const [submittingTicket, setSubmittingTicket] = useState(false);
-  const [ticketError, setTicketError] = useState<string | null>(null);
-  const [escSuccess, setEscSuccess] = useState<{ ticketNumber: string; note: string; emailStatus?: string } | null>(null);
-  const [escForm, setEscForm] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    userCategory: 'OTHER',
-    studentCode: '',
-    schoolCode: '',
-    category: 'GENERAL',
-    subcategory: '',
-    priority: 'MEDIUM' as 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT',
-    subject: '',
-    aiSummary: '',
-    troubleshootingSteps: '',
-    escalationReason: '',
-  });
-  const [attachment, setAttachment] = useState<AttachmentDraft | null>(null);
+  const [intake, setIntake] = useState<IntakeState>({ stage: 'ASK_NAME' });
+  const [context, setContext] = useState<DialogueContext>({});
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [createdTicket, setCreatedTicket] = useState<{
+    ticketNumber: string;
+    acknowledgement: string;
+    emailDelivery: { user: string; admin: string };
+  } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, escalating, loading, escSuccess]);
+  }, [messages, loading, createdTicket]);
 
-  function openEscalation(fromMsg?: Msg) {
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.text || '';
-    setEscForm((prev) => ({
-      ...prev,
-      category: fromMsg?.category || prev.category || 'GENERAL',
-      subcategory: fromMsg?.subcategory || prev.subcategory || '',
-      priority: fromMsg?.priority || prev.priority || 'MEDIUM',
-      subject: prev.subject || lastUser.slice(0, 100) || 'Support Assistance Request',
-      aiSummary: fromMsg?.summary || messages.filter((m) => m.role === 'user').map((m) => m.text).join(' → ').slice(0, 1000),
-      troubleshootingSteps: fromMsg?.troubleshootingSteps || '',
-      escalationReason: fromMsg?.escalationReason || 'User requested human support escalation.',
-    }));
-    setTicketError(null);
-    setEscalating(true);
-  }
+  // Fetch exact welcome message + verified prefill state once chat opens
+  useEffect(() => {
+    if (!open || initialized) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/assistant', { method: 'GET', cache: 'no-store' });
+        const data = await res.json();
+        if (!active) return;
+        const initIntake: IntakeState = data.intake || { stage: 'ASK_NAME' };
+        setIntake(initIntake);
+        setMessages([
+          {
+            id: 'welcome',
+            role: 'bot',
+            text: data.welcomeMessage || FALLBACK_WELCOME,
+            at: nowTime(),
+          },
+          {
+            id: 'init-q',
+            role: 'bot',
+            text: data.initialPrompt || 'May I know your full name, please?',
+            at: nowTime(),
+          },
+        ]);
+      } catch {
+        if (!active) return;
+        setMessages([
+          { id: 'welcome', role: 'bot', text: FALLBACK_WELCOME, at: nowTime() },
+          { id: 'init-q', role: 'bot', text: 'May I know your full name, please?', at: nowTime() },
+        ]);
+      } finally {
+        if (active) setInitialized(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [open, initialized]);
 
-  async function ask(question: string) {
-    const clean = question.trim();
+  async function sendMessage(text: string) {
+    const clean = text.trim();
     if (!clean || loading) return;
 
     const userMsg: Msg = { id: `u-${Date.now()}`, role: 'user', text: clean, at: nowTime() };
     const nextHistory = messages
       .filter((m) => m.id !== 'welcome')
-      .slice(-12)
-      .map((m) => ({ role: (m.role === 'bot' ? 'assistant' : 'user') as 'assistant' | 'user', content: m.text }));
+      .slice(-16)
+      .map((m) => ({
+        role: (m.role === 'bot' ? 'assistant' : 'user') as 'assistant' | 'user',
+        content: m.text,
+      }));
 
     setMessages((m) => [...m, userMsg]);
     setInput('');
@@ -138,56 +142,49 @@ export function AiAssistantWidget() {
           message: clean,
           sessionId: sessionId || undefined,
           history: nextHistory,
+          intake,
+          context,
         }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        setMessages((m) => [
+          ...m,
+          {
+            id: `err-${Date.now()}`,
+            role: 'bot',
+            text: data.error || 'Could not reach support server. Please try again.',
+            at: nowTime(),
+          },
+        ]);
+        return;
+      }
+
       if (data.sessionId) setSessionId(data.sessionId);
-      if (data.authenticatedUser) {
-        setEscForm((prev) => ({
-          ...prev,
-          name: prev.name || data.authenticatedUser.name || '',
-          email: prev.email || data.authenticatedUser.email || '',
-          userCategory:
-            prev.userCategory !== 'OTHER'
-              ? prev.userCategory
-              : data.authenticatedUser.role === 'STUDENT'
-                ? 'STUDENT'
-                : data.authenticatedUser.role === 'SCHOOL_COORDINATOR'
-                  ? 'SCHOOL'
-                  : 'OTHER',
-        }));
-      }
+      if (data.intake) setIntake(data.intake);
+      if (data.context) setContext(data.context);
+      if (data.createdTicket) setCreatedTicket(data.createdTicket);
 
-      const botMsg: Msg = {
-        id: `b-${Date.now()}`,
-        role: 'bot',
-        text: data.reply || data.error || 'Please contact our support desk at info@theimperialexpress.com.',
-        at: nowTime(),
-        links: data.links,
-        canEscalate: Boolean(data.canEscalate),
-        showSatisfactionPrompt: Boolean(data.showSatisfactionPrompt),
-        actionPerformed: data.actionPerformed,
-        category: data.category,
-        subcategory: data.subcategory,
-        priority: data.priority,
-        summary: data.summary,
-        troubleshootingSteps: data.troubleshootingSteps,
-        escalationReason: data.escalationReason,
-      };
-      setMessages((m) => [...m, botMsg]);
-
-      if (data.shouldEscalate && data.escalationReason?.includes('explicitly requested')) {
-        openEscalation(botMsg);
-      }
+      setMessages((m) => [
+        ...m,
+        {
+          id: `b-${Date.now()}`,
+          role: 'bot',
+          text: data.reply || 'Please try rephrasing your issue.',
+          at: nowTime(),
+          links: data.links,
+          showSatisfactionPrompt: Boolean(data.showSatisfactionPrompt),
+          actionPerformed: data.actionPerformed,
+        },
+      ]);
     } catch {
       setMessages((m) => [
         ...m,
         {
-          id: `err-${Date.now()}`,
+          id: `net-${Date.now()}`,
           role: 'bot',
-          text: 'Connection issue. Please try again or create a support ticket directly.',
+          text: 'Network error. Please check your connection and send your message again.',
           at: nowTime(),
-          canEscalate: true,
         },
       ]);
     } finally {
@@ -195,112 +192,18 @@ export function AiAssistantWidget() {
     }
   }
 
-  async function sendFeedback(msgId: string, kind: 'HELPFUL' | 'NOT_HELPFUL' | 'RESOLVED' | 'UNRESOLVED', msg: Msg) {
-    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, rated: kind } : m)));
-    if (sessionId) {
-      fetch('/api/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: 'feedback',
-          sessionId,
-          feedback: kind === 'HELPFUL' || kind === 'RESOLVED' ? 'HELPFUL' : 'NOT_HELPFUL',
-        }),
-      }).catch(() => null);
-    }
-    if (kind === 'UNRESOLVED' || kind === 'NOT_HELPFUL') {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `esc-${Date.now()}`,
-          role: 'bot',
-          text: 'I understand that your issue has not been resolved yet. I apologise for the inconvenience. Please confirm your details below so I can create a support ticket immediately and notify our team.',
-          at: nowTime(),
-          canEscalate: true,
-        },
-      ]);
-      openEscalation(msg);
+  function handleSatisfaction(msgId: string, resolved: boolean) {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, rated: resolved ? 'RESOLVED' : 'UNRESOLVED' } : m))
+    );
+    if (resolved) {
+      sendMessage('Yes, My Issue Is Resolved');
+    } else {
+      sendMessage('No, I Still Need Help');
     }
   }
 
-  function handleFilePick(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!ALLOWED_ATTACHMENT_TYPES.has(file.type)) {
-      setTicketError('Allowed files: PNG, JPG, WEBP, or PDF.');
-      return;
-    }
-    if (file.size > MAX_TICKET_ATTACHMENT_BYTES) {
-      setTicketError('Attachment must be 3 MB or smaller.');
-      return;
-    }
-    setTicketError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAttachment({
-        fileName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
-        dataUri: String(reader.result || ''),
-      });
-    };
-    reader.readAsDataURL(file);
-  }
-
-  async function submitEscalation(e: React.FormEvent) {
-    e.preventDefault();
-    setTicketError(null);
-    setSubmittingTicket(true);
-    try {
-      const conversationText = messages
-        .filter((m) => m.id !== 'welcome')
-        .map((m) => `${m.role === 'user' ? 'User' : 'AI'}: ${m.text}`)
-        .join('\n')
-        .slice(0, 3500);
-
-      const res = await fetch('/api/support', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: escForm.name.trim(),
-          email: escForm.email.trim(),
-          phone: escForm.phone.trim() || undefined,
-          userCategory: escForm.userCategory,
-          studentCode: escForm.studentCode.trim() || undefined,
-          schoolCode: escForm.schoolCode.trim() || undefined,
-          category: escForm.category,
-          subcategory: escForm.subcategory || undefined,
-          priority: escForm.priority,
-          subject: escForm.subject.trim() || 'Support Assistance Request',
-          message: conversationText || escForm.subject.trim(),
-          aiSummary: escForm.aiSummary || undefined,
-          troubleshootingSteps: escForm.troubleshootingSteps || undefined,
-          escalationReason: escForm.escalationReason || 'Escalated from AI Support Assistant.',
-          sessionId: sessionId || undefined,
-          attachments: attachment ? [attachment] : undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setTicketError(data.error || 'Could not create ticket. Please check your details.');
-        return;
-      }
-
-      setEscSuccess({
-        ticketNumber: data.ticket.ticketNumber,
-        note: data.acknowledgement || SLA_MESSAGE,
-        emailStatus: data.emailDelivery?.user,
-      });
-      setEscalating(false);
-      setAttachment(null);
-    } catch {
-      setTicketError('Network error while submitting ticket. Please try again.');
-    } finally {
-      setSubmittingTicket(false);
-    }
-  }
-
-  function clearChat() {
+  function resetChat() {
     if (sessionId) {
       fetch('/api/assistant', {
         method: 'POST',
@@ -308,11 +211,24 @@ export function AiAssistantWidget() {
         body: JSON.stringify({ message: 'end', sessionId, endSession: true }),
       }).catch(() => null);
     }
-    setMessages([welcomeMsg()]);
     setSessionId(null);
-    setEscalating(false);
-    setEscSuccess(null);
+    setIntake({ stage: 'ASK_NAME' });
+    setContext({});
+    setCreatedTicket(null);
+    setMessages([]);
+    setInitialized(false);
   }
+
+  const inputPlaceholder =
+    intake.stage === 'ASK_NAME'
+      ? 'Enter your full name...'
+      : intake.stage === 'ASK_EMAIL'
+        ? 'Enter your email address...'
+        : intake.stage === 'ASK_MOBILE'
+          ? 'Enter 10-digit mobile number...'
+          : intake.stage === 'CONFIRM_PREFILLED'
+            ? 'Reply "Yes" to confirm or enter update...'
+            : 'Describe your issue in Hindi, English, or Hinglish...';
 
   return (
     <div className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-50">
@@ -326,7 +242,7 @@ export function AiAssistantWidget() {
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gold-500 text-imperial-950">
             <Sparkles className="h-4 w-4" />
           </span>
-          <span className="hidden sm:inline">AI Support</span>
+          <span className="hidden sm:inline">Ask Support</span>
           <MessageSquare className="sm:hidden h-4 w-4 text-gold-300" />
         </button>
       ) : (
@@ -347,15 +263,17 @@ export function AiAssistantWidget() {
                 <div className="text-xs sm:text-sm font-bold leading-tight truncate">{SUPPORT_AGENT_NAME}</div>
                 <div className="text-[10px] text-gold-300 flex items-center gap-1.5 mt-0.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  English • हिंदी • Hinglish • 24–48h SLA
+                  {intake.stage === 'READY'
+                    ? 'Active • Hindi • English • Hinglish'
+                    : 'Step ' + (intake.stage === 'ASK_NAME' ? '1/3: Name' : intake.stage === 'ASK_EMAIL' ? '2/3: Email' : intake.stage === 'ASK_MOBILE' ? '3/3: Mobile' : 'Confirm Details')}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={clearChat}
-                title="Clear / End Conversation"
+                onClick={resetChat}
+                title="Start New Conversation"
                 className="rounded-lg p-1.5 text-ivory-300 hover:bg-white/10 hover:text-white"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -378,6 +296,23 @@ export function AiAssistantWidget() {
               </button>
             </div>
           </div>
+
+          {/* Recorded User Details Bar */}
+          {intake.stage === 'READY' && intake.name && (
+            <div className="bg-emerald-50 border-b border-emerald-200 px-3.5 py-1.5 flex items-center justify-between gap-2 text-[10px] text-emerald-900 shrink-0">
+              <span className="truncate font-semibold">
+                <CheckCircle2 className="h-3 w-3 inline mr-1 text-emerald-600" />
+                {intake.name} • {intake.phone}
+              </span>
+              <button
+                type="button"
+                onClick={() => sendMessage('update email')}
+                className="underline font-bold text-emerald-800 shrink-0"
+              >
+                Edit
+              </button>
+            </div>
+          )}
 
           {/* Messages */}
           <div ref={scrollRef} className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-ivory-100/70">
@@ -414,40 +349,26 @@ export function AiAssistantWidget() {
 
                   {m.showSatisfactionPrompt && !m.rated && (
                     <div className="mt-2.5 pt-2 border-t border-ivory-200 space-y-1.5">
-                      <div className="text-[10px] font-semibold text-imperial-600">Was your issue resolved successfully?</div>
+                      <div className="text-[10px] font-semibold text-imperial-700">
+                        क्या आपकी समस्या का समाधान हो गया है?
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
                         <button
                           type="button"
-                          onClick={() => sendFeedback(m.id, 'RESOLVED', m)}
+                          onClick={() => handleSatisfaction(m.id, true)}
                           className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
                         >
-                          <ThumbsUp className="h-2.5 w-2.5" /> Yes, Resolved
+                          <ThumbsUp className="h-2.5 w-2.5" /> Yes, My Issue Is Resolved
                         </button>
                         <button
                           type="button"
-                          onClick={() => sendFeedback(m.id, 'UNRESOLVED', m)}
+                          onClick={() => handleSatisfaction(m.id, false)}
                           className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2.5 py-1 text-[10px] font-semibold text-rose-800 hover:bg-rose-100"
                         >
                           <ThumbsDown className="h-2.5 w-2.5" /> No, I Still Need Help
                         </button>
                       </div>
                     </div>
-                  )}
-                  {m.rated && (
-                    <div className="mt-1.5 text-[10px] italic text-imperial-500">
-                      {m.rated === 'RESOLVED' || m.rated === 'HELPFUL'
-                        ? 'Glad we could help! Thank you for your feedback.'
-                        : 'Thank you — escalating to human support.'}
-                    </div>
-                  )}
-                  {m.canEscalate && !m.showSatisfactionPrompt && (
-                    <button
-                      type="button"
-                      onClick={() => openEscalation(m)}
-                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-imperial-800 underline hover:text-gold-700"
-                    >
-                      <LifeBuoy className="h-3 w-3" /> Create Support Ticket
-                    </button>
                   )}
                 </div>
                 <span className="text-[9px] text-imperial-400 mt-0.5 px-1">{m.at}</span>
@@ -461,115 +382,62 @@ export function AiAssistantWidget() {
                   <span className="h-1.5 w-1.5 rounded-full bg-gold-500 animate-bounce [animation-delay:150ms]" />
                   <span className="h-1.5 w-1.5 rounded-full bg-gold-500 animate-bounce [animation-delay:300ms]" />
                 </span>
-                <span>Checking verified records…</span>
+                <span>Thinking…</span>
               </div>
             )}
 
-            {escSuccess && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3.5 text-xs text-emerald-900 space-y-1.5">
+            {createdTicket && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3.5 text-xs text-emerald-950 space-y-1">
                 <div className="font-bold flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  Ticket Created: <span className="font-mono">{escSuccess.ticketNumber}</span>
+                  Support Ticket Created: <span className="font-mono">{createdTicket.ticketNumber}</span>
                 </div>
-                <p className="leading-relaxed">{escSuccess.note}</p>
-                {escSuccess.emailStatus && (
-                  <p className="text-[10px] text-emerald-700">
-                    Notification status: {escSuccess.emailStatus === 'SENT' ? 'Confirmation email sent' : 'Ticket saved & logged (email server pending configuration)'}.
-                  </p>
-                )}
+                <p className="text-[11px] leading-relaxed">{createdTicket.acknowledgement}</p>
+                <div className="text-[10px] text-emerald-800">
+                  User email: <b>{createdTicket.emailDelivery.user}</b> • Admin email (info@): <b>{createdTicket.emailDelivery.admin}</b>
+                </div>
               </div>
             )}
-
-            {escalating && (
-              <form onSubmit={submitEscalation} className="rounded-xl bg-white border border-gold-300 p-3.5 space-y-2.5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <div className="text-xs font-bold text-imperial-950">Create Support Ticket</div>
-                  <button type="button" onClick={() => setEscalating(false)} className="text-imperial-400 hover:text-imperial-700">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <p className="text-[10px] text-imperial-500 leading-snug">
-                  Your conversation summary is attached automatically. Expected resolution: 24–48 hours.
-                </p>
-                {ticketError && (
-                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] text-rose-700">
-                    {ticketError}
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-2">
-                  <input required placeholder="Full Name *" className="input py-1.5 text-xs" value={escForm.name} onChange={(e) => setEscForm({ ...escForm, name: e.target.value })} />
-                  <input required type="email" placeholder="Registered Email *" className="input py-1.5 text-xs" value={escForm.email} onChange={(e) => setEscForm({ ...escForm, email: e.target.value })} />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input placeholder="Phone (optional)" className="input py-1.5 text-xs" value={escForm.phone} onChange={(e) => setEscForm({ ...escForm, phone: e.target.value })} />
-                  <select className="input py-1.5 text-xs" value={escForm.userCategory} onChange={(e) => setEscForm({ ...escForm, userCategory: e.target.value })}>
-                    {USER_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input placeholder="Student ID (if any)" className="input py-1.5 text-xs" value={escForm.studentCode} onChange={(e) => setEscForm({ ...escForm, studentCode: e.target.value })} />
-                  <input placeholder="School ID (if any)" className="input py-1.5 text-xs" value={escForm.schoolCode} onChange={(e) => setEscForm({ ...escForm, schoolCode: e.target.value })} />
-                </div>
-                <select className="input py-1.5 text-xs" value={escForm.category} onChange={(e) => setEscForm({ ...escForm, category: e.target.value })}>
-                  {SUPPORT_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                </select>
-                <input required placeholder="Issue Subject *" className="input py-1.5 text-xs" value={escForm.subject} onChange={(e) => setEscForm({ ...escForm, subject: e.target.value })} />
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <label className="inline-flex items-center gap-1.5 text-imperial-700 hover:text-gold-700 cursor-pointer font-medium">
-                    <Paperclip className="h-3.5 w-3.5" />
-                    <span>{attachment ? attachment.fileName : 'Attach screenshot / PDF (≤3 MB)'}</span>
-                    <input type="file" accept=".png,.jpg,.jpeg,.webp,.pdf" className="hidden" onChange={handleFilePick} />
-                  </label>
-                  {attachment && (
-                    <button type="button" onClick={() => setAttachment(null)} className="text-rose-600 text-[10px] underline">Remove</button>
-                  )}
-                </div>
-                <div className="flex gap-2 pt-1">
-                  <button type="submit" disabled={submittingTicket} className="btn-primary py-1.5 px-3 text-xs flex-1">
-                    {submittingTicket ? 'Submitting…' : 'Submit Ticket'}
-                  </button>
-                  <button type="button" onClick={() => setEscalating(false)} className="btn-outline py-1.5 px-3 text-xs">
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
 
-          {/* 8 Quick Actions */}
-          <div className="px-3 pt-2 pb-1.5 bg-white border-t border-ivory-200 flex gap-1.5 overflow-x-auto shrink-0">
-            {QUICK_ACTIONS.map((qa) => (
-              <button
-                key={qa.label}
-                type="button"
-                onClick={() => ask(qa.prompt)}
-                className="shrink-0 rounded-full border border-imperial-200 bg-ivory-100 px-2.5 py-1 text-[10px] font-semibold text-imperial-800 hover:border-gold-400 hover:bg-gold-50"
-              >
-                {qa.label}
-              </button>
-            ))}
-          </div>
+          {/* Quick Actions appear ONLY after compulsory details are recorded */}
+          {intake.stage === 'READY' && (
+            <div className="px-3 pt-2 pb-1.5 bg-white border-t border-ivory-200 flex gap-1.5 overflow-x-auto shrink-0">
+              {QUICK_ACTIONS.map((qa) => (
+                <button
+                  key={qa.label}
+                  type="button"
+                  onClick={() => sendMessage(qa.prompt)}
+                  className="shrink-0 rounded-full border border-imperial-200 bg-ivory-100 px-2.5 py-1 text-[10px] font-semibold text-imperial-800 hover:border-gold-400 hover:bg-gold-50"
+                >
+                  {qa.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Input */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              ask(input);
+              sendMessage(input);
             }}
             className="flex items-center gap-2 p-2.5 bg-white border-t border-ivory-200 shrink-0"
           >
-            <button
-              type="button"
-              onClick={() => openEscalation()}
-              title="Create Support Ticket"
-              className="rounded-lg border border-ivory-300 p-2 text-imperial-600 hover:border-gold-400 hover:text-gold-700"
-            >
-              <LifeBuoy className="h-4 w-4" />
-            </button>
+            {intake.stage === 'READY' && (
+              <button
+                type="button"
+                onClick={() => sendMessage('I want to talk to a human support executive')}
+                title="Create Support Ticket"
+                className="rounded-lg border border-ivory-300 p-2 text-imperial-600 hover:border-gold-400 hover:text-gold-700"
+              >
+                <LifeBuoy className="h-4 w-4" />
+              </button>
+            )}
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Type in English, हिंदी, or Hinglish..."
+              placeholder={inputPlaceholder}
               className="input py-2 text-xs flex-1"
             />
             <button type="submit" disabled={loading || !input.trim()} className="btn-primary px-3 py-2">

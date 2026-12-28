@@ -1,6 +1,7 @@
 import prisma from './prisma';
 import { OFFICIAL_FAQS, getFaqPlainText } from './official-faqs';
 import { formatCurrency, formatDate } from './utils';
+import { isValidEmail, isValidIndianMobile } from './smart-validation';
 import {
   SLA_MESSAGE,
   SUPPORT_ADMIN_EMAIL,
@@ -10,20 +11,38 @@ import {
 } from './support-constants';
 
 export type SupportLang = 'en' | 'hi' | 'hinglish';
+export type IntakeStage = 'ASK_NAME' | 'ASK_EMAIL' | 'ASK_MOBILE' | 'CONFIRM_PREFILLED' | 'READY';
+
+export interface IntakeProfile {
+  name?: string;
+  email?: string;
+  phone?: string;
+  stage: IntakeStage;
+  prefilled?: boolean;
+}
 
 export interface AgentMessage {
   role: 'user' | 'assistant';
   content: string;
 }
 
+export interface DialogueContext {
+  activeTopic?: string | null;
+  followUpSent?: boolean;
+  lastRef?: string | null;
+  schoolCode?: string | null;
+  studentCode?: string | null;
+}
+
 export interface AgentReply {
   reply: string;
   language: SupportLang;
+  intake: IntakeProfile;
+  context: DialogueContext;
   category: string;
   subcategory?: string;
   priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
   links: Array<{ label: string; href: string }>;
-  askFollowUp?: boolean;
   showSatisfactionPrompt?: boolean;
   shouldEscalate: boolean;
   autoCreateTicket?: boolean;
@@ -33,616 +52,1128 @@ export interface AgentReply {
   troubleshootingSteps: string;
 }
 
+export const EXACT_WELCOME_MESSAGE =
+  'Welcome to THE IMPERIAL EXPRESS Support!\nI am your AI Support Assistant. I am here to help you with registration, payments, examinations, results, certificates, and any technical issues related to our website.\nBefore we begin, I would like to know a few details so I can assist you properly.';
+
+export const ASK_NAME_PROMPT = 'May I know your full name, please?';
+export const ASK_EMAIL_PROMPT =
+  'Thank you! Please share your email address so we can contact you if further assistance is required.';
+export const ASK_MOBILE_PROMPT = 'Please share your mobile number.';
+
+export function buildReadyPrompt(name: string): string {
+  return `Thank you, ${name}. Your details have been recorded.\nNow, please tell me what issue you are currently facing. You can explain your problem in Hindi or English. I will carefully understand it and try to provide the correct solution.`;
+}
+
 const HINDI_CHAR_RE = /[\u0900-\u097F]/;
 const HINGLISH_MARKERS = [
-  'mera', 'meri', 'mere', 'nahi', 'nhi', 'kya', 'kaise', 'kab', 'kaha', 'mera',
+  'mera', 'meri', 'mere', 'nahi', 'nhi', 'kya', 'kaise', 'kab', 'kaha', 'kahan',
   'bhai', 'sir', 'madam', 'kripya', 'paise', 'paisa', 'kat', 'gaya', 'gayi',
-  'ho raha', 'hoga', 'chahiye', 'batao', 'bata', 'madad', 'baat', 'karna',
-  'insaan', 'admit card', 'nahin', 'samasya', 'dikkat', 'galat', 'hua', 'hai',
-  'karo', 'kardo', 'mujhe', 'hamara', 'humara', 'apna', 'abhi', 'tak',
+  'ho', 'raha', 'rahi', 'hoga', 'chahiye', 'batao', 'bata', 'madad', 'baat',
+  'karna', 'kar', 'insaan', 'nahin', 'samasya', 'dikkat', 'galat', 'hua', 'hai',
+  'hain', 'lekin', 'aur', 'par', 'pe', 'se', 'ko', 'ka', 'ki', 'ke', 'abhi', 'tak',
+  'chal', 'khul', 'aa', 'rha', 'rhi', 'hoon', 'hun', 'hu', 'kardo', 'karo', 'mujhe',
+  'hamara', 'humara', 'apna', 'sirf', 'bhi', 'mil', 'hoon', 'ya', 'haan', 'han',
 ];
 
 export function detectLanguage(text: string): SupportLang {
   if (HINDI_CHAR_RE.test(text)) return 'hi';
-  const low = text.toLowerCase();
-  const hits = HINGLISH_MARKERS.filter((m) => new RegExp(`\\b${m}\\b`, 'i').test(low)).length;
-  if (hits >= 2) return 'hinglish';
+  const words = text.toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const hits = words.filter((w) => HINGLISH_MARKERS.includes(w)).length;
+  if (hits >= 2 || (words.length <= 4 && hits >= 1 && /(nahi|nhi|haan|mera|kat|chal|khul|bata)/.test(text.toLowerCase()))) {
+    return 'hinglish';
+  }
   return 'en';
 }
 
-function localized(lang: SupportLang, en: string, hi: string, hinglish: string): string {
+function pick(lang: SupportLang, en: string, hi: string, hinglish: string): string {
   if (lang === 'hi') return hi;
   if (lang === 'hinglish') return hinglish;
   return en;
 }
 
+function containsSensitiveCredentials(text: string): boolean {
+  return /\b(otp is|my password|password:|cvv|upi pin|atm pin|card number)\b/i.test(text);
+}
+
+function extractIndianMobile(text: string): string | null {
+  const cleaned = text.replace(/[^\d+]/g, '');
+  const m = cleaned.match(/(?:\+?91|0)?([6-9]\d{9})/);
+  if (!m) return null;
+  const candidate = m[1];
+  return isValidIndianMobile(candidate) ? `+91 ${candidate}` : null;
+}
+
+function extractEmail(text: string): string | null {
+  const m = text.match(/[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}/);
+  if (!m) return null;
+  const candidate = m[0].trim().toLowerCase();
+  return isValidEmail(candidate) ? candidate : null;
+}
+
+function cleanFullName(text: string): string | null {
+  const stripped = text
+    .replace(/^(my name is|i am|this is|name:|mera naam|naam)\s+/i, '')
+    .replace(/\s+(hai|hoon|hu)$/i, '')
+    .trim();
+  if (stripped.length < 2 || stripped.length > 80) return null;
+  if (/\d{4,}/.test(stripped) || /@/.test(stripped)) return null;
+  if (/^(skip|no|nahi|nhi|later|help|hi|hello|hey|none|na|n\/a|test)$/i.test(stripped)) return null;
+  if (!/[a-zA-Z\u0900-\u097F]{2,}/.test(stripped)) return null;
+  return stripped.replace(/[^\p{L}\p{M}\s.'-]/gu, '').replace(/\s+/g, ' ').trim();
+}
+
 export function detectCategory(text: string): { category: string; subcategory: string; priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' } {
   const q = text.toLowerCase();
 
-  if (/(deducted|kat gaye|kat gaya|paisa kat|duplicate payment|double payment|transaction|payment fail|refund|payment dispute|utr|order id|razorpay)/.test(q)) {
-    const isUrgent = /(deducted|kat|duplicate|double|dispute)/.test(q);
+  if (/(deduct|kat\s*gay|paisa\s*kat|paise\s*kat|duplicate payment|double payment|transaction|payment fail|refund|payment pending|utr|order.?id|razorpay)/.test(q)) {
+    const high = /(deduct|kat|duplicate|double|pending|mismatch)/.test(q);
     return {
       category: 'PAYMENT_FEE',
-      subcategory: /(duplicate|double)/.test(q) ? 'Duplicate Payment' : /(refund)/.test(q) ? 'Refund Request' : /(deducted|kat)/.test(q) ? 'Amount Deducted / Unconfirmed' : 'Payment Failure',
-      priority: isUrgent ? 'HIGH' : 'MEDIUM',
-    };
-  }
-
-  if (/(school logo missing|wrong logo|certificate error|wrong marks|incorrect marks|merit list|certificate download|scorecard|result|ranking|topper|photo missing on)/.test(q)) {
-    const high = /(wrong marks|incorrect marks|certificate error|logo missing|photo missing|correction)/.test(q);
-    return {
-      category: 'RESULTS_CERTIFICATES',
-      subcategory: /(logo missing|wrong logo)/.test(q) ? 'School Logo Missing' : /(photo missing)/.test(q) ? 'Student Photo Missing' : /(marks)/.test(q) ? 'Incorrect Marks' : /(certificate)/.test(q) ? 'Certificate Issue' : 'Result / Ranking',
+      subcategory: /(duplicate|double)/.test(q) ? 'Duplicate Payment' : /(refund)/.test(q) ? 'Refund Request' : /(deduct|kat|pending)/.test(q) ? 'Amount Deducted / Pending' : 'Payment Failure',
       priority: high ? 'HIGH' : 'MEDIUM',
     };
   }
-
-  if (/(udise|school registration|school photo|school logo|school approval|school verification|principal|recognition cert|affiliation)/.test(q)) {
+  if (/(logo.*certificate|certificate.*logo|school.*logo.*nahi|wrong logo|certificate error|wrong marks|incorrect marks|certificate download|scorecard|result|ranking|photo missing)/.test(q)) {
+    const high = /(logo|marks|error|missing|correction)/.test(q);
     return {
-      category: 'SCHOOL_REGISTRATION',
-      subcategory: /(udise)/.test(q) ? 'UDISE Validation' : /(logo)/.test(q) ? 'School Logo Upload' : /(photo)/.test(q) ? 'School Photo Upload' : /(status|approv|verif)/.test(q) ? 'Approval Status' : 'School Registration',
-      priority: 'MEDIUM',
+      category: 'RESULTS_CERTIFICATES',
+      subcategory: /logo/.test(q) ? 'School Logo Missing' : /marks/.test(q) ? 'Incorrect Marks' : /download/.test(q) ? 'Certificate Download' : 'Results / Certificate',
+      priority: high ? 'HIGH' : 'MEDIUM',
     };
   }
-
-  if (/(student registration|student id|passport|student photo|duplicate student|school mapping|wrong dob|wrong name)/.test(q)) {
-    return {
-      category: 'STUDENT_REGISTRATION',
-      subcategory: /(photo|passport)/.test(q) ? 'Student Photograph Upload' : /(duplicate)/.test(q) ? 'Duplicate Registration' : /(mapping)/.test(q) ? 'School Mapping' : /(student id)/.test(q) ? 'Student ID Query' : 'Student Registration',
-      priority: 'MEDIUM',
-    };
+  if (/(udise|school registration|school approval|school verify|school photo|school logo|principal)/.test(q)) {
+    return { category: 'SCHOOL_REGISTRATION', subcategory: /udise/.test(q) ? 'UDISE Validation' : /logo/.test(q) ? 'School Logo' : 'School Registration', priority: 'MEDIUM' };
   }
-
-  if (/(admit card|roll number|syllabus|sample paper|practice|exam date|schedule|attendance|pattern|exam rule|exam instruction)/.test(q)) {
-    return {
-      category: 'ASSESSMENT_EXAM',
-      subcategory: /(admit|roll)/.test(q) ? 'Admit Card' : /(syllabus|sample|practice)/.test(q) ? 'Syllabus & Study Material' : /(attendance)/.test(q) ? 'Attendance' : 'Exam Schedule & Rules',
-      priority: /(admit)/.test(q) ? 'HIGH' : 'MEDIUM',
-    };
+  if (/(registration|register|student id|passport|photo upload|submit button|form submit)/.test(q)) {
+    return { category: 'STUDENT_REGISTRATION', subcategory: /photo/.test(q) ? 'Photograph Upload' : 'Registration Issue', priority: 'MEDIUM' };
   }
-
-  if (/(login|password|forgot|otp|error|loading|submit|upload fail|browser|crash|bug|not working|khul nahi|chal nahi|technical)/.test(q)) {
-    return {
-      category: 'TECHNICAL',
-      subcategory: /(otp)/.test(q) ? 'OTP Issue' : /(password|forgot)/.test(q) ? 'Password Recovery' : /(login)/.test(q) ? 'Login Issue' : /(upload)/.test(q) ? 'File Upload Error' : 'Website Error',
-      priority: 'MEDIUM',
-    };
+  if (/(admit card|roll number|syllabus|sample paper|exam date|schedule|attendance|pattern)/.test(q)) {
+    return { category: 'ASSESSMENT_EXAM', subcategory: /admit/.test(q) ? 'Admit Card' : 'Examination Query', priority: /admit/.test(q) ? 'HIGH' : 'MEDIUM' };
   }
-
-  if (/(fee|fees|cost|price|charge|kitna|kitni)/.test(q)) {
-    return { category: 'PAYMENT_FEE', subcategory: 'Registration Fee Clarification', priority: 'LOW' };
+  if (/(login|password|forgot|otp|website|error|loading|browser|crash|nahi chal|khul nahi|open nahi)/.test(q)) {
+    return { category: 'TECHNICAL', subcategory: /otp/.test(q) ? 'OTP Issue' : /password|forgot/.test(q) ? 'Password Issue' : /login/.test(q) ? 'Login Issue' : 'Website Error', priority: 'MEDIUM' };
   }
-
+  if (/(fee|fees|cost|price|kitna|kitni)/.test(q)) {
+    return { category: 'PAYMENT_FEE', subcategory: 'Fee Clarification', priority: 'LOW' };
+  }
   return { category: 'GENERAL', subcategory: 'General Enquiry', priority: 'LOW' };
 }
 
 function isEscalationRequest(text: string): string | null {
   const q = text.toLowerCase();
-  if (/(talk to a human|talk to human|speak to human|human support|connect me with support|real person|customer care|insaan se baat|human executive|agent se baat|manual support)/.test(q)) {
-    return 'User explicitly requested human support.';
+  if (/(talk to a human|talk to human|speak to human|human support|connect me with support|real person|customer care|insaan se baat|human executive|agent se baat|ticket bana)/.test(q)) {
+    return 'User requested human support.';
   }
-  if (/(not satisfied|dissatisfied|did not solve|didn't solve|still not resolved|problem is still|issue is still|not helpful|nahi hua|solve nahi|abhi bhi nahi|kaam nahi kiya|no, i still need help)/.test(q)) {
-    return 'User reported the issue remains unresolved or was not satisfied with automated guidance.';
+  if (/(not satisfied|dissatisfied|did not solve|didn't solve|still not resolved|still need help|no, i still need help|nahi hua|solve nahi|abhi bhi nahi|kaam nahi kiya|not resolved)/.test(q)) {
+    return 'User reported the issue is still unresolved.';
   }
   return null;
 }
 
-function extractTicketNumber(text: string): string | null {
-  const m = text.match(/\b(IMP-TKT-[A-Z0-9-]+|TKT-[A-Z0-9-]+)\b/i);
-  return m ? m[1].toUpperCase() : null;
+function isResolvedConfirmation(text: string): boolean {
+  const q = text.toLowerCase().trim();
+  return /^(yes,? my issue is resolved|resolved|problem solved|thank you,? resolved|ho gaya|solve ho gaya|thik ho gaya|theek ho gaya|dhanyavaad ho gaya)$/i.test(q);
 }
 
-function summarizeConversation(history: AgentMessage[], currentMessage: string): string {
-  const userMsgs = [...history.filter((m) => m.role === 'user').map((m) => m.content), currentMessage]
-    .map((m) => m.trim())
-    .filter(Boolean);
-  const unique = Array.from(new Set(userMsgs)).slice(-5);
-  return unique.join(' → ').slice(0, 1200);
+function extractCodes(text: string): { ref?: string; studentCode?: string; schoolCode?: string; ticketNo?: string } {
+  const ticketNo = text.match(/\b(IMP-TKT-[A-Z0-9-]+|TKT-[A-Z0-9-]+)\b/i)?.[1]?.toUpperCase();
+  const studentCode = text.match(/\b(IE-STU-[A-Z0-9-]+|STU-[A-Z0-9-]+)\b/i)?.[1]?.toUpperCase();
+  const schoolCode = text.match(/\b(IE-SCH-[A-Z0-9-]+|SCH-[A-Z0-9-]+)\b/i)?.[1]?.toUpperCase();
+  const ref = text.match(/\b(pay_[A-Za-z0-9]+|order_[A-Za-z0-9]+|SBX-[A-Z0-9-]+|IE-ORD-[A-Z0-9-]+|TXN[-A-Z0-9]+|[0-9]{12})\b/i)?.[1];
+  return { ref, studentCode, schoolCode, ticketNo };
 }
 
-function buildTroubleshootingList(history: AgentMessage[]): string {
-  const botTips = history
-    .filter((m) => m.role === 'assistant')
-    .slice(-2)
-    .map((m) => m.content.split('\n')[0].slice(0, 180));
-  return botTips.length
-    ? `Automated steps shared: ${botTips.join(' | ')}`
-    : 'Direct query submitted; awaiting human verification.';
+function summarize(history: AgentMessage[], current: string): string {
+  const msgs = [...history.filter((m) => m.role === 'user').map((m) => m.content), current]
+    .filter((m) => m.trim().length > 0)
+    .slice(-8);
+  return Array.from(new Set(msgs)).join(' → ').slice(0, 1200);
+}
+
+/** Optional real LLM response (activates automatically when GEMINI_API_KEY or OPENAI_API_KEY is set in server env). */
+async function callRealLlmIfConfigured(params: {
+  message: string;
+  history: AgentMessage[];
+  intake: IntakeProfile;
+  verifiedContext: string;
+  kbSnippets: string;
+  lang: SupportLang;
+}): Promise<string | null> {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!geminiKey && !openaiKey) return null;
+
+  const systemPrompt = [
+    'You are THE IMPERIAL EXPRESS AI Support, a polite, concise, human-like customer support executive for Merit-Based Scholastic Assessment.',
+    `Verified user details already collected: Name="${params.intake.name}", Email="${params.intake.email}", Mobile="${params.intake.phone}". NEVER ask for these again.`,
+    `Reply naturally in the user's language (detected: ${params.lang}).`,
+    'Rules:',
+    '- Respond DIRECTLY to the user’s actual latest message and conversation context.',
+    '- NEVER repeat the welcome message.',
+    '- NEVER give unrelated FAQ answers, filler, or long lectures.',
+    '- If details are unclear, ask ONLY ONE relevant follow-up question.',
+    '- NEVER claim you checked a payment, registration, or certificate unless it appears in Verified Live System Info below.',
+    '- NEVER ask for passwords, OTPs, UPI PINs, or card details.',
+    '- If manual verification is needed, clearly say so and offer a support ticket (24–48 hours SLA).',
+    params.verifiedContext ? `Verified Live System Info:\n${params.verifiedContext}` : '',
+    params.kbSnippets ? `Relevant Official Knowledge:\n${params.kbSnippets}` : '',
+  ].filter(Boolean).join('\n\n');
+
+  if (geminiKey) {
+    try {
+      const contents = [
+        ...params.history.slice(-10).map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        })),
+        { role: 'user', parts: [{ text: params.message }] },
+      ];
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: { temperature: 0.3, maxOutputTokens: 320 },
+          }),
+        }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return text;
+      }
+    } catch {
+      // fall through cleanly to OpenAI or grounded engine
+    }
+  }
+
+  if (openaiKey) {
+    try {
+      const messages = [
+        { role: 'system', content: systemPrompt },
+        ...params.history.slice(-10).map((m) => ({ role: m.role, content: m.content })),
+        { role: 'user', content: params.message },
+      ];
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openaiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+          messages,
+          temperature: 0.3,
+          max_tokens: 320,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const text = json?.choices?.[0]?.message?.content?.trim();
+        if (text) return text;
+      }
+    } catch {
+      // fall through cleanly to grounded engine
+    }
+  }
+
+  return null;
 }
 
 /**
- * Core Agentic Response Generator
- * - Strictly enforces authentication & ownership checks for any live account lookup
- * - Never leaks another user's/student's/school's personal data
- * - Never modifies marks/results/payments directly
- * - Never claims an action succeeded unless verified against DB
+ * Main Conversational & Agentic Support Engine
+ * Stage 1: Collect & validate compulsory Full Name -> Email -> Mobile (one question at a time!)
+ * Stage 2: Understand the actual issue in English/Hindi/Hinglish with multi-turn context memory
+ * Stage 3: Execute auth-scoped DB checks, ask ONE focused follow-up question, or auto-escalate
  */
 export async function runSupportAgent(params: {
   message: string;
   history: AgentMessage[];
+  intake: IntakeProfile;
+  context: DialogueContext;
   sessionUser: { userId: string; role: string; name: string; email: string } | null;
 }): Promise<AgentReply> {
   const text = params.message.trim();
   const lang = detectLanguage(text);
-  const { category, subcategory, priority } = detectCategory(text);
-  const summary = summarizeConversation(params.history, text);
-  const troubleshootingSteps = buildTroubleshootingList(params.history);
-  const q = text.toLowerCase();
+  const intake: IntakeProfile = { ...params.intake };
+  const ctx: DialogueContext = { ...params.context };
+  const baseSummary = summarize(params.history, text);
+  const troubleshootingSteps = params.history
+    .filter((m) => m.role === 'assistant')
+    .slice(-2)
+    .map((m) => m.content.split('\n')[0].slice(0, 140))
+    .join(' | ');
 
-  // 1. Check explicit human escalation or dissatisfaction FIRST (never trap user!)
+  // Security check: warn immediately if user pastes sensitive credentials
+  if (containsSensitiveCredentials(text)) {
+    return {
+      reply: pick(
+        lang,
+        'For your safety, please NEVER share your password, OTP, UPI PIN, or card details here. I only need your issue description or reference number (like Student ID, School ID, or UTR).',
+        'आपकी सुरक्षा के लिए कृपया अपना पासवर्ड, OTP, UPI PIN या कार्ड विवरण यहाँ कभी साझा न करें। मुझे केवल आपकी समस्या का विवरण या रेफरेंस नंबर चाहिए।',
+        'Aapki security ke liye kripya password, OTP, UPI PIN ya card details kabhi share mat karein. Sirf apna issue ya reference number (Student ID / UTR) batayein.'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'TECHNICAL',
+      priority: 'LOW',
+      links: [{ label: 'Data Protection Policy', href: '/data-protection' }],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // ===== MANDATORY 3-STEP INTAKE STATE MACHINE =====
+  if (intake.stage === 'CONFIRM_PREFILLED') {
+    const low = text.toLowerCase();
+    if (/^(yes|yeah|yep|correct|haan|han|ha|ok|okay|confirm|sahi hai|सही है|हाँ|हां|theek hai|thik hai)/.test(low)) {
+      if (intake.name && intake.email && intake.phone && isValidIndianMobile(intake.phone)) {
+        intake.stage = 'READY';
+        return {
+          reply: buildReadyPrompt(intake.name),
+          language: lang,
+          intake,
+          context: ctx,
+          category: 'GENERAL',
+          priority: 'LOW',
+          links: [],
+          shouldEscalate: false,
+          summary: baseSummary,
+          troubleshootingSteps,
+        };
+      }
+      if (!intake.name) {
+        intake.stage = 'ASK_NAME';
+        return {
+          reply: ASK_NAME_PROMPT,
+          language: lang,
+          intake,
+          context: ctx,
+          category: 'GENERAL',
+          priority: 'LOW',
+          links: [],
+          shouldEscalate: false,
+          summary: baseSummary,
+          troubleshootingSteps,
+        };
+      }
+      if (!intake.email || !isValidEmail(intake.email)) {
+        intake.stage = 'ASK_EMAIL';
+        return {
+          reply: ASK_EMAIL_PROMPT,
+          language: lang,
+          intake,
+          context: ctx,
+          category: 'GENERAL',
+          priority: 'LOW',
+          links: [],
+          shouldEscalate: false,
+          summary: baseSummary,
+          troubleshootingSteps,
+        };
+      }
+      intake.stage = 'ASK_MOBILE';
+      return {
+        reply: ASK_MOBILE_PROMPT,
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    // User wants to update prefilled details — check if they already gave email/phone/name
+    const maybeEmail = extractEmail(text);
+    const maybePhone = extractIndianMobile(text);
+    if (maybeEmail) intake.email = maybeEmail;
+    if (maybePhone) intake.phone = maybePhone;
+    if (!maybeEmail && !maybePhone && /^(no|nahi|update|change|wrong|galat|edit)/.test(low)) {
+      intake.stage = 'ASK_NAME';
+      return {
+        reply: `No problem! Let's update your details. ${ASK_NAME_PROMPT}`,
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    if (intake.name && intake.email && intake.phone && isValidIndianMobile(intake.phone)) {
+      intake.stage = 'READY';
+      return {
+        reply: buildReadyPrompt(intake.name),
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    return {
+      reply: 'Please reply "Yes" to confirm your prefilled details, or tell me your corrected full name.',
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'GENERAL',
+      priority: 'LOW',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  if (intake.stage === 'ASK_NAME') {
+    const validName = cleanFullName(text);
+    if (!validName) {
+      return {
+        reply: `Your full name is required before we proceed so our team can assist you properly. ${ASK_NAME_PROMPT}`,
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    intake.name = validName;
+    intake.stage = 'ASK_EMAIL';
+    return {
+      reply: ASK_EMAIL_PROMPT,
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'GENERAL',
+      priority: 'LOW',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  if (intake.stage === 'ASK_EMAIL') {
+    const validEmail = extractEmail(text);
+    if (!validEmail) {
+      return {
+        reply: 'Please enter a valid email address (for example, name@example.com) so we can contact you if further assistance is required.',
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    intake.email = validEmail;
+    intake.stage = 'ASK_MOBILE';
+    return {
+      reply: ASK_MOBILE_PROMPT,
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'GENERAL',
+      priority: 'LOW',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  if (intake.stage === 'ASK_MOBILE') {
+    const validPhone = extractIndianMobile(text);
+    if (!validPhone) {
+      return {
+        reply: 'Please enter a valid 10-digit Indian mobile number (with optional +91 country code, e.g. +91 9876543210).',
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    intake.phone = validPhone;
+    intake.stage = 'READY';
+    return {
+      reply: buildReadyPrompt(intake.name || 'there'),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'GENERAL',
+      priority: 'LOW',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // ===== ALLOW UPDATING DETAILS IN READY STATE =====
+  const q = text.toLowerCase();
+  if (/(change my email|update email|wrong email|email galat)/.test(q)) {
+    const newEmail = extractEmail(text);
+    if (newEmail) {
+      intake.email = newEmail;
+      return {
+        reply: `Updated! Your email address is now recorded as ${newEmail}. How can I continue helping with your issue?`,
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    intake.stage = 'ASK_EMAIL';
+    return {
+      reply: 'Sure! Please share your corrected email address.',
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'GENERAL',
+      priority: 'LOW',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  if (/(change my mobile|update mobile|wrong number|change phone|mobile galat)/.test(q)) {
+    const newPhone = extractIndianMobile(text);
+    if (newPhone) {
+      intake.phone = newPhone;
+      return {
+        reply: `Updated! Your mobile number is now recorded as ${newPhone}. How can I continue helping with your issue?`,
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'GENERAL',
+        priority: 'LOW',
+        links: [],
+        shouldEscalate: false,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    intake.stage = 'ASK_MOBILE';
+    return {
+      reply: 'Sure! Please share your corrected 10-digit mobile number.',
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'GENERAL',
+      priority: 'LOW',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // ===== STAGE: READY — INTELLIGENT PROBLEM UNDERSTANDING & RESOLUTION =====
+  if (isResolvedConfirmation(text)) {
+    return {
+      reply: pick(
+        lang,
+        `Thank you, ${intake.name || ''}! I'm glad your issue has been resolved. If you need any help in the future, feel free to reach out to THE IMPERIAL EXPRESS Support.`,
+        `धन्यवाद, ${intake.name || ''}! खुशी हुई कि आपकी समस्या का समाधान हो गया। भविष्य में किसी भी सहायता के लिए आप हमसे कभी भी संपर्क कर सकते हैं।`,
+        `Dhanyavaad, ${intake.name || ''}! Khushi hui ki aapki problem solve ho gayi. Aage kabhi bhi help chahiye ho to THE IMPERIAL EXPRESS Support par zaroor message karein.`
+      ),
+      language: lang,
+      intake,
+      context: { ...ctx, activeTopic: null, followUpSent: false },
+      category: 'GENERAL',
+      priority: 'LOW',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  const detected = detectCategory(text);
+  const codes = extractCodes(text);
+  if (codes.ref) ctx.lastRef = codes.ref;
+  if (codes.studentCode) ctx.studentCode = codes.studentCode;
+  if (codes.schoolCode) ctx.schoolCode = codes.schoolCode;
+
+  // Immediate human escalation / dissatisfaction → AUTO-CREATE ticket using already-collected details!
   const escReason = isEscalationRequest(text);
   if (escReason) {
     return {
-      reply: localized(
+      reply: pick(
         lang,
-        `I understand that your issue has not been resolved yet. I apologise for the inconvenience. I can create a support ticket right away so our support team can review your concern and assist you personally.\n\n${SLA_MESSAGE}`,
-        `मैं समझ सकता हूँ कि आपकी समस्या अभी तक हल नहीं हुई है। असुविधा के लिए खेद है। मैं अभी आपके लिए एक सपोर्ट टिकट बना सकता हूँ ताकि हमारी टीम स्वयं आपकी सहायता कर सके।\n\n${SLA_MESSAGE}`,
-        `Main samajh sakta hoon ki aapki problem abhi solve nahi hui hai. Iske liye maafi chahta hoon. Main abhi aapka support ticket bana deta hoon taaki hamari team personally aapko help kar sake.\n\n${SLA_MESSAGE}`
+        `I understand your issue is still unresolved, ${intake.name || ''}. I apologise for the inconvenience. I am creating a support ticket right now using the details you already shared (${intake.email}, ${intake.phone}) so our support team can assist you personally.\n\n${SLA_MESSAGE}`,
+        `मैं समझ गया, ${intake.name || ''}। आपकी समस्या अभी हल नहीं हुई है, इसके लिए खेद है। मैं आपके पहले से दिए गए विवरण (${intake.email}, ${intake.phone}) का उपयोग करके अभी एक सपोर्ट टिकट बना रहा हूँ।\n\n${SLA_MESSAGE}`,
+        `Main samajh gaya, ${intake.name || ''}. Problem abhi solve nahi hui hai, iske liye maafi chahta hoon. Main aapki already di hui details (${intake.email}, ${intake.phone}) se abhi support ticket bana raha hoon taaki hamari team personally help kare.\n\n${SLA_MESSAGE}`
       ),
       language: lang,
-      category,
-      subcategory,
-      priority: priority === 'LOW' ? 'MEDIUM' : priority,
+      intake,
+      context: ctx,
+      category: ctx.activeTopic || detected.category,
+      subcategory: detected.subcategory,
+      priority: detected.priority === 'LOW' ? 'MEDIUM' : detected.priority,
       links: [{ label: 'Contact Support', href: '/contact' }],
       shouldEscalate: true,
-      autoCreateTicket: Boolean(params.sessionUser?.email),
+      autoCreateTicket: true,
       escalationReason: escReason,
-      summary,
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  // 2. Security boundary: never disclose system prompts, keys, or other users' data
-  if (/(system prompt|api key|secret key|password of|admin password|database password|dump database|other student)/.test(q)) {
+  // ===== REAL VERIFIED DB CONTEXT LOOKUPS (Strictly auth-scoped — NEVER leaks others' data!) =====
+  let verifiedContext = '';
+  let actionPerformed: string | undefined;
+
+  if (codes.ticketNo && params.sessionUser) {
+    const isAdmin = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER'].includes(params.sessionUser.role);
+    const t = await prisma.supportTicket.findFirst({
+      where: isAdmin ? { ticketNumber: codes.ticketNo } : { ticketNumber: codes.ticketNo, userId: params.sessionUser.userId },
+      select: { ticketNumber: true, subject: true, status: true, createdAt: true },
+    }).catch(() => null);
+    if (t) {
+      verifiedContext += `Ticket ${t.ticketNumber}: "${t.subject}", Status: ${TICKET_STATUS_LABELS[t.status] || t.status}, Created: ${formatDate(t.createdAt)}.\n`;
+      actionPerformed = `Checked ticket ${t.ticketNumber}`;
+    } else {
+      verifiedContext += `Ticket ${codes.ticketNo} was not found under this signed-in account.\n`;
+      actionPerformed = 'Checked authenticated ticket records';
+    }
+  }
+
+  if (codes.ref && params.sessionUser) {
+    const payment = await prisma.payment.findFirst({
+      where: {
+        OR: [{ transactionRef: codes.ref }, { orderRef: codes.ref }, { batchRef: codes.ref }],
+        registration: { student: { userId: params.sessionUser.userId } },
+      },
+      select: { orderRef: true, amount: true, status: true, paymentMode: true, createdAt: true },
+    }).catch(() => null);
+    if (payment) {
+      verifiedContext += `Verified Payment ${codes.ref}: Order ${payment.orderRef}, Mode ${payment.paymentMode}, Amount ${formatCurrency(payment.amount)}, Status ${payment.status} (${formatDate(payment.createdAt)}).\n`;
+      actionPerformed = `Verified payment ${codes.ref}`;
+    } else {
+      verifiedContext += `Payment reference ${codes.ref} did NOT match any confirmed transaction under this signed-in account. Manual verification is required.\n`;
+      actionPerformed = `Checked payment reference ${codes.ref}`;
+    }
+  }
+
+  // ===== REAL LLM CALL (If GEMINI_API_KEY / OPENAI_API_KEY is configured on server) =====
+  let kbSnippets = '';
+  const faqKeywords = q.replace(/[^\w\u0900-\u097F\s]/g, ' ').split(/\s+/).filter((w) => w.length > 3);
+  if (faqKeywords.length > 0) {
+    const matchedFaqs = OFFICIAL_FAQS.map((f) => {
+      const hay = `${f.question} ${getFaqPlainText(f)}`.toLowerCase();
+      const score = faqKeywords.reduce((s, w) => s + (hay.includes(w) ? (f.question.toLowerCase().includes(w) ? 2 : 1) : 0), 0);
+      return { f, score };
+    })
+      .filter((x) => x.score >= 3)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2);
+    kbSnippets = matchedFaqs.map((m) => `Q: ${m.f.question}\nA: ${getFaqPlainText(m.f)}`).join('\n\n');
+  }
+
+  const llmText = await callRealLlmIfConfigured({
+    message: text,
+    history: params.history,
+    intake,
+    verifiedContext,
+    kbSnippets,
+    lang,
+  });
+  if (llmText) {
     return {
-      reply: localized(
+      reply: llmText,
+      language: lang,
+      intake,
+      context: { ...ctx, activeTopic: detected.category },
+      category: detected.category,
+      subcategory: detected.subcategory,
+      priority: detected.priority,
+      links: [],
+      showSatisfactionPrompt: true,
+      shouldEscalate: detected.priority === 'HIGH',
+      escalationReason: detected.priority === 'HIGH' ? `High-priority issue (${detected.subcategory})` : undefined,
+      actionPerformed: actionPerformed || 'Real AI conversational response',
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // ===== CONTEXT-AWARE CONVERSATIONAL ENGINE (NO generic FAQ dumps! Understands multi-turn replies!) =====
+
+  // Handle Follow-Up Turn: Payment reference submitted after asking for UTR
+  if ((ctx.activeTopic === 'PAYMENT_DEDUCTED' || detected.category === 'PAYMENT_FEE') && codes.ref) {
+    if (verifiedContext && params.sessionUser) {
+      return {
+        reply: `${verifiedContext}\n${
+          verifiedContext.includes('did NOT match')
+            ? pick(
+                lang,
+                `Since ${codes.ref} is not confirmed automatically under your account, our finance team needs to verify it manually. I am ready to create a priority support ticket with reference ${codes.ref} right now.\n\n${SLA_MESSAGE}`,
+                `चूंकि ${codes.ref} स्वचालित रूप से सत्यापित नहीं हुआ है, हमारी वित्त टीम को इसकी मैन्युअल जाँच करनी होगी। मैं अभी ${codes.ref} के साथ प्राथमिकता सपोर्ट टिकट बना रहा हूँ।\n\n${SLA_MESSAGE}`,
+                `Kyunki ${codes.ref} auto-confirm nahi hua hai, hamari finance team isey manually verify karegi. Main abhi ${codes.ref} ke saath priority support ticket bana deta hoon.\n\n${SLA_MESSAGE}`
+              )
+            : pick(
+                lang,
+                'Was your issue resolved successfully?',
+                'क्या आपकी समस्या का समाधान हो गया है?',
+                'Kya aapki samasya ka samadhan ho gaya hai?'
+              )
+        }`,
+        language: lang,
+        intake,
+        context: ctx,
+        category: 'PAYMENT_FEE',
+        subcategory: 'Amount Deducted / Pending',
+        priority: 'HIGH',
+        links: [{ label: 'Refund Policy', href: '/refund-policy' }],
+        showSatisfactionPrompt: !verifiedContext.includes('did NOT match'),
+        shouldEscalate: verifiedContext.includes('did NOT match'),
+        autoCreateTicket: verifiedContext.includes('did NOT match'),
+        escalationReason: `Manual payment verification requested for reference ${codes.ref}.`,
+        actionPerformed,
+        summary: baseSummary,
+        troubleshootingSteps,
+      };
+    }
+    return {
+      reply: pick(
         lang,
-        'For security and privacy reasons, I cannot share confidential system details, passwords, API keys, or another user’s personal records. If you need help accessing your own account, please use the Forgot Password page or contact official support.',
-        'सुरक्षा और गोपनीयता के कारण मैं सिस्टम विवरण, पासवर्ड, API कुंजी या किसी अन्य उपयोगकर्ता की निजी जानकारी साझा नहीं कर सकता। अपने खाते में लॉगिन के लिए Forgot Password विकल्प का उपयोग करें।',
-        'Security aur privacy ke kaaran main system details, passwords, API keys ya kisi aur user ki personal information share nahi kar sakta. Apne account ke liye Forgot Password use karein.'
+        `Thank you for sharing transaction reference ${codes.ref}. Because I cannot directly inspect bank/gateway records for an unauthenticated session, I am creating a priority support ticket with reference ${codes.ref} so our finance team can verify your payment and confirm your registration.\n\n${SLA_MESSAGE}`,
+        `ट्रांज़ैक्शन रेफरेंस ${codes.ref} साझा करने के लिए धन्यवाद। मैं बिना लॉगिन के सीधे बैंक/गेटवे रिकॉर्ड नहीं देख सकता, इसलिए मैं अभी ${codes.ref} के साथ प्राथमिकता सपोर्ट टिकट बना रहा हूँ ताकि हमारी टीम भुगतान सत्यापित कर सके।\n\n${SLA_MESSAGE}`,
+        `Transaction reference ${codes.ref} dene ke liye dhanyavaad. Login ke bina main directly bank/gateway record verify nahi kar sakta, isliye main abhi ${codes.ref} ke saath priority support ticket bana raha hoon taaki hamari team manually verify kar sake.\n\n${SLA_MESSAGE}`
       ),
       language: lang,
-      category: 'TECHNICAL',
-      subcategory: 'Privacy & Security Boundary',
-      priority: 'LOW',
-      links: [{ label: 'Forgot Password', href: '/forgot-password' }, { label: 'Data Protection Policy', href: '/data-protection' }],
-      shouldEscalate: false,
-      summary,
+      intake,
+      context: ctx,
+      category: 'PAYMENT_FEE',
+      subcategory: 'Amount Deducted / Pending',
+      priority: 'HIGH',
+      links: [{ label: 'Refund Policy', href: '/refund-policy' }],
+      shouldEscalate: true,
+      autoCreateTicket: true,
+      escalationReason: `Manual payment verification needed for reference ${codes.ref}.`,
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  // 3. Agentic Tool: Track existing ticket status (authenticated ownership check!)
-  const ticketRef = extractTicketNumber(text);
-  if (ticketRef || /(track.*ticket|ticket status|my ticket|check ticket|mera ticket)/.test(q)) {
-    if (!params.sessionUser) {
-      return {
-        reply: localized(
-          lang,
-          'To protect your privacy, ticket details can only be checked after signing in. Please log in to your Student or School Dashboard and open "My Support Tickets" to track status and replies.',
-          'आपकी गोपनीयता के लिए टिकट की स्थिति केवल लॉगिन के बाद ही देखी जा सकती है। कृपया अपने Student या School Dashboard में लॉगिन करके "My Support Tickets" देखें।',
-          'Privacy ke liye ticket status sirf login ke baad hi check ho sakta hai. Kripya apne Student ya School Dashboard me login karke "My Support Tickets" dekhein.'
-        ),
-        language: lang,
-        category: 'GENERAL',
-        subcategory: 'Ticket Tracking',
-        priority: 'LOW',
-        links: [{ label: 'Student Login', href: '/login/student' }, { label: 'School Login', href: '/login/school' }],
-        shouldEscalate: false,
-        summary,
-        troubleshootingSteps,
-      };
-    }
-
-    const isAdmin = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER'].includes(params.sessionUser.role);
-    const whereClause = ticketRef
-      ? isAdmin
-        ? { ticketNumber: ticketRef }
-        : { ticketNumber: ticketRef, userId: params.sessionUser.userId }
-      : isAdmin
-        ? {}
-        : { userId: params.sessionUser.userId };
-
-    const tickets = await prisma.supportTicket.findMany({
-      where: whereClause,
-      orderBy: { updatedAt: 'desc' },
-      take: 3,
-      select: { ticketNumber: true, subject: true, status: true, createdAt: true, category: true },
-    });
-
-    if (tickets.length === 0) {
-      return {
-        reply: ticketRef
-          ? `I could not find ticket ${ticketRef} under your signed-in account. Please verify the Ticket ID or open My Support Tickets from your dashboard.`
-          : 'You do not have any support tickets linked to your account yet. Tell me your issue and I can help resolve it or create a ticket for you.',
-        language: lang,
-        category: 'GENERAL',
-        subcategory: 'Ticket Tracking',
-        priority: 'LOW',
-        links: [{ label: params.sessionUser.role === 'SCHOOL_COORDINATOR' ? 'Open School Portal' : 'Open Student Portal', href: params.sessionUser.role === 'SCHOOL_COORDINATOR' ? '/school' : '/student' }],
-        actionPerformed: 'Checked authenticated user support tickets',
-        shouldEscalate: false,
-        summary,
-        troubleshootingSteps,
-      };
-    }
-
-    const lines = tickets
-      .map((t) => `• ${t.ticketNumber}: ${t.subject} — Status: ${TICKET_STATUS_LABELS[t.status] || t.status} (${formatDate(t.createdAt)})`)
-      .join('\n');
-
+  // Handle Follow-Up Turn: School ID + Student ID given for School Logo Missing on Certificate
+  if (ctx.activeTopic === 'LOGO_ON_CERT' && (codes.schoolCode || codes.studentCode)) {
     return {
-      reply: `Here is the latest status of your support ${tickets.length === 1 ? 'ticket' : 'tickets'}:\n\n${lines}\n\n${SLA_MESSAGE}`,
+      reply: pick(
+        lang,
+        `Thank you! I have noted ${codes.schoolCode ? `School ID: ${codes.schoolCode}` : ''}${codes.schoolCode && codes.studentCode ? ' and ' : ''}${codes.studentCode ? `Student ID: ${codes.studentCode}` : ''}. Because official certificate branding must be verified manually by our team, I am creating a high-priority support ticket right now so they can check the school logo mapping.\n\n${SLA_MESSAGE}`,
+        `धन्यवाद! मैंने ${codes.schoolCode ? `School ID: ${codes.schoolCode}` : ''}${codes.schoolCode && codes.studentCode ? ' और ' : ''}${codes.studentCode ? `Student ID: ${codes.studentCode}` : ''} नोट कर लिया है। प्रमाण-पत्र लोगो मैपिंग की मैन्युअल जाँच के लिए मैं अभी उच्च-प्राथमिकता सपोर्ट टिकट बना रहा हूँ।\n\n${SLA_MESSAGE}`,
+        `Dhanyavaad! Maine ${codes.schoolCode ? `School ID: ${codes.schoolCode}` : ''}${codes.schoolCode && codes.studentCode ? ' aur ' : ''}${codes.studentCode ? `Student ID: ${codes.studentCode}` : ''} note kar liya hai. Official certificate logo mapping ke verification ke liye main abhi high-priority support ticket bana raha hoon.\n\n${SLA_MESSAGE}`
+      ),
       language: lang,
-      category: 'GENERAL',
-      subcategory: 'Ticket Tracking',
-      priority: 'LOW',
-      links: [
-        {
-          label: params.sessionUser.role === 'SCHOOL_COORDINATOR' ? 'View in School Dashboard' : params.sessionUser.role === 'STUDENT' ? 'View in Student Dashboard' : 'View in Admin Dashboard',
-          href: params.sessionUser.role === 'SCHOOL_COORDINATOR' ? '/school' : params.sessionUser.role === 'STUDENT' ? '/student' : '/admin?tab=tickets',
-        },
-      ],
-      actionPerformed: 'Verified live ticket status from database',
+      intake,
+      context: ctx,
+      category: 'RESULTS_CERTIFICATES',
+      subcategory: 'School Logo Missing',
+      priority: 'HIGH',
+      links: [{ label: 'Verify Certificate', href: '/verify' }],
+      shouldEscalate: true,
+      autoCreateTicket: true,
+      escalationReason: `School logo mapping check needed (${codes.schoolCode || 'no School ID'}, ${codes.studentCode || 'no Student ID'}).`,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // Handle Follow-Up Turn: Login branch (wrong password vs OTP)
+  if (ctx.activeTopic === 'LOGIN_ISSUE' && /(password|incorrect|wrong|galat|bhool|forgot)/.test(q)) {
+    ctx.followUpSent = true;
+    return {
+      reply: pick(
+        lang,
+        'For an incorrect password:\n1. Open the Forgot Password page and enter your registered email or mobile number.\n2. Reset using the link/OTP sent to you.\n3. Log in again with the new password.\n\nDid that resolve your login issue?',
+        'गलत पासवर्ड की समस्या के लिए:\n1. Forgot Password पेज खोलकर अपना पंजीकृत ईमेल या मोबाइल नंबर दर्ज करें।\n2. प्राप्त लिंक/OTP से नया पासवर्ड सेट करें।\n3. नए पासवर्ड से दोबारा लॉगिन करें।\n\nक्या आपकी समस्या का समाधान हो गया है?',
+        'Incorrect password ke liye:\n1. Forgot Password page open karke apna registered email ya mobile daalein.\n2. Link/OTP se naya password set karein.\n3. Naye password se dobara login karein.\n\nKya aapki problem solve ho gayi?'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'TECHNICAL',
+      subcategory: 'Password Issue',
+      priority: 'MEDIUM',
+      links: [{ label: 'Forgot Password', href: '/forgot-password' }, { label: 'Login Page', href: '/login' }],
       showSatisfactionPrompt: true,
       shouldEscalate: false,
-      summary,
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  // 4. Agentic Tool: Authenticated Student status / photo / ID / certificate check
-  if (
-    params.sessionUser?.role === 'STUDENT' &&
-    /(my registration|my status|student id|my photo|my admit|my result|my certificate|mera status|meri id|mera photo|mera certificate)/.test(q)
-  ) {
-    const stu = await prisma.studentProfile.findUnique({
-      where: { userId: params.sessionUser.userId },
-      include: {
-        school: { select: { schoolName: true, logoStatus: true, status: true } },
-        registrations: {
-          include: {
-            examination: { select: { shortTitle: true, title: true } },
-            admitCard: { select: { rollNumber: true, published: true } },
-          },
-          take: 5,
-        },
-        certificates: { where: { revoked: false }, select: { certificateNumber: true }, take: 5 },
-      },
-    });
-
-    if (stu) {
-      const missing: string[] = [];
-      if (!stu.photoUrl || stu.photoStatus === 'PENDING') missing.push('Passport-size Student Photograph');
-      if (stu.school && stu.school.logoStatus !== 'APPROVED') missing.push('School Official Logo verification (pending with admin/school)');
-
-      const regLines = stu.registrations.length
-        ? stu.registrations.map((r) => `• ${r.examination.shortTitle}: ${r.status} | Payment: ${r.paymentStatus}${r.admitCard?.published ? ` | Admit Card Ready (Roll: ${r.admitCard.rollNumber})` : ''}`).join('\n')
-        : '• No exam registrations found yet.';
-
-      return {
-        reply: [
-          `I checked your verified student account (${stu.fullName}):`,
-          `• Student ID: ${stu.studentUid}`,
-          `• School: ${stu.schoolName}${stu.school ? ` (${stu.school.status})` : ''}`,
-          `• Photograph Status: ${stu.photoStatus || (stu.photoUrl ? 'UPLOADED' : 'PENDING')}`,
-          `• Certificates Available: ${stu.certificates.length}`,
-          '',
-          `Registrations:`,
-          regLines,
-          missing.length ? `\nMissing / Pending Items:\n• ${missing.join('\n• ')}` : '\nAll key profile items appear uploaded.',
-        ].join('\n'),
-        language: lang,
-        category: 'STUDENT_REGISTRATION',
-        subcategory: 'Account Status Check',
-        priority: 'LOW',
-        links: [{ label: 'Open Student Dashboard', href: '/student' }, { label: 'Check Results', href: '/results' }],
-        actionPerformed: 'Verified authenticated student profile, registrations, photo & certificates',
-        showSatisfactionPrompt: true,
-        shouldEscalate: false,
-        summary,
-        troubleshootingSteps,
-      };
-    }
-  }
-
-  // 5. Agentic Tool: Authenticated School approval / logo / UDISE / docs check
-  if (
-    params.sessionUser?.role === 'SCHOOL_COORDINATOR' &&
-    /(school status|approval|verified|logo status|udise|document|missing|mera school|verification status)/.test(q)
-  ) {
-    const school = await prisma.school.findUnique({
-      where: { userId: params.sessionUser.userId },
-      include: {
-        photos: { select: { category: true, status: true } },
-        documents: { select: { docType: true, status: true } },
-      },
-    });
-
-    if (school) {
-      const missing: string[] = [];
-      if (!school.logoData) missing.push('Official School Logo (mandatory)');
-      const reqPhotos = ['FRONT_VIEW', 'ENTRANCE', 'CLASSROOM_1', 'CLASSROOM_2'];
-      reqPhotos.forEach((p) => {
-        if (!school.photos.some((x) => x.category === p)) missing.push(`Photo: ${p.replace('_', ' ')}`);
-      });
-      if (!school.documents.some((d) => d.docType === 'REGISTRATION_CERT')) missing.push('Document: School Registration Certificate');
-      if (!school.documents.some((d) => d.docType === 'PRINCIPAL_AUTH_LETTER')) missing.push('Document: Principal Authorization Letter');
-
-      return {
-        reply: [
-          `Here is the live verification status of your school (${school.schoolName}):`,
-          `• School ID: ${school.schoolCode}`,
-          `• UDISE Code: ${school.udiseCode || 'Not provided'}`,
-          `• Registration Status: ${school.status}`,
-          `• Logo Status: ${school.logoStatus || (school.logoData ? 'PENDING' : 'MISSING')}`,
-          `• Infrastructure Photos Uploaded: ${school.photos.length}`,
-          `• Verification Documents Uploaded: ${school.documents.length}`,
-          missing.length
-            ? `\nPending Mandatory Items:\n• ${missing.join('\n• ')}`
-            : '\nAll mandatory documents, logo, and photos appear uploaded!',
-        ].join('\n'),
-        language: lang,
-        category: 'SCHOOL_REGISTRATION',
-        subcategory: 'Verification Status Check',
-        priority: 'LOW',
-        links: [{ label: 'Open School Portal', href: '/school' }],
-        actionPerformed: 'Verified authenticated school profile, logo, photos & documents',
-        showSatisfactionPrompt: true,
-        shouldEscalate: false,
-        summary,
-        troubleshootingSteps,
-      };
-    }
-  }
-
-  // 6. Payment dispute / amount deducted / duplicate payment → empathetic guidance + immediate escalation offer
-  if (category === 'PAYMENT_FEE' && subcategory !== 'Registration Fee Clarification') {
-    let txCheckNote = '';
-    const txMatch = text.match(/\b(pay_[A-Za-z0-9]+|order_[A-Za-z0-9]+|TXN[-A-Z0-9]+|IMP-PAY-[A-Z0-9-]+|[0-9]{12})\b/i);
-    if (txMatch && params.sessionUser) {
-      const ref = txMatch[1];
-      const payment = await prisma.payment.findFirst({
-        where: {
-          OR: [{ transactionRef: ref }, { orderRef: ref }, { batchRef: ref }],
-          registration: { student: { userId: params.sessionUser.userId } },
-        },
-        select: { orderRef: true, amount: true, status: true, createdAt: true },
-      });
-      if (payment) {
-        txCheckNote = `\n\nLive Verification for ${ref}:\n• Order Reference: ${payment.orderRef}\n• Amount: ${formatCurrency(payment.amount)}\n• Current Status: ${payment.status} (${formatDate(payment.createdAt)})\n`;
-      } else {
-        txCheckNote = `\n\nI checked your account for transaction reference "${ref}", and no matching confirmed record appeared yet. That means our team should verify this manually.\n`;
-      }
-    }
-
+  if (ctx.activeTopic === 'LOGIN_ISSUE' && /(otp)/.test(q)) {
+    ctx.followUpSent = true;
     return {
-      reply: localized(
+      reply: pick(
         lang,
-        `I'm sorry you're experiencing a payment issue.${txCheckNote}\nPlease wait a few minutes for automatic status sync if the payment was just made. If the amount was deducted and your registration is still unconfirmed (or if it was a duplicate payment), I strongly recommend creating a priority support ticket with your transaction reference/UTR, payment date, and registered email so our finance team can manually verify it.\n\n(Note: I cannot modify payment records automatically.)${txMatch ? '' : '\n\nCould you share your transaction reference / UTR number (without sharing any card, UPI PIN, or password)?'}`,
-        `आपको भुगतान से जुड़ी समस्या के लिए खेद है।${txCheckNote}\nयदि अभी भुगतान हुआ है तो कृपया कुछ मिनट प्रतीक्षा करें। यदि राशि कट गई है और पंजीकरण की पुष्टि नहीं हुई है या दोहरा भुगतान हुआ है, तो कृपया अपनी ट्रांज़ैक्शन रेफरेंस/UTR संख्या और दिनांक के साथ तुरंत एक प्राथमिकता सपोर्ट टिकट बनाएँ।`,
-        `Payment issue ke liye maafi chahta hoon.${txCheckNote}\nAgar abhi payment hua hai to thoda wait karein status sync hone ke liye. Agar paise kat gaye hain aur registration confirm nahi hua (ya duplicate payment hua hai), to kripya priority support ticket bana dein transaction reference/UTR ke saath taaki hamari team manually verify kar sake. (UPI PIN ya password kabhi share mat karein.)`
+        'If OTP is not arriving:\n1. Wait 60 seconds and check your mobile network and Email Spam/Promotions folder.\n2. Confirm you are entering your registered mobile number (OTP is only sent to registered accounts).\n3. Try requesting a resend once.\n\nIf it still does not arrive, click "No, I Still Need Help" below and I will create a support ticket immediately.',
+        'यदि OTP नहीं आ रहा है:\n1. 60 सेकंड प्रतीक्षा करें और नेटवर्क व ईमेल का Spam फ़ोल्डर जाँचें।\n2. सुनिश्चित करें कि आपका मोबाइल नंबर पहले से पंजीकृत है।\n3. एक बार पुनः Resend करें।\n\nयदि फिर भी OTP न आए तो नीचे "No, I Still Need Help" चुनें।',
+        'Agar OTP nahi aa raha:\n1. 60 seconds wait karein aur network + Email Spam folder check karein.\n2. Confirm karein ki number registered hai.\n3. Ek baar Resend try karein.\n\nPhir bhi na aaye to niche "No, I Still Need Help" click karein — main ticket bana dunga.'
       ),
       language: lang,
-      category: 'PAYMENT_FEE',
-      subcategory,
+      intake,
+      context: ctx,
+      category: 'TECHNICAL',
+      subcategory: 'OTP Issue',
+      priority: 'MEDIUM',
+      links: [{ label: 'Login Page', href: '/login' }],
+      showSatisfactionPrompt: true,
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // Handle Follow-Up Turn: Registration branch (error vs submit button stuck)
+  if (ctx.activeTopic === 'REG_STUCK' && /(error|red|message|upload|photo|logo|button|submit|click|stuck|nahi ho raha)/.test(q)) {
+    ctx.followUpSent = true;
+    return {
+      reply: pick(
+        lang,
+        'Try these quick checks on the registration form:\n1. Scroll up to the Completion Progress Bar — any red pill shows a missing mandatory field (e.g. photo ≤2 MB, school logo ≤3 MB, valid 11-digit UDISE, or policy checkboxes).\n2. Wait for image previews to appear before clicking Submit.\n3. If using a slow connection, refresh once and try Chrome/Edge.\n\nIf it still fails, click "No, I Still Need Help" and I will raise a ticket with your details.',
+        'कृपया रजिस्ट्रेशन फ़ॉर्म पर ये जाँच करें:\n1. ऊपर दिए गए Completion Bar में कोई भी लाल बिंदु छूटी हुई अनिवार्य जानकारी दर्शाता है (फ़ोटो ≤2 MB, स्कूल लोगो ≤3 MB, 11-अंकों का UDISE, या पॉलिसी चेकबॉक्स)।\n2. Submit दबाने से पहले इमेज प्रीव्यू लोड होने दें।\n3. ज़रूरत हो तो Chrome/Edge पर दोबारा प्रयास करें।\n\nक्या आपकी समस्या का समाधान हो गया है?',
+        'Registration form par ye quick check karein:\n1. Upar Completion Progress Bar me red items check karein (photo ≤2 MB, school logo ≤3 MB, 11-digit UDISE, policy checkboxes).\n2. Submit click karne se pehle image preview load hone dein.\n3. Chrome/Edge me ek baar retry karein.\n\nKya problem solve ho gayi? Agar nahi to "No, I Still Need Help" click karein.'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'STUDENT_REGISTRATION',
+      subcategory: 'Registration Issue',
+      priority: 'MEDIUM',
+      links: [{ label: 'Student Registration', href: '/register/student' }, { label: 'School Registration', href: '/register/school' }],
+      showSatisfactionPrompt: true,
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // Handle Follow-Up Turn: Website loading branch
+  if (ctx.activeTopic === 'WEBSITE_DOWN' && /(poori|puri|entire|whole|all|site|only|sirf|registration|page)/.test(q)) {
+    const isSinglePage = /(only|sirf|registration|page|login|result|form)/.test(q);
+    ctx.followUpSent = true;
+    return {
+      reply: isSinglePage
+        ? pick(
+            lang,
+            'Thanks for clarifying! For a single page issue: press Ctrl+Shift+R (hard refresh), clear site cache, or test in an Incognito/private window. If that specific page still fails, click "No, I Still Need Help" so our technical team can inspect it.',
+            'स्पष्ट करने के लिए धन्यवाद! किसी एक पेज की समस्या के लिए Hard Refresh (Ctrl+Shift+R) करें, कैश साफ़ करें या Incognito विंडो में खोलकर देखें। यदि फिर भी समस्या रहे तो सपोर्ट टिकट बनाएँ।',
+            'Batane ke liye thanks! Sirf ek page par issue ke liye Hard Refresh (Ctrl+Shift+R) karein, cache clear karein ya Incognito window me open karein. Phir bhi na chale to "No, I Still Need Help" click karein.'
+          )
+        : pick(
+            lang,
+            'If the entire website is not opening: check your internet connection, try switching between Wi-Fi and mobile data, and test in another browser. If it is still unreachable, click "No, I Still Need Help" so we can log a technical incident right away.',
+            'यदि पूरी वेबसाइट नहीं खुल रही है: अपना इंटरनेट कनेक्शन जाँचें, Wi-Fi/मोबाइल डेटा बदलकर देखें और दूसरे ब्राउज़र में प्रयास करें। यदि फिर भी समस्या बनी रहे तो "No, I Still Need Help" चुनें।',
+            'Agar poori website open nahi ho rahi: internet connection check karein, Wi-Fi/mobile data switch karein aur doosre browser me try karein. Phir bhi na khule to "No, I Still Need Help" click karein.'
+          ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'TECHNICAL',
+      subcategory: 'Website Error',
       priority: 'HIGH',
-      links: [{ label: 'Refund & Cancellation Policy', href: '/refund-policy' }, { label: 'Contact Support', href: '/contact' }],
-      askFollowUp: !txMatch,
-      shouldEscalate: true,
-      escalationReason: `Payment verification required (${subcategory}).`,
-      summary,
+      links: [],
+      showSatisfactionPrompt: true,
+      shouldEscalate: false,
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  // 7. Incorrect marks, certificate correction, missing school logo/photo on certificate → escalate cleanly
-  if (
-    category === 'RESULTS_CERTIFICATES' &&
-    ['Incorrect Marks', 'Certificate Issue', 'School Logo Missing', 'Student Photo Missing'].includes(subcategory)
-  ) {
+  // Handle Follow-Up Turn: Certificate download branch
+  if (ctx.activeTopic === 'CERT_DOWNLOAD' && /(error|button|click|blank|fail|nahi|kaam)/.test(q)) {
+    ctx.followUpSent = true;
     return {
-      reply: localized(
+      reply: pick(
         lang,
-        `Thank you for bringing this to our attention. Because official marks, certificates, student photographs, and school logos require administrative verification (and cannot be modified automatically), I recommend creating a support ticket so our examination team can verify and correct your record.\n\nPlease share your Student ID, School Name, and a brief note describing the issue—or click "Create Support Ticket" below. ${SLA_MESSAGE}`,
-        `इस जानकारी के लिए धन्यवाद। चूंकि अंकों, प्रमाण-पत्रों, छात्र फ़ोटो और स्कूल लोगो में संशोधन के लिए आधिकारिक सत्यापन आवश्यक होता है, कृपया अपनी Student ID, स्कूल का नाम और समस्या का विवरण साझा कर एक सपोर्ट टिकट बनाएँ।\n\n${SLA_MESSAGE}`,
-        `Batane ke liye dhanyavaad. Marks, certificate, student photo ya school logo me correction sirf official verification ke baad hi hota hai (automatically change nahi hota). Kripya apni Student ID, School Name aur issue ke saath support ticket bana dein. ${SLA_MESSAGE}`
+        'For certificate download issues:\n1. Ensure pop-ups/downloads are allowed in your browser.\n2. Confirm you are logged in to your own account (or use the Verify Certificate page).\n3. Try downloading on Chrome/Safari.\n\nIf the PDF still does not download, click "No, I Still Need Help" and I will create a support ticket with your details.',
+        'सर्टिफिकेट डाउनलोड समस्या के लिए:\n1. ब्राउज़र में डाउनलोड/पॉप-अप की अनुमति दें।\n2. सुनिश्चित करें कि आप अपने खाते में लॉगिन हैं।\n3. Chrome या Safari पर प्रयास करें।\n\nयदि फिर भी डाउनलोड न हो तो "No, I Still Need Help" चुनें।',
+        'Certificate download ke liye:\n1. Browser me pop-ups/downloads allow karein.\n2. Apne account me login confirm karein.\n3. Chrome ya Safari se try karein.\n\nPhir bhi download na ho to "No, I Still Need Help" click karein — main ticket bana dunga.'
       ),
       language: lang,
+      intake,
+      context: ctx,
       category: 'RESULTS_CERTIFICATES',
-      subcategory,
-      priority: 'HIGH',
-      links: [{ label: 'Verify Certificate', href: '/verify' }, { label: 'Check Results', href: '/results' }],
-      shouldEscalate: true,
-      escalationReason: `Manual academic/document verification needed (${subcategory}).`,
-      summary,
+      subcategory: 'Certificate Download',
+      priority: 'MEDIUM',
+      links: [{ label: 'Verify Certificate', href: '/verify' }, { label: 'Student Login', href: '/login/student' }],
+      showSatisfactionPrompt: true,
+      shouldEscalate: false,
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  // 8. Live Exam Fees & Schedule lookup from DB
+  // ===== INITIAL SPECIFIC INTENT MATCHING (Matches exact prompt quality!) =====
+
+  // 1. Payment deducted / pending
+  if (/(deduct|kat\s*gay|paisa\s*kat|paise\s*kat|payment.*pending|not confirmed|double payment|duplicate payment)/.test(q)) {
+    ctx.activeTopic = 'PAYMENT_DEDUCTED';
+    return {
+      reply: pick(
+        lang,
+        'I understand—your payment was deducted but registration still shows pending. Please share your payment transaction reference / UTR number so I can help verify the payment status.',
+        'समझ गया। आपका payment deduct हो गया है लेकिन registration अभी pending दिख रहा है। कृपया अपना payment transaction reference number बताएं। मैं payment status verify करने में आपकी मदद करता हूँ।',
+        'Samajh gaya. Aapka payment deduct ho gaya hai lekin registration abhi pending dikh raha hai. Kripya apna payment transaction reference / UTR number batayein — main verify karne me madad karta hoon.'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'PAYMENT_FEE',
+      subcategory: 'Amount Deducted / Pending',
+      priority: 'HIGH',
+      links: [],
+      shouldEscalate: true,
+      escalationReason: 'Payment deducted while registration pending.',
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // 2. School logo missing on certificate
+  if (/logo/.test(q) && /(cert|card|admit|result|mark|missing|nahi aa|nhi aa|wrong|galat)/.test(q)) {
+    ctx.activeTopic = 'LOGO_ON_CERT';
+    return {
+      reply: pick(
+        lang,
+        'Understood—this looks like a school logo mapping issue. Please share your School ID and the related Student ID so our team can inspect it accurately.',
+        'समझ गया। यह school logo mapping से संबंधित समस्या हो सकती है। कृपया अपना School ID और संबंधित Student ID बताएं ताकि समस्या को सही तरीके से जाँचा जा सके।',
+        'Samajh gaya. Ye school logo mapping se judi problem ho sakti hai. Kripya apna School ID aur Student ID batayein taaki hum isey sahi tarah check kar sakein.'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'RESULTS_CERTIFICATES',
+      subcategory: 'School Logo Missing',
+      priority: 'HIGH',
+      links: [],
+      shouldEscalate: true,
+      escalationReason: 'School logo missing or incorrect on official document.',
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // 3. Certificate download error
+  if (/certificate/.test(q) && /(download|nahi ho|nhi ho|error|fail|open|nahi mil)/.test(q)) {
+    ctx.activeTopic = 'CERT_DOWNLOAD';
+    return {
+      reply: pick(
+        lang,
+        'I can help with that. Are you seeing an error message while downloading the certificate, or is the download button not responding?',
+        'मैं आपकी मदद करता हूँ। क्या आपको certificate download करते समय कोई error दिखाई दे रहा है, या download button काम नहीं कर रहा?',
+        'Main aapki madad karta hoon. Kya certificate download karte waqt koi error dikh raha hai, ya download button kaam nahi kar raha?'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'RESULTS_CERTIFICATES',
+      subcategory: 'Certificate Download',
+      priority: 'MEDIUM',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // 4. Registration incomplete / stuck
+  if (/(registration|register|form)/.test(q) && /(complete nahi|nahi ho raha|nhi ho raha|error|stuck|submit|fail|dikkat|problem)/.test(q)) {
+    ctx.activeTopic = 'REG_STUCK';
+    return {
+      reply: pick(
+        lang,
+        'I can help with that. Are you seeing an error message while submitting the registration form, or does nothing happen after clicking Submit?',
+        'मैं आपकी मदद करता हूँ। क्या registration form submit करते समय कोई error दिखाई दे रहा है, या Submit button पर click करने के बाद भी registration complete नहीं हो रहा?',
+        'Main aapki madad karta hoon. Kya registration form submit karte waqt koi error dikh raha hai, ya Submit click karne ke baad bhi complete nahi ho raha?'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'STUDENT_REGISTRATION',
+      subcategory: 'Registration Issue',
+      priority: 'MEDIUM',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // 5. Login / OTP / Password
+  if (/(login|sign in|log in)/.test(q) && /(nahi ho|nhi ho|fail|error|problem|dikkat|unable|can'?t)/.test(q)) {
+    ctx.activeTopic = 'LOGIN_ISSUE';
+    return {
+      reply: pick(
+        lang,
+        'Are you getting an incorrect password error, or are you not receiving the OTP?',
+        'क्या आपको incorrect password का error मिल रहा है या OTP प्राप्त नहीं हो रहा है?',
+        'Kya aapko incorrect password ka error aa raha hai, ya OTP nahi mil raha?'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'TECHNICAL',
+      subcategory: 'Login Issue',
+      priority: 'MEDIUM',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // 6. Website not working / loading
+  if (/(website|site|portal)/.test(q) && /(nahi chal|nhi chal|not working|down|khul nahi|open nahi|loading|blank)/.test(q)) {
+    ctx.activeTopic = 'WEBSITE_DOWN';
+    return {
+      reply: pick(
+        lang,
+        'Is the entire website not opening, or is the issue only on a specific page like registration or login?',
+        'क्या पूरी website open नहीं हो रही, या केवल registration page में समस्या आ रही है?',
+        'Kya poori website open nahi ho rahi, ya sirf kisi specific page (jaise registration) me problem aa rahi hai?'
+      ),
+      language: lang,
+      intake,
+      context: ctx,
+      category: 'TECHNICAL',
+      subcategory: 'Website Error',
+      priority: 'HIGH',
+      links: [],
+      shouldEscalate: false,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
+  }
+
+  // 7. Live Exam Fees / Schedule queries
   if (/(fee|fees|cost|price|kitna|kitni)/.test(q)) {
     const exams = await prisma.examination.findMany({
       where: { status: 'PUBLISHED' },
       select: { shortTitle: true, title: true, fee: true },
       orderBy: { examDate: 'asc' },
     }).catch(() => []);
-
     const lines = exams.length
       ? exams.map((e) => `• ${e.shortTitle} (${e.title}): ${formatCurrency(e.fee)}`).join('\n')
-      : '• Official assessment fees are displayed on the Fees & Registration pages once the active session catalog is published.';
-
+      : 'Fees are displayed on the Fees & Registration pages for each published assessment.';
     return {
-      reply: `Here are the official registration fee details:\n\n${lines}\n\nRefunds are governed by our Refund and Cancellation Policy.`,
+      reply: `${lines}\n\n${pick(lang, 'Note: Individual student registrations accept online payment only; schools may pay online or record cash via the School Portal.', 'नोट: व्यक्तिगत छात्र पंजीकरण में केवल ऑनलाइन भुगतान स्वीकार्य है।', 'Note: Individual registration me sirf Online Payment hota hai; School Portal se Online ya Cash dono allowed hain.')}`,
       language: lang,
+      intake,
+      context: { ...ctx, activeTopic: 'PAYMENT_FEE' },
       category: 'PAYMENT_FEE',
-      subcategory: 'Registration Fee Clarification',
+      subcategory: 'Fee Clarification',
       priority: 'LOW',
-      links: [{ label: 'View Registration Fees', href: '/fees' }, { label: 'Register Student', href: '/register/student' }],
-      actionPerformed: exams.length ? 'Retrieved live published exam fees from database' : undefined,
+      links: [{ label: 'Registration Fees', href: '/fees' }],
       showSatisfactionPrompt: true,
       shouldEscalate: false,
-      summary,
+      actionPerformed: exams.length ? 'Retrieved live published exam fees' : undefined,
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  if (/(exam date|schedule|when is|last date|deadline|kab hai)/.test(q)) {
+  if (/(exam date|schedule|kab hai|last date|deadline)/.test(q)) {
     const exams = await prisma.examination.findMany({
       where: { status: 'PUBLISHED' },
-      select: { shortTitle: true, examDate: true, registrationCloseAt: true, examTimeSlot: true },
+      select: { shortTitle: true, examDate: true, examTimeSlot: true, registrationCloseAt: true },
       orderBy: { examDate: 'asc' },
     }).catch(() => []);
-
     const lines = exams.length
       ? exams.map((e) => `• ${e.shortTitle}: ${formatDate(e.examDate)} (${e.examTimeSlot}) | Last date: ${formatDate(e.registrationCloseAt)}`).join('\n')
-      : '• Examination dates will be announced on the official Schedule page.';
-
+      : 'Official examination dates will appear on the Schedule page once published.';
     return {
-      reply: `Official Examination Schedule:\n\n${lines}`,
+      reply: lines,
       language: lang,
+      intake,
+      context: { ...ctx, activeTopic: 'ASSESSMENT_EXAM' },
       category: 'ASSESSMENT_EXAM',
-      subcategory: 'Exam Schedule & Rules',
+      subcategory: 'Schedule',
       priority: 'LOW',
-      links: [{ label: 'Full Exam Schedule', href: '/schedule' }],
-      actionPerformed: exams.length ? 'Retrieved live published exam schedule from database' : undefined,
+      links: [{ label: 'Exam Schedule', href: '/schedule' }],
       showSatisfactionPrompt: true,
       shouldEscalate: false,
-      summary,
+      actionPerformed: exams.length ? 'Retrieved live exam schedule' : undefined,
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  // 9. Password / Login / OTP step-by-step guidance
-  if (category === 'TECHNICAL') {
+  // 8. High-relevance Approved Knowledge Base / Official FAQ match ONLY (never random!)
+  if (kbSnippets) {
     return {
-      reply: localized(
-        lang,
-        `Let's troubleshoot this step by step:\n1. If you forgot your password, use the Forgot Password page with your registered email or mobile number.\n2. For OTP delays, wait 60 seconds, check Spam/Promotions (for email OTP), and ensure your number is registered.\n3. For form/upload errors, check the red highlighted fields, ensure images are JPG/PNG/WEBP (≤2 MB student photo, ≤3 MB school logo, ≤5 MB school photos), and retry on a fresh browser tab.\n\nWhich exact error message are you seeing?`,
-        `आइए इसे चरण-दर-चरण हल करें:\n1. पासवर्ड भूल गए हों तो Forgot Password पेज से रीसेट करें।\n2. OTP देर से आने पर 60 सेकंड प्रतीक्षा करें और स्पैम फ़ोल्डर जाँचें।\n3. फ़ॉर्म/अपलोड त्रुटि होने पर लाल हाइलाइट किए गए फ़ील्ड जाँचें और फ़ाइल आकार/फ़ॉर्मेट सत्यापित करें।\n\nआपको ठीक कौन सा एरर संदेश दिखाई दे रहा है?`,
-        `Chaliye step-by-step solve karte hain:\n1. Password bhool gaye ho to Forgot Password page use karein.\n2. OTP na aaye to 60 seconds wait karein aur Email ka Spam folder check karein.\n3. Form ya upload error ho to red highlighted fields check karein (JPG/PNG/WEBP aur size limit).\n\nAapko exact kaunsa error message aa raha hai?`
-      ),
+      reply: kbSnippets.split('\n\n')[0].replace(/^Q:\s*/, '').replace(/\nA:\s*/, '\n\n'),
       language: lang,
-      category: 'TECHNICAL',
-      subcategory,
-      priority: 'MEDIUM',
-      links: [{ label: 'Forgot Password', href: '/forgot-password' }, { label: 'Login Page', href: '/login' }],
-      askFollowUp: true,
+      intake,
+      context: { ...ctx, activeTopic: detected.category },
+      category: detected.category,
+      subcategory: detected.subcategory,
+      priority: detected.priority,
+      links: [{ label: 'View All FAQs', href: '/faq' }],
       showSatisfactionPrompt: true,
       shouldEscalate: false,
-      summary,
+      actionPerformed: 'Matched verified official FAQ knowledge',
+      summary: baseSummary,
       troubleshootingSteps,
     };
   }
 
-  // 10. Grounded Knowledge Retrieval: Approved SupportKnowledgeArticle + DB Faq + All 57 OFFICIAL_FAQS
-  const keywords = Array.from(
-    new Set(
-      q
-        .replace(/[^\w\u0900-\u097F\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length > 2)
-    )
-  );
-
-  const [kbArticles, dbFaqs] = await Promise.all([
-    prisma.supportKnowledgeArticle.findMany({ where: { approved: true } }).catch(() => []),
-    prisma.faq.findMany({ where: { published: true } }).catch(() => []),
-  ]);
-
-  let bestAnswer: { title: string; body: string; source: string; links: Array<{ label: string; href: string }>; score: number } | null = null;
-
-  for (const art of kbArticles) {
-    const hay = `${art.title} ${art.content} ${art.keywords} ${art.category}`.toLowerCase();
-    const score = keywords.reduce((s, w) => s + (hay.includes(w) ? (art.title.toLowerCase().includes(w) ? 3 : 1) : 0), 0);
-    if (score > 0 && (!bestAnswer || score > bestAnswer.score)) {
-      bestAnswer = {
-        title: art.title,
-        body: art.content,
-        source: `Approved KB v${art.version}`,
-        links: [{ label: 'View Official FAQs', href: '/faq' }],
-        score,
-      };
-    }
-  }
-
-  for (const f of dbFaqs) {
-    const hay = `${f.category} ${f.question} ${f.answer}`.toLowerCase();
-    const score = keywords.reduce((s, w) => s + (hay.includes(w) ? (f.question.toLowerCase().includes(w) ? 2 : 1) : 0), 0);
-    if (score > 0 && (!bestAnswer || score > bestAnswer.score)) {
-      bestAnswer = {
-        title: f.question,
-        body: f.answer,
-        source: 'CMS FAQ',
-        links: [{ label: 'View All FAQs', href: '/faq' }],
-        score,
-      };
-    }
-  }
-
-  for (const f of OFFICIAL_FAQS) {
-    const plain = getFaqPlainText(f);
-    const hay = `${f.category} ${f.question} ${plain}`.toLowerCase();
-    const score = keywords.reduce((s, w) => s + (hay.includes(w) ? (f.question.toLowerCase().includes(w) ? 2 : 1) : 0), 0);
-    if (score >= 2 && (!bestAnswer || score > bestAnswer.score)) {
-      const links = f.policyLinks?.length
-        ? f.policyLinks.map((l) => ({ label: l.label, href: l.href }))
-        : [{ label: `Open Q${f.number} in FAQs`, href: `/faq#${f.id}` }];
-      bestAnswer = {
-        title: f.question,
-        body: plain,
-        source: `Official FAQ Q${f.number}`,
-        links,
-        score,
-      };
-    }
-  }
-
-  if (bestAnswer) {
-    const contextLinks = [...bestAnswer.links];
-    if (category === 'SCHOOL_REGISTRATION' && !contextLinks.some((l) => l.href === '/register/school')) {
-      contextLinks.push({ label: 'School Registration', href: '/register/school' });
-    } else if (category === 'STUDENT_REGISTRATION' && !contextLinks.some((l) => l.href === '/register/student')) {
-      contextLinks.push({ label: 'Student Registration', href: '/register/student' });
-    }
-
-    return {
-      reply: `${bestAnswer.title}\n\n${bestAnswer.body}`,
-      language: lang,
-      category,
-      subcategory,
-      priority,
-      links: contextLinks.slice(0, 4),
-      actionPerformed: `Retrieved verified answer from ${bestAnswer.source}`,
-      showSatisfactionPrompt: true,
-      shouldEscalate: false,
-      summary,
-      troubleshootingSteps,
-    };
-  }
-
-  // 11. Honest fallback: ask ONE focused clarifying question & offer human ticket
+  // 9. Honest, focused clarifying question (ZERO filler, ZERO fake claims!)
   return {
-    reply: localized(
+    reply: pick(
       lang,
-      `I'd be happy to help you with that! To give you the most accurate solution, could you please share one quick detail: is your query about School Registration, Student Registration, Payments, Admit Card/Exams, Results/Certificates, or a Login/Website error?\n\nYou can also raise a support ticket anytime and our team will respond within 24–48 hours (${SUPPORT_ADMIN_EMAIL} / ${SUPPORT_PHONE}).`,
-      `मैं आपकी सहायता करने के लिए तैयार हूँ! सटीक उत्तर के लिए कृपया बताएं कि आपका प्रश्न किस विषय से जुड़ा है: स्कूल रजिस्ट्रेशन, छात्र रजिस्ट्रेशन, भुगतान, एडमिट कार्ड/परीक्षा, परिणाम/प्रमाणपत्र, या लॉगिन/तकनीकी समस्या?\n\nआप किसी भी समय सपोर्ट टिकट भी बना सकते हैं (${SUPPORT_ADMIN_EMAIL})।`,
-      `Main aapki poori madad karunga! Exact solution ke liye ek chhota sa detail bata dein: aapka issue School Registration, Student Registration, Payment, Admit Card/Exam, Result/Certificate, ya Login/Website error me se kisme hai?\n\nAap kabhi bhi support ticket raise kar sakte hain — hamari team 24–48 hours me reply karegi.`
+      `I want to make sure I understand your exact issue, ${intake.name || ''}. Could you share the exact error message you're seeing or which page this is happening on? If you prefer personal assistance, reply "Talk to human" and I will create a support ticket using your recorded details.`,
+      `मैं आपकी सटीक समस्या समझना चाहता हूँ, ${intake.name || ''}। कृपया बताएं कि आपको ठीक कौन सा error दिख रहा है या यह किस पेज पर हो रहा है? यदि आप हमारी टीम से सीधे सहायता चाहते हैं तो "Talk to human" लिखें।`,
+      `Main aapka exact issue samajhna chahta hoon, ${intake.name || ''}. Kya aap bata sakte hain exact error message kya aa raha hai ya kis page par issue hai? Agar direct team help chahiye to "Talk to human" likh dein — main ticket bana dunga.`
     ),
     language: lang,
-    category,
-    subcategory,
-    priority,
-    links: [{ label: 'Browse 57 Official FAQs', href: '/faq' }, { label: 'Contact Support', href: '/contact' }],
-    askFollowUp: true,
+    intake,
+    context: ctx,
+    category: detected.category,
+    subcategory: detected.subcategory,
+    priority: detected.priority,
+    links: [],
     shouldEscalate: true,
-    escalationReason: 'Unmatched query — offered clarification or escalation.',
-    summary,
+    escalationReason: 'Clarification needed or unmatched query.',
+    summary: baseSummary,
     troubleshootingSteps,
   };
-}
-
-/** Generate a concise human-readable category title */
-export function getCategoryLabel(category: string): string {
-  return SUPPORT_CATEGORY_LABELS[category] || category;
 }
