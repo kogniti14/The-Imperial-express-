@@ -382,8 +382,18 @@ model AdmitCard {
   centre          ExamCentre? @relation(fields: [centreId], references: [id], onDelete: SetNull)
   seatNumber      String?
   qrCodeToken     String    @unique
-  published       Boolean   @default(false)
-  schoolId          String?
+  published          Boolean   @default(false)
+  releaseStatus      String    @default("AWAITING_RELEASE") // AWAITING_RELEASE | RELEASED | REISSUED
+  releasedAt         DateTime?
+  releasedById       String?
+  releasedByName     String?
+  studentEmailStatus String    @default("NOT_SENT") // NOT_SENT | PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED
+  studentEmailSentAt DateTime?
+  studentEmailError  String?
+  schoolEmailStatus  String    @default("NOT_SENT") // NOT_SENT | PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED
+  schoolEmailSentAt  DateTime?
+  schoolEmailError   String?
+  schoolId           String?
   schoolLogoData    String?
   schoolLogoVersion Int?
   schoolLogoSha256  String?

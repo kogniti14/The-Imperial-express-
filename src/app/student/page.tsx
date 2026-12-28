@@ -349,26 +349,42 @@ export default function StudentDashboardPage() {
 
       {tab === 'admit-cards' && (
         <div className="grid md:grid-cols-2 gap-5">
-          {student.registrations.filter((r: any) => r.admitCard).map((r: any) => (
-            <div key={r.id} className="card border-gold-300 space-y-3">
-              <div className="flex justify-between">
-                <span className="badge-navy">{r.examination.shortTitle}</span>
-                <span className={r.admitCard.published ? 'badge-emerald' : 'badge-amber'}>{r.admitCard.published ? 'PUBLISHED' : 'PENDING RELEASE'}</span>
-              </div>
-              <h3 className="font-serif text-xl font-bold text-imperial-950">{r.examination.title}</h3>
-              <div className="rounded-xl bg-ivory-100 p-3 text-xs space-y-1">
-                <div>Roll Number: <b className="font-mono text-imperial-950 text-sm">{r.admitCard.rollNumber}</b></div>
-                <div>Exam Date: <b>{formatDate(r.examination.examDate)}</b> ({r.examination.examTimeSlot})</div>
-                <div>Centre: <b>{r.admitCard.centre?.name || 'Online / School Centre'}</b></div>
-                <div>Seat No.: <b>{r.admitCard.seatNumber || 'TBA'}</b></div>
-              </div>
-              {r.admitCard.published && (
-                <a href={`/api/admit-cards/${r.admitCard.id}/pdf`} className="btn-gold w-full text-xs">
-                  <Download className="h-4 w-4" /> Download Admit Card PDF (QR Verified)
-                </a>
-              )}
-            </div>
-          ))}
+          {student.registrations.length === 0 ? (
+            <div className="card text-sm text-imperial-500">No examination registrations found yet.</div>
+          ) : (
+            student.registrations.map((r: any) => {
+              const released = Boolean(r.admitCard?.published);
+              return (
+                <div key={r.id} className={`card space-y-3 ${released ? 'border-emerald-300' : 'border-ivory-300'}`}>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="badge-navy">{r.examination.shortTitle}</span>
+                    <span className={released ? 'badge-emerald' : 'badge-amber'}>
+                      {released ? 'Admit Card Available' : 'Admit Card Not Released Yet'}
+                    </span>
+                  </div>
+                  <h3 className="font-serif text-xl font-bold text-imperial-950">{r.examination.title}</h3>
+                  {released ? (
+                    <>
+                      <div className="rounded-xl bg-ivory-100 p-3 text-xs space-y-1">
+                        <div>Roll Number: <b className="font-mono text-imperial-950 text-sm">{r.admitCard.rollNumber}</b></div>
+                        <div>Exam Date: <b>{formatDate(r.examination.examDate)}</b> ({r.examination.examTimeSlot})</div>
+                        <div>Centre: <b>{r.admitCard.centre?.name || 'Online / School Centre'}</b></div>
+                        <div>Seat No.: <b>{r.admitCard.seatNumber || 'TBA'}</b></div>
+                        {r.admitCard.releasedAt && <div>Released On: <b>{formatDate(r.admitCard.releasedAt)}</b></div>}
+                      </div>
+                      <a href={`/api/admit-cards/${r.admitCard.id}/pdf`} className="btn-gold w-full text-xs">
+                        <Download className="h-4 w-4" /> View &amp; Download Admit Card PDF
+                      </a>
+                    </>
+                  ) : (
+                    <div className="rounded-xl bg-ivory-100 border border-ivory-200 p-3.5 text-xs text-imperial-700 leading-relaxed">
+                      <b>Admit Card Not Released Yet.</b> Registration confirmation and Admit Card issuance are separate processes. You will receive an email notification as soon as the Super Admin officially releases your Admit Card.
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 

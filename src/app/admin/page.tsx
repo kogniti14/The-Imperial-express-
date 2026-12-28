@@ -25,6 +25,7 @@ import { AdminPolicyAcceptancesPanel } from '@/components/admin/AdminPolicyAccep
 import { AdminSupportPanel } from '@/components/admin/AdminSupportPanel';
 import { AdminPaymentsPanel } from '@/components/admin/AdminPaymentsPanel';
 import { AdminEnquiriesPanel } from '@/components/admin/AdminEnquiriesPanel';
+import { AdminAdmitCardsPanel } from '@/components/admin/AdminAdmitCardsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -106,7 +107,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards') {
         setEntityTab(t);
         return;
       }
@@ -575,25 +576,8 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ADMIT CARDS */}
-      {tab === 'admit-cards' && isTabReady && (
-        <div className="space-y-5">
-          <div className="card flex flex-wrap items-center gap-3">
-            <select className="input max-w-sm" value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value)}>
-              {examsList.map((e) => <option key={e.id} value={e.id}>{e.shortTitle} – {e.title}</option>)}
-            </select>
-            <button onClick={async () => { const r = await fetch('/api/admin/admit-cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate_bulk', examinationId: selectedExamId, publish: true }) }); const d = await r.json(); notify(`Generated and published ${d.created} new Admit ${d.created === 1 ? 'Card' : 'Cards'}.`); loadTab('admit-cards'); }} className="btn-gold text-xs">Auto-Assign Roll Numbers &amp; Publish</button>
-          </div>
-          <div className="card overflow-x-auto p-0">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Roll No.</th><th className="px-4 py-3">Student</th><th className="px-4 py-3">Examination</th><th className="px-4 py-3">Centre</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">PDF</th></tr></thead>
-              <tbody className="divide-y divide-ivory-200">
-                {admitList.map((ac: any) => (
-                  <tr key={ac.id}><td className="px-4 py-3 font-mono font-bold text-xs">{ac.rollNumber}</td><td className="px-4 py-3 text-xs">{ac.student?.fullName || '-'}</td><td className="px-4 py-3 text-xs">{ac.examination?.shortTitle || '-'}</td><td className="px-4 py-3 text-xs">{ac.centre?.city || 'Online'}</td><td className="px-4 py-3"><span className={ac.published ? 'badge-emerald' : 'badge-amber'}>{ac.published ? 'PUBLISHED' : 'HIDDEN'}</span></td><td className="px-4 py-3 text-right"><a href={`/api/admit-cards/${ac.id}/pdf`} className="text-xs font-bold text-gold-700 hover:underline">PDF</a></td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {tab === 'admit-cards' && (
+        <AdminAdmitCardsPanel notify={notify} role={overview?.role} />
       )}
 
       {/* CERTIFICATES */}

@@ -6,7 +6,7 @@ import { verifyRazorpaySignature } from '@/lib/payment';
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
 import { sendPaymentConfirmationEmails } from '@/lib/payment-emails';
 import { sendEmailNotification } from '@/lib/notifications';
-import { generateOrderRef, generateRollNumber, randomToken, formatDate } from '@/lib/utils';
+import { generateOrderRef, randomToken, formatDate } from '@/lib/utils';
 
 const verifySchema = z.object({
   orderRef: z.string().min(3),
@@ -148,7 +148,6 @@ export async function POST(req: Request) {
       status: 'PAID',
     }).catch(() => null);
 
-    let autoRollNumber: string | null = null;
     if (payment.registrationId && payment.registration) {
       await prisma.registration.update({
         where: { id: payment.registrationId },
@@ -159,41 +158,8 @@ export async function POST(req: Request) {
         },
       });
 
-      // Automatically generate unique Roll Number & published Admit Card on paid registration
-      const existingAdmit = await prisma.admitCard.findUnique({
-        where: { registrationId: payment.registrationId },
-      });
-      if (existingAdmit) {
-        autoRollNumber = existingAdmit.rollNumber;
-      } else {
-        const seq = (await prisma.admitCard.count({ where: { examinationId: payment.registration.examinationId } })) + 1;
-        let rollNumber = generateRollNumber(
-          payment.registration.examination.code,
-          payment.registration.classLevel,
-          seq
-        );
-        for (let i = 0; i < 10; i++) {
-          const exists = await prisma.admitCard.findUnique({ where: { rollNumber } });
-          if (!exists) break;
-          rollNumber = generateRollNumber(payment.registration.examination.code, payment.registration.classLevel, seq + i + 1);
-        }
-        const centres = await prisma.examCentre.findMany({ where: { isActive: true } });
-        const assignedCentre = centres[seq % Math.max(centres.length, 1)] || null;
-        await prisma.admitCard.create({
-          data: {
-            rollNumber,
-            registrationId: payment.registrationId,
-            studentId: payment.registration.studentId,
-            examinationId: payment.registration.examinationId,
-            centreId: assignedCentre?.id || null,
-            seatNumber: `H-${String(seq).padStart(3, '0')}`,
-            qrCodeToken: `IEQ-${payment.registration.examination.code}-${randomToken(8)}`,
-            published: true,
-          },
-        });
-        autoRollNumber = rollNumber;
-      }
-
+      // CRITICAL RULE: Registration & payment confirmation NEVER auto-issue,
+      // auto-publish, or auto-email an Admit Card. Only Super Admin releases Admit Cards.
       if (payment.registration.couponCode) {
         await prisma.coupon.updateMany({
           where: { code: payment.registration.couponCode },
@@ -208,12 +174,11 @@ export async function POST(req: Request) {
         message: [
           `Dear ${payment.registration.student.fullName},`,
           '',
-          `Congratulations! Your payment has been verified and your Olympiad registration is AUTOMATICALLY APPROVED.`,
+          `Congratulations! Your payment has been verified and your registration is CONFIRMED.`,
           '',
           `--------------------------------------------------`,
           `Unique Student ID      : ${payment.registration.student.studentUid}`,
           `Registration Number    : ${payment.registration.regNumber}`,
-          `Assigned Roll Number   : ${autoRollNumber}`,
           `Student Name           : ${payment.registration.student.fullName}`,
           `Class & Section        : Class ${payment.registration.classLevel} - ${payment.registration.section || 'A'}`,
           `School Name            : ${payment.registration.student.schoolName}`,
@@ -221,13 +186,14 @@ export async function POST(req: Request) {
           `Exam Date & Time Slot  : ${formatDate(payment.registration.examination.examDate)} | ${payment.registration.examination.examTimeSlot}`,
           `Fee Paid               : INR ${payment.amount}`,
           `Transaction Reference  : ${txnRef}`,
-          `Status                 : AUTO-APPROVED & ACTIVE`,
+          `Admit Card Status      : Not Released Yet (awaiting official Super Admin release)`,
           `--------------------------------------------------`,
+          '',
+          `Note: Your Admit Card has NOT been issued yet. Once the Super Admin officially releases Admit Cards, you will receive a separate email notification and can download it securely from your Student Dashboard.`,
           '',
           `Student Portal Login (use Email, Mobile, or Student ID ${payment.registration.student.studentUid}):`,
           `${appUrl}/login/student`,
           '',
-          `Your PDF Fee Receipt and QR-Verified Admit Card are ready inside your Student Dashboard.`,
           `For any support, contact info@theimperialexpress.com.`,
           '',
           `Warm regards,`,
@@ -247,7 +213,7 @@ export async function POST(req: Request) {
       action: 'PAYMENT_VERIFIED',
       entity: 'Payment',
       entityId: payment.id,
-      details: { orderRef: payment.orderRef, transactionRef: txnRef, amount: payment.amount, method: d.method, autoRollNumber },
+      details: { orderRef: payment.orderRef, transactionRef: txnRef, amount: payment.amount, method: d.method },
     });
 
     return NextResponse.json({
@@ -256,7 +222,8 @@ export async function POST(req: Request) {
       transactionRef: txnRef,
       orderRef: payment.orderRef,
       regNumber: payment.registration?.regNumber || null,
-      rollNumber: autoRollNumber,
+      rollNumber: null,
+      admitCardStatus: 'NOT_RELEASED',
       studentUid: payment.registration?.student.studentUid || null,
       amount: payment.amount,
     });

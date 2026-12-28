@@ -557,15 +557,35 @@ export default function SchoolDashboardPage() {
       )}
 
       {tab === 'admit-cards' && (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Roll No.</th><th className="px-4 py-3">Student</th><th className="px-4 py-3">Examination</th><th className="px-4 py-3">Published</th><th className="px-4 py-3 text-right">PDF</th></tr></thead>
-            <tbody className="divide-y divide-ivory-200">
-              {registrations.filter((r: any) => r.admitCard).map((r: any) => (
-                <tr key={r.id}><td className="px-4 py-3 font-mono font-bold text-xs">{r.admitCard.rollNumber}</td><td className="px-4 py-3">{r.student.fullName}</td><td className="px-4 py-3">{r.examination.shortTitle}</td><td className="px-4 py-3"><span className={r.admitCard.published ? 'badge-emerald' : 'badge-amber'}>{r.admitCard.published ? 'YES' : 'NO'}</span></td><td className="px-4 py-3 text-right">{r.admitCard.published && <a href={`/api/admit-cards/${r.admitCard.id}/pdf`} className="text-xs font-bold text-gold-700 hover:underline">Download</a>}</td></tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-4">
+          {registrations.some((r: any) => r.admitCard?.published) ? (
+            <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900 font-semibold">
+              Admit Cards Released: Authorized School Coordinator may view and download Admit Cards ONLY for students registered under your school below.
+            </div>
+          ) : (
+            <div className="rounded-xl border border-gold-300 bg-gold-50/60 px-4 py-3 text-xs text-imperial-900">
+              <b>Admit Cards Not Released Yet.</b> Once the Super Admin officially releases Admit Cards for your registered students, you will receive an email notification and download links will appear below.
+            </div>
+          )}
+          <div className="card overflow-x-auto p-0">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Roll No.</th><th className="px-4 py-3">Student</th><th className="px-4 py-3">Examination</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">PDF</th></tr></thead>
+              <tbody className="divide-y divide-ivory-200">
+                {registrations.map((r: any) => {
+                  const released = Boolean(r.admitCard?.published);
+                  return (
+                    <tr key={r.id}>
+                      <td className="px-4 py-3 font-mono font-bold text-xs">{released ? r.admitCard.rollNumber : '—'}</td>
+                      <td className="px-4 py-3">{r.student.fullName}</td>
+                      <td className="px-4 py-3">{r.examination.shortTitle}</td>
+                      <td className="px-4 py-3"><span className={released ? 'badge-emerald' : 'badge-amber'}>{released ? 'RELEASED' : 'NOT RELEASED YET'}</span></td>
+                      <td className="px-4 py-3 text-right">{released ? <a href={`/api/admit-cards/${r.admitCard.id}/pdf`} className="text-xs font-bold text-gold-700 hover:underline">Download</a> : <span className="text-[11px] text-imperial-400">Pending</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
