@@ -5,9 +5,20 @@ import { getAppBuildTime, getAppVersion, getContentRevisionState } from '@/lib/r
 import { getFirebaseConfigStatus } from '@/lib/firebase-rtdb';
 
 export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
 
 export async function GET() {
   const start = Date.now();
+  // Safely ensure the 9:00 PM IST background scheduler singleton is alive (never blocks or throws!)
+  try {
+    if (process.env.DISABLE_INTERNAL_SCHEDULER !== 'true') {
+      void import('@/lib/daily-backup/scheduler')
+        .then((m) => m.startDailyBackupScheduler())
+        .catch(() => {});
+    }
+  } catch {
+    // Non-fatal
+  }
   try {
     await prisma.$queryRaw`SELECT 1`;
     const [users, exams, registrations] = await Promise.all([
