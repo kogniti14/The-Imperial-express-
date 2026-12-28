@@ -91,19 +91,27 @@ export function SmartField({
 
 /**
  * Live Mandatory Requirements Completion Bar for multi-step & long registration forms.
- * Shows completed count, overall percentage bar, green completed chips, and clickable red missing chips.
+ * Shows completed count and percentage cleanly without red error styling until
+ * `showErrors` becomes true (after the user attempts to submit/continue).
  */
 export function FormCompletionBar({
   title = 'Registration Completion',
   items,
   onJump,
+  showErrors = false,
+  isItemErrorVisible,
 }: {
   title?: string;
   items: RequirementItem[];
   onJump?: (item: RequirementItem) => void;
+  showErrors?: boolean;
+  isItemErrorVisible?: (item: RequirementItem) => boolean;
 }) {
   const stats = computeCompletionStats(items);
   const allDone = stats.remaining === 0 && stats.total > 0;
+  const anyVisibleError = items.some(
+    (item) => !item.valid && (isItemErrorVisible ? isItemErrorVisible(item) : showErrors)
+  );
 
   return (
     <div
@@ -117,9 +125,9 @@ export function FormCompletionBar({
         <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-imperial-950">
           {allDone ? (
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-          ) : (
-            <AlertCircle className="h-4 w-4 text-gold-700 shrink-0" />
-          )}
+          ) : anyVisibleError ? (
+            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+          ) : null}
           <span>
             {title}: <span className={allDone ? 'text-emerald-700' : 'text-imperial-950'}>{stats.completed}/{stats.total}</span> Mandatory Requirements Completed
           </span>
@@ -135,41 +143,44 @@ export function FormCompletionBar({
         </span>
       </div>
 
-      {/* Progress Bar */}
+      {/* Progress Bar — neutral Imperial/Gold before submit attempt, emerald at 100% */}
       <div className="h-2.5 w-full overflow-hidden rounded-full bg-ivory-200">
         <div
           className={`h-full rounded-full transition-all duration-300 ${
             allDone
               ? 'bg-emerald-600'
-              : stats.percent >= 60
-                ? 'bg-gradient-to-r from-imperial-900 to-gold-500'
-                : 'bg-gradient-to-r from-rose-500 to-amber-500'
+              : 'bg-gradient-to-r from-imperial-900 to-gold-500'
           }`}
           style={{ width: `${stats.percent}%` }}
         />
       </div>
 
-      {/* Compact clickable pills showing green completed vs red remaining */}
+      {/* Compact clickable pills: neutral before submit, red ONLY after submit attempt on that item's step */}
       <div className="flex flex-wrap gap-1.5">
-        {items.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => (onJump ? onJump(item) : scrollToFieldById(item.id))}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-              item.valid
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-200'
-                : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-            }`}
-          >
-            {item.valid ? (
-              <CheckCircle2 className="h-3 w-3 shrink-0" />
-            ) : (
-              <AlertCircle className="h-3 w-3 shrink-0" />
-            )}
-            <span>{item.label}</span>
-          </button>
-        ))}
+        {items.map((item) => {
+          const showItemErr = !item.valid && (isItemErrorVisible ? isItemErrorVisible(item) : showErrors);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => (onJump ? onJump(item) : scrollToFieldById(item.id))}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                item.valid
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-200'
+                  : showItemErr
+                    ? 'bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100'
+                    : 'bg-ivory-100 text-imperial-700 border border-ivory-300 hover:border-gold-400'
+              }`}
+            >
+              {item.valid ? (
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+              ) : showItemErr ? (
+                <AlertCircle className="h-3 w-3 shrink-0" />
+              ) : null}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

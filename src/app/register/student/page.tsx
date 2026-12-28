@@ -303,6 +303,7 @@ function StudentRegisterInner() {
               title="Student Registration Completion"
               items={allRequirements}
               onJump={jumpToRequirement}
+              isItemErrorVisible={(item) => Boolean(stepAttempted[item.step ?? 0])}
             />
           )}
 
@@ -330,13 +331,13 @@ function StudentRegisterInner() {
                     <label htmlFor="stu-fullName" className="label">Student Full Name *</label>
                     <input
                       id="stu-fullName"
-                      className={getSmartInputClass(getFieldState(isValidText(form.fullName, 2), Boolean(touched.fullName), Boolean(stepAttempted[0])))}
+                      className={getSmartInputClass(getFieldState(isValidText(form.fullName, 2), false, Boolean(stepAttempted[0])))}
                       value={form.fullName}
                       onBlur={() => touch('fullName')}
                       onChange={(e) => { touch('fullName'); setForm({ ...form, fullName: e.target.value }); }}
                       placeholder="e.g. Aarav Sharma"
                     />
-                    {getFieldState(isValidText(form.fullName, 2), Boolean(touched.fullName), Boolean(stepAttempted[0])) === 'invalid' && (
+                    {getFieldState(isValidText(form.fullName, 2), false, Boolean(stepAttempted[0])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">Student Name is required.</p>
                     )}
                   </div>
@@ -345,12 +346,12 @@ function StudentRegisterInner() {
                     <input
                       id="stu-dob"
                       type="date"
-                      className={getSmartInputClass(getFieldState(Boolean(form.dateOfBirth), Boolean(touched.dateOfBirth), Boolean(stepAttempted[0])))}
+                      className={getSmartInputClass(getFieldState(Boolean(form.dateOfBirth), false, Boolean(stepAttempted[0])))}
                       value={form.dateOfBirth}
                       onBlur={() => touch('dateOfBirth')}
                       onChange={(e) => { touch('dateOfBirth'); setForm({ ...form, dateOfBirth: e.target.value }); }}
                     />
-                    {getFieldState(Boolean(form.dateOfBirth), Boolean(touched.dateOfBirth), Boolean(stepAttempted[0])) === 'invalid' && (
+                    {getFieldState(Boolean(form.dateOfBirth), false, Boolean(stepAttempted[0])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">Date of Birth is required.</p>
                     )}
                   </div>
@@ -359,12 +360,12 @@ function StudentRegisterInner() {
                     <label htmlFor="stu-parentName" className="label">Parent / Guardian Name *</label>
                     <input
                       id="stu-parentName"
-                      className={getSmartInputClass(getFieldState(isValidText(form.parentName, 2), Boolean(touched.parentName), Boolean(stepAttempted[0])))}
+                      className={getSmartInputClass(getFieldState(isValidText(form.parentName, 2), false, Boolean(stepAttempted[0])))}
                       value={form.parentName}
                       onBlur={() => touch('parentName')}
                       onChange={(e) => { touch('parentName'); setForm({ ...form, parentName: e.target.value }); }}
                     />
-                    {getFieldState(isValidText(form.parentName, 2), Boolean(touched.parentName), Boolean(stepAttempted[0])) === 'invalid' && (
+                    {getFieldState(isValidText(form.parentName, 2), false, Boolean(stepAttempted[0])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">Parent / Guardian Name is required.</p>
                     )}
                   </div>
@@ -375,12 +376,12 @@ function StudentRegisterInner() {
                       maxLength={10}
                       inputMode="numeric"
                       placeholder="10-digit mobile"
-                      className={getSmartInputClass(getFieldState(isValidIndianMobile(form.parentMobile), Boolean(touched.parentMobile), Boolean(stepAttempted[0])))}
+                      className={getSmartInputClass(getFieldState(isValidIndianMobile(form.parentMobile), false, Boolean(stepAttempted[0])))}
                       value={form.parentMobile}
                       onBlur={() => touch('parentMobile')}
                       onChange={(e) => { touch('parentMobile'); setForm({ ...form, parentMobile: e.target.value.replace(/\D/g, '').slice(0, 10) }); }}
                     />
-                    {getFieldState(isValidIndianMobile(form.parentMobile), Boolean(touched.parentMobile), Boolean(stepAttempted[0])) === 'invalid' && (
+                    {getFieldState(isValidIndianMobile(form.parentMobile), false, Boolean(stepAttempted[0])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">Please enter a valid 10-digit Indian mobile number.</p>
                     )}
                   </div>
@@ -389,12 +390,12 @@ function StudentRegisterInner() {
                     <input
                       id="stu-email"
                       type="email"
-                      className={getSmartInputClass(getFieldState(isValidEmail(form.email), Boolean(touched.email), Boolean(stepAttempted[0])))}
+                      className={getSmartInputClass(getFieldState(isValidEmail(form.email), false, Boolean(stepAttempted[0])))}
                       value={form.email}
                       onBlur={() => touch('email')}
                       onChange={(e) => { touch('email'); setForm({ ...form, email: e.target.value }); }}
                     />
-                    {getFieldState(isValidEmail(form.email), Boolean(touched.email), Boolean(stepAttempted[0])) === 'invalid' && (
+                    {getFieldState(isValidEmail(form.email), false, Boolean(stepAttempted[0])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">Please enter a valid email address.</p>
                     )}
                   </div>
@@ -538,12 +539,12 @@ function StudentRegisterInner() {
                     <label htmlFor="stu-schoolName" className="label">School Name *</label>
                     <input
                       id="stu-schoolName"
-                      className={getSmartInputClass(getFieldState(isValidText(form.schoolName, 2), Boolean(touched.schoolName), Boolean(stepAttempted[1])))}
+                      className={getSmartInputClass(getFieldState(isValidText(form.schoolName, 2), false, Boolean(stepAttempted[1])))}
                       value={form.schoolName}
                       onBlur={() => touch('schoolName')}
                       onChange={(e) => { touch('schoolName'); setForm({ ...form, schoolName: e.target.value }); }}
                     />
-                    {getFieldState(isValidText(form.schoolName, 2), Boolean(touched.schoolName), Boolean(stepAttempted[1])) === 'invalid' && (
+                    {getFieldState(isValidText(form.schoolName, 2), false, Boolean(stepAttempted[1])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">School Name is required.</p>
                     )}
                   </div>
@@ -553,12 +554,12 @@ function StudentRegisterInner() {
                   <label htmlFor="stu-schoolAddress" className="label">School Address *</label>
                   <input
                     id="stu-schoolAddress"
-                    className={getSmartInputClass(getFieldState(isValidText(form.schoolAddress, 3), Boolean(touched.schoolAddress), Boolean(stepAttempted[1])))}
+                    className={getSmartInputClass(getFieldState(isValidText(form.schoolAddress, 3), false, Boolean(stepAttempted[1])))}
                     value={form.schoolAddress}
                     onBlur={() => touch('schoolAddress')}
                     onChange={(e) => { touch('schoolAddress'); setForm({ ...form, schoolAddress: e.target.value }); }}
                   />
-                  {getFieldState(isValidText(form.schoolAddress, 3), Boolean(touched.schoolAddress), Boolean(stepAttempted[1])) === 'invalid' && (
+                  {getFieldState(isValidText(form.schoolAddress, 3), false, Boolean(stepAttempted[1])) === 'invalid' && (
                     <p className="mt-1 text-[11px] font-semibold text-rose-700">School Address is required.</p>
                   )}
                 </div>
@@ -567,12 +568,12 @@ function StudentRegisterInner() {
                     <label htmlFor="stu-city" className="label">City *</label>
                     <input
                       id="stu-city"
-                      className={getSmartInputClass(getFieldState(isValidText(form.city, 2), Boolean(touched.city), Boolean(stepAttempted[1])))}
+                      className={getSmartInputClass(getFieldState(isValidText(form.city, 2), false, Boolean(stepAttempted[1])))}
                       value={form.city}
                       onBlur={() => touch('city')}
                       onChange={(e) => { touch('city'); setForm({ ...form, city: e.target.value }); }}
                     />
-                    {getFieldState(isValidText(form.city, 2), Boolean(touched.city), Boolean(stepAttempted[1])) === 'invalid' && (
+                    {getFieldState(isValidText(form.city, 2), false, Boolean(stepAttempted[1])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">City is required.</p>
                     )}
                   </div>
@@ -583,12 +584,12 @@ function StudentRegisterInner() {
                       id="stu-pinCode"
                       maxLength={6}
                       inputMode="numeric"
-                      className={getSmartInputClass(getFieldState(isValidPinCode(form.pinCode), Boolean(touched.pinCode), Boolean(stepAttempted[1])))}
+                      className={getSmartInputClass(getFieldState(isValidPinCode(form.pinCode), false, Boolean(stepAttempted[1])))}
                       value={form.pinCode}
                       onBlur={() => touch('pinCode')}
                       onChange={(e) => { touch('pinCode'); setForm({ ...form, pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) }); }}
                     />
-                    {getFieldState(isValidPinCode(form.pinCode), Boolean(touched.pinCode), Boolean(stepAttempted[1])) === 'invalid' && (
+                    {getFieldState(isValidPinCode(form.pinCode), false, Boolean(stepAttempted[1])) === 'invalid' && (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">Please enter a valid 6-digit PIN code.</p>
                     )}
                   </div>
@@ -699,7 +700,15 @@ function StudentRegisterInner() {
                 </div>
 
                 {/* B. Separate Mandatory Parent/Guardian Consent (for Students Below 18 Years) */}
-                <div className="rounded-xl border border-gold-300 bg-ivory-50/90 p-4 space-y-3">
+                <div
+                  className={`rounded-xl border p-4 space-y-3 transition ${
+                    form.parentConsent
+                      ? 'border-emerald-400 bg-emerald-50/30'
+                      : stepAttempted[3]
+                        ? 'border-rose-500 bg-rose-50/70'
+                        : 'border-gold-300 bg-ivory-50/90'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-widest text-imperial-800">
                       B. Parent / Guardian Consent (Students Below 18 Years) *
@@ -725,6 +734,11 @@ function StudentRegisterInner() {
                     />
                     <span>{GUARDIAN_CONSENT_TEXT}</span>
                   </label>
+                  {!form.parentConsent && stepAttempted[3] && (
+                    <p role="alert" className="text-[11px] font-semibold text-rose-700">
+                      Parent / Guardian consent is required for students below 18 years.
+                    </p>
+                  )}
                 </div>
 
                 {/* C. Separate Optional Promotional Permission (Never Required for Registration) */}
