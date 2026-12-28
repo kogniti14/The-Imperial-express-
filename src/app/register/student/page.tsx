@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, Suspense } from 'react';
+import React, { useEffect, useMemo, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { PublicLayout } from '@/components/PublicLayout';
@@ -12,6 +12,21 @@ import {
 import { INDIAN_STATES, SCHOOL_BOARDS, formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
+import {
+  FormCompletionBar,
+  PendingRequirementsBanner,
+  getSmartInputClass,
+} from '@/components/SmartValidation';
+import {
+  getFieldState,
+  isValidEmail,
+  isValidIndianMobile,
+  isValidPinCode,
+  isValidText,
+  scrollToFieldById,
+  scrollToFirstMissing,
+  type RequirementItem,
+} from '@/lib/smart-validation';
 import {
   CURRENT_POLICY_VERSION,
   GUARDIAN_CONSENT_ERROR,
@@ -56,6 +71,9 @@ function StudentRegisterInner() {
   const [policyError, setPolicyError] = useState(false);
   const [guardianRelationship, setGuardianRelationship] = useState('Father');
   const [promotionalPermission, setPromotionalPermission] = useState(false);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [stepAttempted, setStepAttempted] = useState<Record<number, boolean>>({});
+  const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
 
   const [form, setForm] = useState({
     fullName: '',
@@ -122,6 +140,37 @@ function StudentRegisterInner() {
   const discount = couponState?.valid ? couponState.discountAmount : 0;
   const finalFee = Math.max(0, baseFee - discount);
 
+  // Live smart mandatory requirements across all steps
+  const allRequirements: RequirementItem[] = useMemo(() => {
+    const elig = selectedExam ? safeJsonParse<string[]>(selectedExam.eligibleClasses, []) : [];
+    const examValid = Boolean(selectedExam && (!elig.length || elig.includes(form.currentClass)));
+    return [
+      { id: 'stu-photo', label: 'Passport Photo', valid: Boolean(form.photoDataUri), error: "Please upload the student's passport-size photograph.", step: 0 },
+      { id: 'stu-fullName', label: 'Student Name', valid: isValidText(form.fullName, 2), error: 'Student Name is required.', step: 0 },
+      { id: 'stu-dob', label: 'Date of Birth', valid: Boolean(form.dateOfBirth), error: 'Student Date of Birth is required.', step: 0 },
+      { id: 'stu-parentName', label: 'Parent Name', valid: isValidText(form.parentName, 2), error: 'Parent / Guardian Name is required.', step: 0 },
+      { id: 'stu-parentMobile', label: 'Mobile Number', valid: isValidIndianMobile(form.parentMobile), error: 'Please enter a valid 10-digit Indian mobile number.', step: 0 },
+      { id: 'stu-email', label: 'Email Address', valid: isValidEmail(form.email), error: 'Please enter a valid email address.', step: 0 },
+      { id: 'stu-guardianConsent', label: 'Guardian Consent', valid: Boolean(form.parentConsent), error: GUARDIAN_CONSENT_ERROR, step: 0 },
+      { id: 'stu-schoolName', label: 'School Name', valid: isValidText(form.schoolName, 2), error: 'School Name is required.', step: 1 },
+      { id: 'stu-schoolAddress', label: 'School Address', valid: isValidText(form.schoolAddress, 3), error: 'School Address is required.', step: 1 },
+      { id: 'stu-city', label: 'City', valid: isValidText(form.city, 2), error: 'City is required.', step: 1 },
+      { id: 'stu-pinCode', label: 'PIN Code', valid: isValidPinCode(form.pinCode), error: 'Please enter a valid 6-digit PIN code.', step: 1 },
+      { id: 'stu-exam', label: 'Select Exam', valid: examValid, error: 'Please select an eligible examination.', step: 2 },
+      { id: 'student-policy-acceptance', label: 'Policy Acceptance', valid: Boolean(policyAccepted), error: 'Please accept all required policies.', step: 3 },
+    ];
+  }, [form, selectedExam, policyAccepted]);
+
+  const currentStepMissing = allRequirements.filter((r) => r.step === step && !r.valid);
+  const jumpToRequirement = (item: RequirementItem) => {
+    if (typeof item.step === 'number' && item.step !== step && step < 4) {
+      setStep(item.step);
+      setTimeout(() => scrollToFieldById(item.id), 120);
+    } else {
+      scrollToFieldById(item.id);
+    }
+  };
+
   async function applyCoupon() {
     setError(null);
     if (!form.couponCode.trim()) return;
@@ -140,40 +189,29 @@ function StudentRegisterInner() {
 
   function validateStep(): boolean {
     setError(null);
-    if (step === 0) {
-      if (!form.photoDataUri) { setError('Passport Size Photograph is Required.'); return false; }
-      if (form.fullName.trim().length < 2) { setError('Enter student full name.'); return false; }
-      if (!form.dateOfBirth) { setError('Select student date of birth.'); return false; }
-      if (form.parentName.trim().length < 2) { setError('Enter parent/guardian name.'); return false; }
-      if (!/^[6-9]\d{9}$/.test(form.parentMobile.replace(/\D/g, '').slice(-10))) { setError('Enter a valid 10-digit Indian mobile number.'); return false; }
-      if (!form.email.includes('@')) { setError('Enter a valid email address.'); return false; }
-      if (form.password && form.password.length < 6) { setError('Password must be at least 6 characters.'); return false; }
-      if (!form.parentConsent) { setError('Please confirm parental/guardian consent for registration.'); return false; }
+    setStepAttempted((a) => ({ ...a, [step]: true }));
+    const stepMissing = allRequirements.filter((r) => r.step === step && !r.valid);
+    if (step === 0 && form.password && form.password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      scrollToFieldById('stu-password');
+      return false;
     }
-    if (step === 1) {
-      if (!form.schoolName.trim() || !form.schoolAddress.trim() || !form.city.trim()) { setError('Complete all school & address fields.'); return false; }
-      if (!/^\d{6}$/.test(form.pinCode)) { setError('Enter a valid 6-digit PIN code.'); return false; }
-    }
-    if (step === 2) {
-      if (!selectedExam) { setError('Select an examination.'); return false; }
-      const elig = safeJsonParse<string[]>(selectedExam.eligibleClasses, []);
-      if (elig.length && !elig.includes(form.currentClass)) {
-        setError(`Class ${form.currentClass} is not eligible for ${selectedExam.shortTitle}.`);
-        return false;
-      }
+    if (stepMissing.length > 0) {
+      setError(stepMissing[0].error);
+      scrollToFirstMissing(stepMissing);
+      return false;
     }
     return true;
   }
 
   async function initiateAndPay(outcome: 'SUCCESS' | 'FAILED') {
     setError(null);
-    if (!form.parentConsent) {
-      setError(GUARDIAN_CONSENT_ERROR);
-      return;
-    }
-    if (!policyAccepted) {
-      setPolicyError(true);
-      setError(POLICY_VALIDATION_ERROR);
+    setStepAttempted((a) => ({ ...a, 0: true, 1: true, 2: true, 3: true }));
+    const missingAll = allRequirements.filter((r) => !r.valid);
+    if (missingAll.length > 0) {
+      if (!policyAccepted) setPolicyError(true);
+      setError(missingAll[0].error);
+      jumpToRequirement(missingAll[0]);
       return;
     }
     setPolicyError(false);
@@ -260,6 +298,22 @@ function StudentRegisterInner() {
             ))}
           </div>
 
+          {step < 4 && (
+            <FormCompletionBar
+              title="Student Registration Completion"
+              items={allRequirements}
+              onJump={jumpToRequirement}
+            />
+          )}
+
+          {step < 4 && stepAttempted[step] && currentStepMissing.length > 0 && (
+            <PendingRequirementsBanner
+              missing={currentStepMissing}
+              heading={`Step ${step + 1} incomplete — please fix the highlighted field(s):`}
+              onJump={jumpToRequirement}
+            />
+          )}
+
           {error && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 flex items-center gap-3 text-sm text-rose-800">
               <AlertCircle className="h-5 w-5 shrink-0" /> {error}
@@ -272,27 +326,114 @@ function StudentRegisterInner() {
               <div className="space-y-5">
                 <h2 className="font-serif text-2xl font-bold text-imperial-950">Step 1: Personal Information</h2>
                 <div className="grid sm:grid-cols-2 gap-4">
-                  <div><label className="label">Student Full Name *</label><input className="input" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="e.g. Aarav Sharma" /></div>
-                  <div><label className="label">Date of Birth *</label><input type="date" className="input" value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} /></div>
+                  <div>
+                    <label htmlFor="stu-fullName" className="label">Student Full Name *</label>
+                    <input
+                      id="stu-fullName"
+                      className={getSmartInputClass(getFieldState(isValidText(form.fullName, 2), Boolean(touched.fullName), Boolean(stepAttempted[0])))}
+                      value={form.fullName}
+                      onBlur={() => touch('fullName')}
+                      onChange={(e) => { touch('fullName'); setForm({ ...form, fullName: e.target.value }); }}
+                      placeholder="e.g. Aarav Sharma"
+                    />
+                    {getFieldState(isValidText(form.fullName, 2), Boolean(touched.fullName), Boolean(stepAttempted[0])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">Student Name is required.</p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="stu-dob" className="label">Date of Birth *</label>
+                    <input
+                      id="stu-dob"
+                      type="date"
+                      className={getSmartInputClass(getFieldState(Boolean(form.dateOfBirth), Boolean(touched.dateOfBirth), Boolean(stepAttempted[0])))}
+                      value={form.dateOfBirth}
+                      onBlur={() => touch('dateOfBirth')}
+                      onChange={(e) => { touch('dateOfBirth'); setForm({ ...form, dateOfBirth: e.target.value }); }}
+                    />
+                    {getFieldState(Boolean(form.dateOfBirth), Boolean(touched.dateOfBirth), Boolean(stepAttempted[0])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">Date of Birth is required.</p>
+                    )}
+                  </div>
                   <div><label className="label">Gender *</label><select className="input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}><option>Male</option><option>Female</option><option>Other</option><option>Prefer not to say</option></select></div>
-                  <div><label className="label">Parent / Guardian Name *</label><input className="input" value={form.parentName} onChange={(e) => setForm({ ...form, parentName: e.target.value })} /></div>
-                  <div><label className="label">Parent Mobile Number *</label><input className="input" maxLength={10} placeholder="10-digit mobile" value={form.parentMobile} onChange={(e) => setForm({ ...form, parentMobile: e.target.value })} /></div>
-                  <div><label className="label">Email Address *</label><input type="email" className="input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-                  <div className="sm:col-span-2">
+                  <div>
+                    <label htmlFor="stu-parentName" className="label">Parent / Guardian Name *</label>
+                    <input
+                      id="stu-parentName"
+                      className={getSmartInputClass(getFieldState(isValidText(form.parentName, 2), Boolean(touched.parentName), Boolean(stepAttempted[0])))}
+                      value={form.parentName}
+                      onBlur={() => touch('parentName')}
+                      onChange={(e) => { touch('parentName'); setForm({ ...form, parentName: e.target.value }); }}
+                    />
+                    {getFieldState(isValidText(form.parentName, 2), Boolean(touched.parentName), Boolean(stepAttempted[0])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">Parent / Guardian Name is required.</p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="stu-parentMobile" className="label">Parent Mobile Number *</label>
+                    <input
+                      id="stu-parentMobile"
+                      maxLength={10}
+                      inputMode="numeric"
+                      placeholder="10-digit mobile"
+                      className={getSmartInputClass(getFieldState(isValidIndianMobile(form.parentMobile), Boolean(touched.parentMobile), Boolean(stepAttempted[0])))}
+                      value={form.parentMobile}
+                      onBlur={() => touch('parentMobile')}
+                      onChange={(e) => { touch('parentMobile'); setForm({ ...form, parentMobile: e.target.value.replace(/\D/g, '').slice(0, 10) }); }}
+                    />
+                    {getFieldState(isValidIndianMobile(form.parentMobile), Boolean(touched.parentMobile), Boolean(stepAttempted[0])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">Please enter a valid 10-digit Indian mobile number.</p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="stu-email" className="label">Email Address *</label>
+                    <input
+                      id="stu-email"
+                      type="email"
+                      className={getSmartInputClass(getFieldState(isValidEmail(form.email), Boolean(touched.email), Boolean(stepAttempted[0])))}
+                      value={form.email}
+                      onBlur={() => touch('email')}
+                      onChange={(e) => { touch('email'); setForm({ ...form, email: e.target.value }); }}
+                    />
+                    {getFieldState(isValidEmail(form.email), Boolean(touched.email), Boolean(stepAttempted[0])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">Please enter a valid email address.</p>
+                    )}
+                  </div>
+                  <div
+                    id="stu-photo"
+                    className={`sm:col-span-2 rounded-xl border p-3 transition ${
+                      form.photoDataUri
+                        ? 'border-emerald-400 bg-emerald-50/30'
+                        : stepAttempted[0]
+                          ? 'border-rose-400 bg-rose-50/60'
+                          : 'border-transparent p-0'
+                    }`}
+                  >
                     <PassportPhotoUploader
                       value={form.photoDataUri}
                       onChange={(uri) => setForm((f) => ({ ...f, photoDataUri: uri }))}
                       required
                     />
+                    {!form.photoDataUri && stepAttempted[0] && (
+                      <p className="mt-1.5 text-[11px] font-semibold text-rose-700">Please upload the student&apos;s passport-size photograph.</p>
+                    )}
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="label">Create Student Dashboard Password (Optional)</label>
-                    <input type="password" className="input" placeholder="Min 6 chars (leave blank for default IE@last6digits)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                    <label htmlFor="stu-password" className="label">Create Student Dashboard Password (Optional)</label>
+                    <input id="stu-password" type="password" className="input" placeholder="Min 6 chars (leave blank for default IE@last6digits)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
                   </div>
                 </div>
-                <label className="flex items-start gap-2.5 rounded-xl bg-ivory-100 border border-ivory-300 p-3.5 text-xs text-imperial-700 cursor-pointer">
-                  <input type="checkbox" className="mt-0.5 accent-imperial-900" checked={form.parentConsent} onChange={(e) => setForm({ ...form, parentConsent: e.target.checked })} />
-                  <span>I confirm that I am the parent/guardian (or registering with explicit parental consent) and agree to the <Link href="/privacy" className="underline font-semibold">Privacy Policy</Link> &amp; minor data safeguards.</span>
+                <label
+                  id="stu-guardianConsent"
+                  className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-xs cursor-pointer transition ${
+                    form.parentConsent
+                      ? 'border-emerald-400 bg-emerald-50/40 text-emerald-900'
+                      : stepAttempted[0]
+                        ? 'border-rose-400 bg-rose-50/70 text-rose-900'
+                        : 'border-ivory-300 bg-ivory-100 text-imperial-700'
+                  }`}
+                >
+                  <input type="checkbox" className="mt-0.5 accent-imperial-900 h-4 w-4 shrink-0" checked={form.parentConsent} onChange={(e) => setForm({ ...form, parentConsent: e.target.checked })} />
+                  <span>I confirm that I am the parent/guardian (or registering with explicit parental consent) and agree to the <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="underline font-semibold">Privacy Policy</Link> &amp; minor data safeguards.</span>
                 </label>
               </div>
             )}
@@ -393,14 +534,64 @@ function StudentRegisterInner() {
                   <div><label className="label">Academic Session</label><input className="input" readOnly value={form.academicSession} /></div>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-4">
-                  <div><label className="label">School Name *</label><input className="input" value={form.schoolName} onChange={(e) => setForm({ ...form, schoolName: e.target.value })} /></div>
+                  <div>
+                    <label htmlFor="stu-schoolName" className="label">School Name *</label>
+                    <input
+                      id="stu-schoolName"
+                      className={getSmartInputClass(getFieldState(isValidText(form.schoolName, 2), Boolean(touched.schoolName), Boolean(stepAttempted[1])))}
+                      value={form.schoolName}
+                      onBlur={() => touch('schoolName')}
+                      onChange={(e) => { touch('schoolName'); setForm({ ...form, schoolName: e.target.value }); }}
+                    />
+                    {getFieldState(isValidText(form.schoolName, 2), Boolean(touched.schoolName), Boolean(stepAttempted[1])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">School Name is required.</p>
+                    )}
+                  </div>
                   <div><label className="label">Board *</label><select className="input" value={form.board} onChange={(e) => setForm({ ...form, board: e.target.value })}>{SCHOOL_BOARDS.map((b) => <option key={b}>{b}</option>)}</select></div>
                 </div>
-                <div><label className="label">School Address *</label><input className="input" value={form.schoolAddress} onChange={(e) => setForm({ ...form, schoolAddress: e.target.value })} /></div>
+                <div>
+                  <label htmlFor="stu-schoolAddress" className="label">School Address *</label>
+                  <input
+                    id="stu-schoolAddress"
+                    className={getSmartInputClass(getFieldState(isValidText(form.schoolAddress, 3), Boolean(touched.schoolAddress), Boolean(stepAttempted[1])))}
+                    value={form.schoolAddress}
+                    onBlur={() => touch('schoolAddress')}
+                    onChange={(e) => { touch('schoolAddress'); setForm({ ...form, schoolAddress: e.target.value }); }}
+                  />
+                  {getFieldState(isValidText(form.schoolAddress, 3), Boolean(touched.schoolAddress), Boolean(stepAttempted[1])) === 'invalid' && (
+                    <p className="mt-1 text-[11px] font-semibold text-rose-700">School Address is required.</p>
+                  )}
+                </div>
                 <div className="grid sm:grid-cols-3 gap-4">
-                  <div><label className="label">City *</label><input className="input" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
+                  <div>
+                    <label htmlFor="stu-city" className="label">City *</label>
+                    <input
+                      id="stu-city"
+                      className={getSmartInputClass(getFieldState(isValidText(form.city, 2), Boolean(touched.city), Boolean(stepAttempted[1])))}
+                      value={form.city}
+                      onBlur={() => touch('city')}
+                      onChange={(e) => { touch('city'); setForm({ ...form, city: e.target.value }); }}
+                    />
+                    {getFieldState(isValidText(form.city, 2), Boolean(touched.city), Boolean(stepAttempted[1])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">City is required.</p>
+                    )}
+                  </div>
                   <div><label className="label">State *</label><select className="input" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })}>{INDIAN_STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
-                  <div><label className="label">PIN Code *</label><input className="input" maxLength={6} value={form.pinCode} onChange={(e) => setForm({ ...form, pinCode: e.target.value })} /></div>
+                  <div>
+                    <label htmlFor="stu-pinCode" className="label">PIN Code *</label>
+                    <input
+                      id="stu-pinCode"
+                      maxLength={6}
+                      inputMode="numeric"
+                      className={getSmartInputClass(getFieldState(isValidPinCode(form.pinCode), Boolean(touched.pinCode), Boolean(stepAttempted[1])))}
+                      value={form.pinCode}
+                      onBlur={() => touch('pinCode')}
+                      onChange={(e) => { touch('pinCode'); setForm({ ...form, pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) }); }}
+                    />
+                    {getFieldState(isValidPinCode(form.pinCode), Boolean(touched.pinCode), Boolean(stepAttempted[1])) === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">Please enter a valid 6-digit PIN code.</p>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

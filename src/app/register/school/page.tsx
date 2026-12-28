@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { PublicLayout } from '@/components/PublicLayout';
 import { PageHero } from '@/components/PageHero';
@@ -15,6 +15,18 @@ import {
 import { Building2, CheckCircle2, AlertCircle, Camera, FileText, Upload, Trash2, ShieldCheck } from 'lucide-react';
 import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
 import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
+import { FormCompletionBar, PendingRequirementsBanner, getSmartInputClass } from '@/components/SmartValidation';
+import {
+  getFieldState,
+  isValidEmail,
+  isValidIndianMobile,
+  isValidPinCode,
+  isValidText,
+  isValidUdise,
+  isValidYear,
+  scrollToFirstMissing,
+  type RequirementItem,
+} from '@/lib/smart-validation';
 import { CURRENT_POLICY_VERSION, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 
 /** Compress high-res camera images smoothly to clean JPEG (~1000px max edge) so uploads are fast & persistent in Cloud Vault! */
@@ -91,10 +103,54 @@ export default function SchoolRegisterPage() {
   const [logoDataUri, setLogoDataUri] = useState('');
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [policyError, setPolicyError] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }));
   const [udiseCheck, setUdiseCheck] = useState<{ checking?: boolean; ok?: boolean; msg?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<any>(null);
+
+  const schoolRequirements: RequirementItem[] = useMemo(() => {
+    const reqPhotos = SCHOOL_PHOTO_SLOTS.filter((s) => s.required);
+    const reqDocs = SCHOOL_DOC_SLOTS.filter((s) => s.required);
+    return [
+      { id: 'sch-name', label: 'School Name', valid: isValidText(form.schoolName, 3), error: 'School Name is required.' },
+      { id: 'sch-udise', label: 'UDISE Code', valid: isValidUdise(form.udiseCode) && udiseCheck?.ok !== false, error: 'Please enter a valid unique 11-digit UDISE Code.' },
+      { id: 'sch-regCode', label: 'Reg Code', valid: isValidText(form.registrationCode, 3), error: 'School Registration / Recognition Code is required.' },
+      { id: 'sch-year', label: 'Year Est.', valid: isValidYear(form.yearEstablished), error: 'Please enter a valid Year of Establishment.' },
+      { id: 'sch-address', label: 'Address', valid: isValidText(form.schoolAddress, 5), error: 'Full school address is required.' },
+      { id: 'sch-district', label: 'District', valid: isValidText(form.district, 2), error: 'District is required.' },
+      { id: 'sch-block', label: 'Block', valid: isValidText(form.block, 2), error: 'Block is required.' },
+      { id: 'sch-city', label: 'City', valid: isValidText(form.city, 2), error: 'City / Town is required.' },
+      { id: 'sch-pin', label: 'PIN Code', valid: isValidPinCode(form.pinCode), error: 'Please enter a valid 6-digit PIN code.' },
+      { id: 'sch-email', label: 'School Email', valid: isValidEmail(form.schoolEmail), error: 'Please enter a valid official school email address.' },
+      { id: 'sch-phone', label: 'School Phone', valid: isValidIndianMobile(form.schoolContactNumber), error: 'Please enter a valid 10-digit school contact number.' },
+      { id: 'sch-principal', label: 'Principal', valid: isValidText(form.principalName, 2), error: 'Principal / Headmaster Name is required.' },
+      { id: 'sch-principalPhone', label: 'Principal Phone', valid: isValidIndianMobile(form.principalContact), error: 'Please enter a valid 10-digit Principal contact number.' },
+      { id: 'sch-coord', label: 'Coordinator', valid: isValidText(form.coordinatorName, 2), error: 'Authorised Coordinator Name is required.' },
+      { id: 'sch-coordEmail', label: 'Coord Email', valid: isValidEmail(form.coordinatorEmail), error: 'Please enter a valid Coordinator email address.' },
+      { id: 'sch-coordPhone', label: 'Coord Phone', valid: isValidIndianMobile(form.coordinatorContact), error: 'Please enter a valid 10-digit Coordinator contact number.' },
+      { id: 'sch-password', label: 'Password', valid: form.password.length >= 6, error: 'Create a portal password (min 6 characters).' },
+      { id: 'sch-logo', label: 'School Logo', valid: Boolean(logoDataUri), error: 'School Logo is mandatory.' },
+      ...reqPhotos.map((slot) => ({
+        id: `sch-photo-${slot.key}`,
+        label: slot.label.replace(' Photograph', ''),
+        valid: Boolean(photos[slot.key]),
+        error: `Please upload ${slot.label}.`,
+      })),
+      ...reqDocs.map((slot) => ({
+        id: `sch-doc-${slot.key}`,
+        label: slot.label.replace('School ', '').replace(' / Recognition Certificate', ' Cert').replace(' Authorization Letter', ' Letter'),
+        valid: Boolean(documents[slot.key]?.dataUri),
+        error: `Please upload ${slot.label}.`,
+      })),
+      { id: 'school-policy-acceptance', label: 'Policy Acceptance', valid: Boolean(policyAccepted), error: 'Please accept all required policies.' },
+    ];
+  }, [form, udiseCheck, logoDataUri, photos, documents, policyAccepted]);
+
+  const schoolMissing = schoolRequirements.filter((r) => !r.valid);
+  const fState = (valid: boolean, key: string) => getFieldState(valid, Boolean(touched[key]), submitAttempted);
 
   // Live 11-digit UDISE format + duplicate check
   useEffect(() => {
@@ -161,36 +217,11 @@ export default function SchoolRegisterPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!/^\d{11}$/.test(form.udiseCode.trim())) {
-      setError('UDISE Code must be exactly 11 numeric digits.');
-      return;
-    }
-    if (udiseCheck?.ok === false) {
-      setError(udiseCheck.msg || 'Invalid or duplicate UDISE Code.');
-      return;
-    }
-    if (!logoDataUri || !logoDataUri.trim()) {
-      setError(
-        "Uploading your school's official logo is mandatory. This logo will automatically appear alongside THE IMPERIAL EXPRESS branding on all applicable documents issued to your school's students."
-      );
-      return;
-    }
-    for (const slot of SCHOOL_PHOTO_SLOTS.filter((s) => s.required)) {
-      if (!photos[slot.key]) {
-        setError(`Mandatory photograph missing: ${slot.label}.`);
-        return;
-      }
-    }
-    for (const slot of SCHOOL_DOC_SLOTS.filter((s) => s.required)) {
-      if (!documents[slot.key]?.dataUri) {
-        setError(`Mandatory document missing: ${slot.label}.`);
-        return;
-      }
-    }
-
-    if (!policyAccepted) {
-      setPolicyError(true);
-      setError(POLICY_VALIDATION_ERROR);
+    setSubmitAttempted(true);
+    if (schoolMissing.length > 0) {
+      if (!policyAccepted) setPolicyError(true);
+      setError(schoolMissing[0].error);
+      scrollToFirstMissing(schoolMissing);
       return;
     }
     setPolicyError(false);
@@ -247,7 +278,16 @@ export default function SchoolRegisterPage() {
               </div>
             </div>
           ) : (
-            <form onSubmit={submit} className="space-y-6">
+            <form onSubmit={submit} noValidate className="space-y-6">
+              <FormCompletionBar title="School Registration Completion" items={schoolRequirements} />
+
+              {submitAttempted && schoolMissing.length > 0 && (
+                <PendingRequirementsBanner
+                  missing={schoolMissing}
+                  heading="Please complete the following mandatory school registration requirements:"
+                />
+              )}
+
               {error && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800 flex items-center gap-2 sticky top-20 z-20 shadow">
                   <AlertCircle className="h-4 w-4 shrink-0" /> {error}
@@ -266,33 +306,41 @@ export default function SchoolRegisterPage() {
 
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div className="sm:col-span-2 lg:col-span-3">
-                    <label className="label">School Name *</label>
-                    <input required className="input" value={form.schoolName} onChange={(e) => setForm({ ...form, schoolName: e.target.value })} />
+                    <label htmlFor="sch-name" className="label">School Name *</label>
+                    <input id="sch-name" required className={getSmartInputClass(fState(isValidText(form.schoolName, 3), 'schoolName'))} value={form.schoolName} onBlur={() => touch('schoolName')} onChange={(e) => { touch('schoolName'); setForm({ ...form, schoolName: e.target.value }); }} />
+                    {fState(isValidText(form.schoolName, 3), 'schoolName') === 'invalid' && <p className="mt-1 text-[11px] font-semibold text-rose-700">School Name is required.</p>}
                   </div>
                   <div>
-                    <label className="label">UDISE Code (11 Digits) *</label>
+                    <label htmlFor="sch-udise" className="label">UDISE Code (11 Digits) *</label>
                     <input
+                      id="sch-udise"
                       required
                       maxLength={11}
                       inputMode="numeric"
-                      className="input font-mono"
+                      className={getSmartInputClass(fState(isValidUdise(form.udiseCode) && udiseCheck?.ok !== false, 'udiseCode'), 'font-mono')}
                       placeholder="e.g. 07080102345"
                       value={form.udiseCode}
-                      onChange={(e) => setForm({ ...form, udiseCode: e.target.value.replace(/\D/g, '').slice(0, 11) })}
+                      onBlur={() => touch('udiseCode')}
+                      onChange={(e) => { touch('udiseCode'); setForm({ ...form, udiseCode: e.target.value.replace(/\D/g, '').slice(0, 11) }); }}
                     />
                     {udiseCheck && (
                       <div className={`text-[10px] mt-1 font-semibold ${udiseCheck.ok ? 'text-emerald-700' : udiseCheck.checking ? 'text-imperial-500' : 'text-rose-700'}`}>
                         {udiseCheck.msg}
                       </div>
                     )}
+                    {!udiseCheck && fState(isValidUdise(form.udiseCode), 'udiseCode') === 'invalid' && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">Please enter a valid 11-digit UDISE Code.</p>
+                    )}
                   </div>
                   <div>
-                    <label className="label">School Registration / Recognition Code *</label>
-                    <input required className="input font-mono" placeholder="Official reg. number" value={form.registrationCode} onChange={(e) => setForm({ ...form, registrationCode: e.target.value })} />
+                    <label htmlFor="sch-regCode" className="label">School Registration / Recognition Code *</label>
+                    <input id="sch-regCode" required className={getSmartInputClass(fState(isValidText(form.registrationCode, 3), 'registrationCode'), 'font-mono')} placeholder="Official reg. number" value={form.registrationCode} onBlur={() => touch('registrationCode')} onChange={(e) => { touch('registrationCode'); setForm({ ...form, registrationCode: e.target.value }); }} />
+                    {fState(isValidText(form.registrationCode, 3), 'registrationCode') === 'invalid' && <p className="mt-1 text-[11px] font-semibold text-rose-700">Registration Code is required.</p>}
                   </div>
                   <div>
-                    <label className="label">Year of Establishment *</label>
-                    <input required type="number" min={1800} max={new Date().getFullYear()} className="input" placeholder="e.g. 1998" value={form.yearEstablished} onChange={(e) => setForm({ ...form, yearEstablished: e.target.value })} />
+                    <label htmlFor="sch-year" className="label">Year of Establishment *</label>
+                    <input id="sch-year" required type="number" min={1800} max={new Date().getFullYear()} className={getSmartInputClass(fState(isValidYear(form.yearEstablished), 'yearEstablished'))} placeholder="e.g. 1998" value={form.yearEstablished} onBlur={() => touch('yearEstablished')} onChange={(e) => { touch('yearEstablished'); setForm({ ...form, yearEstablished: e.target.value }); }} />
+                    {fState(isValidYear(form.yearEstablished), 'yearEstablished') === 'invalid' && <p className="mt-1 text-[11px] font-semibold text-rose-700">Enter a valid year (1800–{new Date().getFullYear()}).</p>}
                   </div>
                   <div>
                     <label className="label">School Category *</label>
@@ -326,24 +374,25 @@ export default function SchoolRegisterPage() {
                   </div>
 
                   <div className="sm:col-span-2 lg:col-span-3">
-                    <label className="label">School Address *</label>
-                    <input required className="input" value={form.schoolAddress} onChange={(e) => setForm({ ...form, schoolAddress: e.target.value })} />
+                    <label htmlFor="sch-address" className="label">School Address *</label>
+                    <input id="sch-address" required className={getSmartInputClass(fState(isValidText(form.schoolAddress, 5), 'schoolAddress'))} value={form.schoolAddress} onBlur={() => touch('schoolAddress')} onChange={(e) => { touch('schoolAddress'); setForm({ ...form, schoolAddress: e.target.value }); }} />
                   </div>
                   <div><label className="label">State *</label><select className="input" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })}>{INDIAN_STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
-                  <div><label className="label">District *</label><input required className="input" value={form.district} onChange={(e) => setForm({ ...form, district: e.target.value })} /></div>
-                  <div><label className="label">Block *</label><input required className="input" value={form.block} onChange={(e) => setForm({ ...form, block: e.target.value })} /></div>
-                  <div><label className="label">City / Town *</label><input required className="input" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
-                  <div><label className="label">PIN Code *</label><input required maxLength={6} inputMode="numeric" className="input font-mono" value={form.pinCode} onChange={(e) => setForm({ ...form, pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) })} /></div>
-                  <div><label className="label">Official School Email *</label><input required type="email" className="input" value={form.schoolEmail} onChange={(e) => setForm({ ...form, schoolEmail: e.target.value })} /></div>
-                  <div><label className="label">School Contact Number *</label><input required maxLength={10} inputMode="numeric" className="input" value={form.schoolContactNumber} onChange={(e) => setForm({ ...form, schoolContactNumber: e.target.value.replace(/\D/g, '').slice(0, 10) })} /></div>
-                  <div><label className="label">Principal / Headmaster Name *</label><input required className="input" value={form.principalName} onChange={(e) => setForm({ ...form, principalName: e.target.value })} /></div>
-                  <div><label className="label">Principal Contact Number *</label><input required maxLength={10} inputMode="numeric" className="input" value={form.principalContact} onChange={(e) => setForm({ ...form, principalContact: e.target.value.replace(/\D/g, '').slice(0, 10) })} /></div>
-                  <div><label className="label">Authorised Coordinator Name *</label><input required className="input" value={form.coordinatorName} onChange={(e) => setForm({ ...form, coordinatorName: e.target.value })} /></div>
-                  <div><label className="label">Coordinator Email Address *</label><input required type="email" className="input" value={form.coordinatorEmail} onChange={(e) => setForm({ ...form, coordinatorEmail: e.target.value })} /></div>
-                  <div><label className="label">Coordinator Contact Number *</label><input required maxLength={10} inputMode="numeric" className="input" value={form.coordinatorContact} onChange={(e) => setForm({ ...form, coordinatorContact: e.target.value.replace(/\D/g, '').slice(0, 10) })} /></div>
+                  <div><label htmlFor="sch-district" className="label">District *</label><input id="sch-district" required className={getSmartInputClass(fState(isValidText(form.district, 2), 'district'))} value={form.district} onBlur={() => touch('district')} onChange={(e) => { touch('district'); setForm({ ...form, district: e.target.value }); }} /></div>
+                  <div><label htmlFor="sch-block" className="label">Block *</label><input id="sch-block" required className={getSmartInputClass(fState(isValidText(form.block, 2), 'block'))} value={form.block} onBlur={() => touch('block')} onChange={(e) => { touch('block'); setForm({ ...form, block: e.target.value }); }} /></div>
+                  <div><label htmlFor="sch-city" className="label">City / Town *</label><input id="sch-city" required className={getSmartInputClass(fState(isValidText(form.city, 2), 'city'))} value={form.city} onBlur={() => touch('city')} onChange={(e) => { touch('city'); setForm({ ...form, city: e.target.value }); }} /></div>
+                  <div><label htmlFor="sch-pin" className="label">PIN Code *</label><input id="sch-pin" required maxLength={6} inputMode="numeric" className={getSmartInputClass(fState(isValidPinCode(form.pinCode), 'pinCode'), 'font-mono')} value={form.pinCode} onBlur={() => touch('pinCode')} onChange={(e) => { touch('pinCode'); setForm({ ...form, pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) }); }} /></div>
+                  <div><label htmlFor="sch-email" className="label">Official School Email *</label><input id="sch-email" required type="email" className={getSmartInputClass(fState(isValidEmail(form.schoolEmail), 'schoolEmail'))} value={form.schoolEmail} onBlur={() => touch('schoolEmail')} onChange={(e) => { touch('schoolEmail'); setForm({ ...form, schoolEmail: e.target.value }); }} /></div>
+                  <div><label htmlFor="sch-phone" className="label">School Contact Number *</label><input id="sch-phone" required maxLength={10} inputMode="numeric" className={getSmartInputClass(fState(isValidIndianMobile(form.schoolContactNumber), 'schoolContactNumber'))} value={form.schoolContactNumber} onBlur={() => touch('schoolContactNumber')} onChange={(e) => { touch('schoolContactNumber'); setForm({ ...form, schoolContactNumber: e.target.value.replace(/\D/g, '').slice(0, 10) }); }} /></div>
+                  <div><label htmlFor="sch-principal" className="label">Principal / Headmaster Name *</label><input id="sch-principal" required className={getSmartInputClass(fState(isValidText(form.principalName, 2), 'principalName'))} value={form.principalName} onBlur={() => touch('principalName')} onChange={(e) => { touch('principalName'); setForm({ ...form, principalName: e.target.value }); }} /></div>
+                  <div><label htmlFor="sch-principalPhone" className="label">Principal Contact Number *</label><input id="sch-principalPhone" required maxLength={10} inputMode="numeric" className={getSmartInputClass(fState(isValidIndianMobile(form.principalContact), 'principalContact'))} value={form.principalContact} onBlur={() => touch('principalContact')} onChange={(e) => { touch('principalContact'); setForm({ ...form, principalContact: e.target.value.replace(/\D/g, '').slice(0, 10) }); }} /></div>
+                  <div><label htmlFor="sch-coord" className="label">Authorised Coordinator Name *</label><input id="sch-coord" required className={getSmartInputClass(fState(isValidText(form.coordinatorName, 2), 'coordinatorName'))} value={form.coordinatorName} onBlur={() => touch('coordinatorName')} onChange={(e) => { touch('coordinatorName'); setForm({ ...form, coordinatorName: e.target.value }); }} /></div>
+                  <div><label htmlFor="sch-coordEmail" className="label">Coordinator Email Address *</label><input id="sch-coordEmail" required type="email" className={getSmartInputClass(fState(isValidEmail(form.coordinatorEmail), 'coordinatorEmail'))} value={form.coordinatorEmail} onBlur={() => touch('coordinatorEmail')} onChange={(e) => { touch('coordinatorEmail'); setForm({ ...form, coordinatorEmail: e.target.value }); }} /></div>
+                  <div><label htmlFor="sch-coordPhone" className="label">Coordinator Contact Number *</label><input id="sch-coordPhone" required maxLength={10} inputMode="numeric" className={getSmartInputClass(fState(isValidIndianMobile(form.coordinatorContact), 'coordinatorContact'))} value={form.coordinatorContact} onBlur={() => touch('coordinatorContact')} onChange={(e) => { touch('coordinatorContact'); setForm({ ...form, coordinatorContact: e.target.value.replace(/\D/g, '').slice(0, 10) }); }} /></div>
                   <div className="sm:col-span-2 lg:col-span-3">
-                    <label className="label">Create School Portal Password *</label>
-                    <input required type="password" minLength={6} className="input" placeholder="Minimum 6 characters" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                    <label htmlFor="sch-password" className="label">Create School Portal Password *</label>
+                    <input id="sch-password" required type="password" minLength={6} className={getSmartInputClass(fState(form.password.length >= 6, 'password'))} placeholder="Minimum 6 characters" value={form.password} onBlur={() => touch('password')} onChange={(e) => { touch('password'); setForm({ ...form, password: e.target.value }); }} />
+                    {fState(form.password.length >= 6, 'password') === 'invalid' && <p className="mt-1 text-[11px] font-semibold text-rose-700">Password must be at least 6 characters.</p>}
                   </div>
                 </div>
 
@@ -352,13 +401,15 @@ export default function SchoolRegisterPage() {
                   <span>Format validation checks the 11-digit UDISE structure and prevents duplicates. Official verification is performed manually by THE IMPERIAL EXPRESS Council (not via an external government API).</span>
                 </div>
 
-                <SchoolLogoUploader
-                  value={logoDataUri}
-                  onChange={setLogoDataUri}
-                  required={true}
-                  label="Official School Logo (Mandatory)"
-                  helper="Uploading your school's official logo is mandatory. This logo will automatically appear alongside THE IMPERIAL EXPRESS branding on all applicable documents issued to your school's students."
-                />
+                <div id="sch-logo" className={`rounded-xl border transition ${logoDataUri ? 'border-emerald-400 bg-emerald-50/20 p-2' : submitAttempted ? 'border-rose-400 bg-rose-50/40 p-2' : 'border-transparent'}`}>
+                  <SchoolLogoUploader
+                    value={logoDataUri}
+                    onChange={setLogoDataUri}
+                    required={true}
+                    label="Official School Logo (Mandatory)"
+                    helper="Uploading your school's official logo is mandatory. This logo will automatically appear alongside THE IMPERIAL EXPRESS branding on all applicable documents issued to your school's students."
+                  />
+                </div>
               </div>
 
               {/* Section 2: SCHOOL INFRASTRUCTURE PHOTOGRAPHS */}
@@ -375,7 +426,19 @@ export default function SchoolRegisterPage() {
                   {SCHOOL_PHOTO_SLOTS.map((slot) => {
                     const preview = photos[slot.key];
                     return (
-                      <div key={slot.key} className={`rounded-xl border p-3 space-y-2 text-xs ${slot.required ? 'border-gold-300 bg-gold-50/30' : 'border-ivory-300 bg-ivory-50/50'}`}>
+                      <div
+                        key={slot.key}
+                        id={`sch-photo-${slot.key}`}
+                        className={`rounded-xl border p-3 space-y-2 text-xs transition ${
+                          preview
+                            ? 'border-emerald-400 bg-emerald-50/40'
+                            : slot.required && submitAttempted
+                              ? 'border-rose-400 bg-rose-50/60'
+                              : slot.required
+                                ? 'border-gold-300 bg-gold-50/30'
+                                : 'border-ivory-300 bg-ivory-50/50'
+                        }`}
+                      >
                         <div className="flex items-start justify-between gap-2">
                           <div className="font-bold text-imperial-950 leading-tight">{slot.label} {slot.required && <span className="text-rose-600">*</span>}</div>
                           <span className={slot.required ? 'badge-amber text-[9px]' : 'badge-navy text-[9px]'}>{slot.required ? 'Required' : 'Optional'}</span>
@@ -421,7 +484,19 @@ export default function SchoolRegisterPage() {
                   {SCHOOL_DOC_SLOTS.map((slot) => {
                     const doc = documents[slot.key];
                     return (
-                      <div key={slot.key} className={`rounded-xl border p-3.5 space-y-2 text-xs ${slot.required ? 'border-gold-300 bg-gold-50/30' : 'border-ivory-300 bg-ivory-50/50'}`}>
+                      <div
+                        key={slot.key}
+                        id={`sch-doc-${slot.key}`}
+                        className={`rounded-xl border p-3.5 space-y-2 text-xs transition ${
+                          doc
+                            ? 'border-emerald-400 bg-emerald-50/40'
+                            : slot.required && submitAttempted
+                              ? 'border-rose-400 bg-rose-50/60'
+                              : slot.required
+                                ? 'border-gold-300 bg-gold-50/30'
+                                : 'border-ivory-300 bg-ivory-50/50'
+                        }`}
+                      >
                         <div className="flex items-start justify-between gap-2">
                           <div className="font-bold text-imperial-950">{slot.label} {slot.required && <span className="text-rose-600">*</span>}</div>
                           <span className={slot.required ? 'badge-amber text-[9px]' : 'badge-navy text-[9px]'}>{slot.required ? 'Required' : 'Optional'}</span>
