@@ -128,6 +128,9 @@ async function collectAllTables() {
     supportSessions,
     supportKnowledgeArticles,
     supportKnowledgeSuggestions,
+    resourceVersions,
+    emailCampaigns,
+    emailCampaignRecipients,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -178,6 +181,9 @@ async function collectAllTables() {
     prisma.supportSession.findMany(),
     prisma.supportKnowledgeArticle.findMany(),
     prisma.supportKnowledgeSuggestion.findMany(),
+    prisma.resourceVersion.findMany(),
+    prisma.emailCampaign.findMany(),
+    prisma.emailCampaignRecipient.findMany(),
   ]);
 
   const tables = {
@@ -230,6 +236,9 @@ async function collectAllTables() {
     supportSessions,
     supportKnowledgeArticles,
     supportKnowledgeSuggestions,
+    resourceVersions,
+    emailCampaigns,
+    emailCampaignRecipients,
   };
 
   const counts: Record<string, number> = {
@@ -503,6 +512,9 @@ async function applyTablesRestore(t: Record<string, any[]>) {
   await restoreTableRows(prisma.supportSession, t.supportSessions, 'id');
   await restoreTableRows(prisma.supportKnowledgeArticle, t.supportKnowledgeArticles, 'id');
   await restoreTableRows(prisma.supportKnowledgeSuggestion, t.supportKnowledgeSuggestions, 'id');
+  await restoreTableRows(prisma.resourceVersion, t.resourceVersions, 'id');
+  await restoreTableRows(prisma.emailCampaign, t.emailCampaigns, 'id');
+  await restoreTableRows(prisma.emailCampaignRecipient, t.emailCampaignRecipients, 'id');
 
   return { usersN, schoolsN, studentsN, examsN, regsN, paymentsN, resultsN, certsN };
 }
