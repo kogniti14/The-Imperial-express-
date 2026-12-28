@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import { buildMultiSheetXlsx } from './xlsx-builder';
 import { sanitizeCsvCell } from './utils';
 
 function normalizeKey(key: string): string {
@@ -66,6 +66,9 @@ export async function parseSpreadsheetBuffer(buffer: Buffer): Promise<Array<Reco
     });
   }
 
+  // Lazy-load ExcelJS ONLY when actually parsing an uploaded .xlsx file!
+  // Keeps route imports fast & crash-free on every Node.js runtime.
+  const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer as any);
   const sheet = wb.worksheets[0];
@@ -98,15 +101,13 @@ export async function buildXlsxBuffer(
   headers: string[],
   rows: Array<Array<string | number | null | undefined>>
 ): Promise<Buffer> {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(sheetName.slice(0, 31));
-  ws.addRow(headers);
-  for (const r of rows) {
-    ws.addRow(r.map((v) => v ?? ''));
-  }
-  ws.getRow(1).font = { bold: true };
-  const ab = await wb.xlsx.writeBuffer();
-  return Buffer.from(ab);
+  return buildMultiSheetXlsx([
+    {
+      name: sheetName,
+      headers,
+      rows,
+    },
+  ]);
 }
 
 export function buildCsvString(
@@ -120,5 +121,9 @@ export function buildCsvString(
     }
     return safe;
   };
-  return [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
+  const lines = [
+    headers.map(escape).join(','),
+    ...rows.map((r) => r.map(escape).join(',')),
+  ];
+  return lines.join('\r\n');
 }
