@@ -33,12 +33,19 @@ export function LoginCard({
     forgotPasswordEnabled: true,
   });
 
-  const [mode, setMode] = useState<'password' | 'mobile_otp'>('password');
+  const [mode, setMode] = useState<'password' | 'email_otp' | 'mobile_otp'>('password');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [totpCode, setTotpCode] = useState('');
   const [mfaRequired, setMfaRequired] = useState(false);
+
+  // Email OTP Login state
+  const [otpEmail, setOtpEmail] = useState('');
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
+  const [emailLoginOtp, setEmailLoginOtp] = useState('');
+  const [emailOtpCooldown, setEmailOtpCooldown] = useState(0);
+  const [emailOtpMfaRequired, setEmailOtpMfaRequired] = useState(false);
 
   // Dual-Channel Mobile OTP state
   const [mobile, setMobile] = useState('');
@@ -125,6 +132,72 @@ export function LoginCard({
       }
     } catch (err) {
       setError(`Unable to reach authentication server (${err instanceof Error ? err.message : 'network error'}). Check /api/health.`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (emailOtpCooldown <= 0) return;
+    const t = setTimeout(() => setEmailOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [emailOtpCooldown]);
+
+  async function sendEmailLoginOtp(action: 'send' | 'resend' = 'send') {
+    setLoading(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/auth/email-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, email: otpEmail.trim(), portal }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Could not send Email OTP.');
+      } else {
+        setEmailOtpSent(true);
+        setEmailOtpCooldown(45);
+        setStatusMsg(data.message);
+      }
+    } catch {
+      setError('Network error while sending Email OTP.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function verifyEmailLoginOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/auth/email-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify',
+          email: otpEmail.trim(),
+          code: emailLoginOtp.trim(),
+          totpCode: emailOtpMfaRequired ? totpCode : undefined,
+          portal,
+        }),
+      });
+      const data = await res.json();
+      if (data.mfaRequired && !data.success) {
+        setEmailOtpMfaRequired(true);
+        if (res.ok) setStatusMsg(data.message);
+        else setError(data.error || 'Invalid authenticator code.');
+      } else if (!res.ok) {
+        setError(data.error || 'OTP verification failed.');
+      } else {
+        router.push(data.redirectTo || '/');
+        router.refresh();
+      }
+    } catch {
+      setError('Network error while verifying Email OTP.');
     } finally {
       setLoading(false);
     }
@@ -218,15 +291,22 @@ export function LoginCard({
             </div>
 
             {/* Method Toggle */}
-            {authCfg.mobileOtpEnabled && portal !== 'admin' && (
-              <div className="grid grid-cols-2 rounded-lg bg-ivory-200 p-1 mb-5 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => { setMode('password'); setError(null); setStatusMsg(null); }}
-                  className={`rounded-md py-1.5 ${mode === 'password' ? 'bg-white shadow text-imperial-950' : 'text-imperial-600'}`}
-                >
-                  Email &amp; Password
-                </button>
+            <div className={`grid ${authCfg.mobileOtpEnabled && portal !== 'admin' ? 'grid-cols-3' : 'grid-cols-2'} rounded-lg bg-ivory-200 p-1 mb-5 text-[11px] font-semibold gap-0.5`}>
+              <button
+                type="button"
+                onClick={() => { setMode('password'); setError(null); setStatusMsg(null); }}
+                className={`rounded-md py-1.5 ${mode === 'password' ? 'bg-white shadow text-imperial-950' : 'text-imperial-600'}`}
+              >
+                Password
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMode('email_otp'); setError(null); setStatusMsg(null); }}
+                className={`rounded-md py-1.5 ${mode === 'email_otp' ? 'bg-white shadow text-imperial-950' : 'text-imperial-600'}`}
+              >
+                Email OTP
+              </button>
+              {authCfg.mobileOtpEnabled && portal !== 'admin' && (
                 <button
                   type="button"
                   onClick={() => { setMode('mobile_otp'); setError(null); setStatusMsg(null); }}
@@ -234,8 +314,8 @@ export function LoginCard({
                 >
                   Mobile OTP
                 </button>
-              </div>
-            )}
+              )}
+            </div>
 
             {maintNotice?.isLocked && (
               <div
@@ -345,6 +425,97 @@ export function LoginCard({
                   {loading ? 'Verifying…' : mfaRequired ? 'Verify MFA & Sign In' : 'Sign In Securely'}
                 </button>
               </form>
+            ) : mode === 'email_otp' ? (
+              <div className="space-y-4">
+                {!emailOtpSent ? (
+                  <>
+                    <div>
+                      <label className="label">Registered Email Address</label>
+                      <div className="relative">
+                        <Mail className="h-4 w-4 text-imperial-400 absolute left-3 top-3" />
+                        <input
+                          type="email"
+                          required
+                          className="input pl-9"
+                          value={otpEmail}
+                          onChange={(e) => setOtpEmail(e.target.value)}
+                          placeholder="name@example.com"
+                        />
+                      </div>
+                      <p className="text-[11px] text-imperial-500 mt-1">
+                        A 6-digit single-use login OTP will be sent to your registered email (valid 5 minutes).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => sendEmailLoginOtp('send')}
+                      disabled={loading || !otpEmail.includes('@')}
+                      className="btn-gold w-full py-2.5 disabled:opacity-50"
+                    >
+                      {loading ? 'Sending OTP…' : 'Send Email Login OTP'}
+                    </button>
+                  </>
+                ) : (
+                  <form onSubmit={verifyEmailLoginOtp} className="space-y-3.5">
+                    <div className="rounded-xl bg-ivory-100 border border-ivory-300 p-3 text-[11px] text-imperial-700">
+                      OTP sent to: <strong className="font-mono">{otpEmail}</strong> (valid 5 minutes)
+                    </div>
+                    <div>
+                      <label className="label">6-Digit Email Login OTP</label>
+                      <div className="relative">
+                        <KeyRound className="h-4 w-4 text-imperial-400 absolute left-3 top-3" />
+                        <input
+                          required
+                          maxLength={6}
+                          inputMode="numeric"
+                          disabled={emailOtpMfaRequired}
+                          className="input pl-9 font-mono text-center tracking-[0.35em] text-base"
+                          value={emailLoginOtp}
+                          onChange={(e) => setEmailLoginOtp(e.target.value.replace(/\D/g, ''))}
+                          placeholder="000000"
+                        />
+                      </div>
+                    </div>
+                    {emailOtpMfaRequired && (
+                      <div className="rounded-xl border border-gold-300 bg-gold-50/60 p-3 space-y-2">
+                        <label className="label flex items-center gap-1.5 text-imperial-900">
+                          <ShieldCheck className="h-4 w-4 text-gold-700" /> Authenticator 6-Digit Code (MFA)
+                        </label>
+                        <input
+                          required
+                          maxLength={6}
+                          autoFocus
+                          className="input font-mono text-center tracking-widest text-base"
+                          value={totpCode}
+                          onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                          placeholder="000000"
+                        />
+                      </div>
+                    )}
+                    <button type="submit" disabled={loading || emailLoginOtp.length !== 6} className="btn-gold w-full py-2.5 disabled:opacity-50">
+                      {loading ? 'Verifying OTP…' : emailOtpMfaRequired ? 'Verify MFA & Sign In' : 'Verify OTP & Sign In'}
+                    </button>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => sendEmailLoginOtp('resend')}
+                        disabled={loading || emailOtpCooldown > 0}
+                        className="inline-flex items-center gap-1 font-semibold text-gold-700 hover:underline disabled:text-imperial-400 disabled:no-underline"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        {emailOtpCooldown > 0 ? `Resend in ${emailOtpCooldown}s` : 'Resend OTP'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setEmailOtpSent(false); setEmailLoginOtp(''); setEmailOtpMfaRequired(false); setTotpCode(''); }}
+                        className="text-imperial-500 hover:underline"
+                      >
+                        Change Email
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             ) : (
               <div className="space-y-4">
                 {!challengeId ? (
