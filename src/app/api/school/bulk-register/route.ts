@@ -146,12 +146,15 @@ export async function POST(req: Request) {
         data: {
           orderRef: generateOrderRef(),
           schoolId: school.id,
+          schoolCode: school.schoolCode,
           batchRef,
           payerName: school.schoolName,
           payerEmail: school.schoolEmail,
           amount: totalAmount,
           currency: 'INR',
           gateway: process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
+          paymentMode: 'ONLINE',
+          registrationSource: 'SCHOOL_BULK',
           status: 'CREATED',
         },
       });

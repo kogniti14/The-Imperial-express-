@@ -3,6 +3,8 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { requireAuth, writeAuditLog } from '@/lib/auth';
 import { verifyRazorpaySignature } from '@/lib/payment';
+import { validatePaymentModeForRequest } from '@/lib/payment-policy';
+import { sendPaymentConfirmationEmails } from '@/lib/payment-emails';
 import { sendEmailNotification } from '@/lib/notifications';
 import { generateOrderRef, generateRollNumber, randomToken, formatDate } from '@/lib/utils';
 
@@ -18,6 +20,18 @@ const verifySchema = z.object({
 export async function POST(req: Request) {
   try {
     const body = await req.json();
+
+    // Never permit Cash payment through the Online Gateway verification endpoint
+    const modeCheck = validatePaymentModeForRequest({
+      requestedMode: body?.paymentMode,
+      requestedMethod: body?.method,
+      source: 'INDIVIDUAL',
+      role: 'STUDENT',
+    });
+    if (!modeCheck.ok) {
+      return NextResponse.json({ error: modeCheck.error, code: 'CASH_NOT_ALLOWED_ON_ONLINE_VERIFY' }, { status: 403 });
+    }
+
     const parsed = verifySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid payment verification payload.' }, { status: 400 });
@@ -111,6 +125,7 @@ export async function POST(req: Request) {
       data: {
         status: 'SUCCESS',
         method: d.method,
+        paymentMode: 'ONLINE',
         transactionRef: txnRef,
         verifiedAt,
         gatewayPayload: JSON.stringify({
@@ -119,6 +134,19 @@ export async function POST(req: Request) {
         }),
       },
     });
+
+    // Notify info@theimperialexpress.com + payer for verified online payments
+    sendPaymentConfirmationEmails({
+      recipientEmail: payment.payerEmail,
+      studentName: payment.registration?.student.fullName || payment.payerName,
+      studentCode: payment.studentCode || payment.registration?.student.studentUid,
+      schoolName: payment.registration?.student.schoolName || null,
+      paymentMode: 'ONLINE',
+      amount: payment.amount,
+      paymentDate: verifiedAt,
+      referenceNumber: txnRef,
+      status: 'PAID',
+    }).catch(() => null);
 
     let autoRollNumber: string | null = null;
     if (payment.registrationId && payment.registration) {

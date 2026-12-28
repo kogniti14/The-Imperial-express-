@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { validatePhotoDataUri } from '@/lib/student-photo';
 import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
+import { validatePaymentModeForRequest } from '@/lib/payment-policy';
 import { generateRegNumber, generateStudentUid, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
 
 const schema = z.object({
@@ -54,6 +55,19 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
+
+    // STRICT ROLE-BASED PAYMENT CONTROL:
+    // Individual Student Registration MUST be ONLINE ONLY — reject any tampered Cash request!
+    const modeCheck = validatePaymentModeForRequest({
+      requestedMode: body?.paymentMode,
+      requestedMethod: body?.paymentMethod || body?.method,
+      source: 'INDIVIDUAL',
+      role: 'STUDENT',
+    });
+    if (!modeCheck.ok) {
+      return NextResponse.json({ error: modeCheck.error, code: 'CASH_NOT_ALLOWED_FOR_INDIVIDUAL' }, { status: modeCheck.status });
+    }
+
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Validation failed' }, { status: 400 });
@@ -275,11 +289,16 @@ export async function POST(req: Request) {
       data: {
         orderRef,
         registrationId: registration.id,
+        schoolId: matchedSchool?.id || null,
+        studentCode: student.studentUid,
+        schoolCode: matchedSchool?.schoolCode || null,
         payerName: d.parentName.trim(),
         payerEmail: email,
         amount: finalFee,
         currency: 'INR',
         gateway: process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
+        paymentMode: 'ONLINE',
+        registrationSource: 'INDIVIDUAL',
         status: 'CREATED',
       },
     });

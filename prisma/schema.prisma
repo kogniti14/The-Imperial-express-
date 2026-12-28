@@ -337,19 +337,34 @@ model Payment {
   payerEmail      String
   amount          Float
   currency        String    @default("INR")
-  gateway         String    @default("SANDBOX") // RAZORPAY | SANDBOX | BANK_TRANSFER
-  method          String?   // UPI | CARD | NETBANKING | SANDBOX
-  status          String    @default("CREATED") // CREATED | SUCCESS | FAILED | REFUNDED
-  gatewayPayload  String?
-  verifiedAt      DateTime?
-  refundedAt      DateTime?
-  refundAmount    Float?
-  refundReason    String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  gateway            String    @default("SANDBOX") // RAZORPAY | SANDBOX | BANK_TRANSFER | SCHOOL_CASH
+  method             String?   // UPI | CARD | NETBANKING | SANDBOX | CASH
+  paymentMode        String    @default("ONLINE") // ONLINE | CASH
+  registrationSource String    @default("INDIVIDUAL") // INDIVIDUAL | SCHOOL_BULK
+  cashReceiptNumber  String?   @unique
+  collectedByName    String?
+  collectedByRole    String?
+  collectedByUserId  String?
+  collectionDate     DateTime?
+  confirmedById      String?
+  confirmedByName    String?
+  confirmedAt        DateTime?
+  studentCode        String?
+  schoolCode         String?
+  notes              String?
+  status             String    @default("CREATED") // CREATED | PENDING_CASH_CONFIRMATION | SUCCESS | FAILED | REFUNDED
+  gatewayPayload     String?
+  verifiedAt         DateTime?
+  refundedAt         DateTime?
+  refundAmount       Float?
+  refundReason       String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   @@index([status])
+  @@index([paymentMode, status])
   @@index([registrationId])
+  @@index([createdAt])
   @@index([schoolId])
   @@index([batchRef])
 }

@@ -23,6 +23,7 @@ import { AdminAttendancePanel } from '@/components/admin/AdminAttendancePanel';
 import { AdminSchoolLogoPanel } from '@/components/admin/AdminSchoolLogoPanel';
 import { AdminPolicyAcceptancesPanel } from '@/components/admin/AdminPolicyAcceptancesPanel';
 import { AdminSupportPanel } from '@/components/admin/AdminSupportPanel';
+import { AdminPaymentsPanel } from '@/components/admin/AdminPaymentsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -104,7 +105,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments') {
         setEntityTab(t);
         return;
       }
@@ -568,26 +569,8 @@ export default function AdminDashboardPage() {
       )}
 
       {/* PAYMENTS & REFUNDS */}
-      {tab === 'payments' && isTabReady && (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Order Ref</th><th className="px-4 py-3">Payer</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Gateway / Method</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Action</th></tr></thead>
-            <tbody className="divide-y divide-ivory-200">
-              {(entityData?.items || []).map((p: any) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3 font-mono text-xs">{p.orderRef}<br /><span className="text-imperial-400">{p.transactionRef || '-'}</span></td>
-                  <td className="px-4 py-3 text-xs"><b>{p.payerName}</b><br />{p.payerEmail}</td>
-                  <td className="px-4 py-3 font-bold">{formatCurrency(p.amount)}</td>
-                  <td className="px-4 py-3 text-xs">{p.gateway} / {p.method || '-'}</td>
-                  <td className="px-4 py-3"><span className={p.status === 'SUCCESS' ? 'badge-emerald' : p.status === 'REFUNDED' ? 'badge-navy' : 'badge-rose'}>{p.status}</span></td>
-                  <td className="px-4 py-3 text-right">
-                    {p.status === 'SUCCESS' && <button onClick={async () => { const reason = window.prompt('Refund reason:'); if (!reason) return; await adminCall({ entity: 'payments', action: 'refund', id: p.id, data: { refundAmount: p.amount, reason } }); notify('Refund recorded.'); loadTab('payments'); }} className="text-xs font-bold text-rose-700 hover:underline">Refund</button>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {tab === 'payments' && (
+        <AdminPaymentsPanel notify={notify} />
       )}
 
       {/* ADMIT CARDS */}

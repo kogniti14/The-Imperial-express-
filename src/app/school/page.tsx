@@ -438,15 +438,121 @@ export default function SchoolDashboardPage() {
       )}
 
       {tab === 'payments' && (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Order Ref</th><th className="px-4 py-3">Batch</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Action</th></tr></thead>
-            <tbody className="divide-y divide-ivory-200">
-              {payments.map((p: any) => (
-                <tr key={p.id}><td className="px-4 py-3 font-mono text-xs">{p.orderRef}</td><td className="px-4 py-3 text-xs">{p.batchRef || 'Individual'}</td><td className="px-4 py-3 font-bold">{formatCurrency(p.amount)}</td><td className="px-4 py-3"><span className={p.status === 'SUCCESS' ? 'badge-emerald' : 'badge-amber'}>{p.status}</span></td><td className="px-4 py-3 text-right">{p.status === 'CREATED' && <button onClick={() => settleBatchPayment(p.orderRef)} className="text-xs font-bold text-gold-700 hover:underline">Pay Now</button>}</td></tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-gold-300 bg-gold-50/50 px-4 py-3 text-xs text-imperial-900">
+            <b>School Portal Payment Modes:</b> Authorized schools may pay via <b>Option A: Online Payment</b> or <b>Option B: Cash Payment</b> (with unique cash receipt number, collecting representative details &amp; confirmation). Confirmed payment records cannot be edited or deleted by school accounts.
+          </div>
+          <div className="card overflow-x-auto p-0">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase">
+                <tr>
+                  <th className="px-4 py-3">Order / Receipt Ref</th>
+                  <th className="px-4 py-3">Batch / Mode</th>
+                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3">Collector</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {payments.map((p: any) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-3 font-mono text-xs">
+                      <div>{p.orderRef}</div>
+                      {p.cashReceiptNumber && (
+                        <div className="text-emerald-700 font-bold">{p.cashReceiptNumber}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <div>{p.batchRef || 'Individual'}</div>
+                      <span className={p.paymentMode === 'CASH' ? 'badge-gold text-[10px]' : 'badge-navy text-[10px]'}>
+                        {p.paymentMode || 'ONLINE'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-bold">{formatCurrency(p.amount)}</td>
+                    <td className="px-4 py-3 text-xs text-imperial-600">
+                      {p.collectedByName ? (
+                        <>
+                          <div>{p.collectedByName}</div>
+                          {p.collectionDate && <div>{formatDate(p.collectionDate)}</div>}
+                        </>
+                      ) : '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={p.status === 'SUCCESS' ? 'badge-emerald' : p.status === 'PENDING_CASH_CONFIRMATION' ? 'badge-gold' : 'badge-amber'}>
+                        {p.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                      {p.status === 'CREATED' && (
+                        <>
+                          <button onClick={() => settleBatchPayment(p.orderRef)} className="text-xs font-bold text-imperial-900 hover:underline">
+                            Pay Online
+                          </button>
+                          <button
+                            onClick={async () => {
+                              const collector = window.prompt('Authorized collecting representative name:');
+                              if (!collector || collector.trim().length < 2) return;
+                              const dt = window.prompt('Collection date (YYYY-MM-DD):', new Date().toISOString().slice(0, 10));
+                              if (!dt) return;
+                              setErr(null);
+                              const res = await fetch('/api/school/cash-payment', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  action: 'record_cash',
+                                  orderRef: p.orderRef,
+                                  amountReceived: p.amount,
+                                  collectionDate: dt,
+                                  collectedByName: collector.trim(),
+                                }),
+                              });
+                              const json = await res.json();
+                              if (res.ok) {
+                                setMsg(json.message || `Cash receipt ${json.cashReceiptNumber} recorded.`);
+                                load();
+                              } else {
+                                setErr(json.error || 'Could not record cash receipt.');
+                              }
+                            }}
+                            className="text-xs font-bold text-gold-700 hover:underline"
+                          >
+                            Record Cash
+                          </button>
+                        </>
+                      )}
+                      {p.status === 'PENDING_CASH_CONFIRMATION' && (
+                        <button
+                          onClick={async () => {
+                            if (!window.confirm(`Confirm cash receipt ${p.cashReceiptNumber} for ${formatCurrency(p.amount)}? Confirmed records cannot be modified by school accounts.`)) return;
+                            setErr(null);
+                            const res = await fetch('/api/school/cash-payment', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ action: 'confirm_cash', paymentId: p.id }),
+                            });
+                            const json = await res.json();
+                            if (res.ok) {
+                              setMsg(`Cash receipt ${p.cashReceiptNumber} confirmed! Confirmation emails sent.`);
+                              load();
+                            } else {
+                              setErr(json.error || 'Could not confirm cash receipt.');
+                            }
+                          }}
+                          className="text-xs font-bold text-emerald-700 hover:underline"
+                        >
+                          Confirm Cash
+                        </button>
+                      )}
+                      {p.status === 'SUCCESS' && (
+                        <span className="text-[11px] font-semibold text-emerald-700">Confirmed</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

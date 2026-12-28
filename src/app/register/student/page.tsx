@@ -669,9 +669,15 @@ function StudentRegisterInner() {
                   <div className="flex justify-between border-t border-gold-300 pt-2 text-lg font-bold text-imperial-950"><span>Total Payable</span><span>{formatCurrency(finalFee)}</span></div>
                 </div>
 
-                {/* Payment Method */}
+                {/* Payment Method — STRICTLY ONLINE ONLY for individual student registrations */}
                 <div className="space-y-2">
-                  <div className="label">Select Payment Method</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="label mb-0">Select Payment Method (Online Only)</div>
+                    <span className="badge-navy text-[10px]">Online Payment Only</span>
+                  </div>
+                  <p className="text-[11px] text-imperial-600">
+                    Individual student registrations accept online payment only (UPI, Card, NetBanking). Cash payment is available exclusively for school-managed registrations through the School Portal.
+                  </p>
                   <div className="grid grid-cols-3 gap-3">
                     {(['UPI', 'CARD', 'NETBANKING'] as const).map((m) => (
                       <button
