@@ -20,7 +20,7 @@ export async function GET() {
     );
   }
 
-  const [students, teachers, registrations, payments, results, certificates, exams, announcements, tickets] = await Promise.all([
+  const [students, teachers, registrations, payments, results, certificates, exams, announcements, tickets, resources] = await Promise.all([
     prisma.studentProfile.findMany({
       where: { schoolId: school.id },
       include: { user: { select: { email: true, mobile: true } } },
@@ -64,6 +64,29 @@ export async function GET() {
       include: { replies: { orderBy: { createdAt: 'asc' } } },
       orderBy: { updatedAt: 'desc' },
     }),
+    prisma.resource.findMany({
+      where: {
+        published: true,
+        status: 'PUBLISHED',
+        accessLevel: { in: ['PUBLIC', 'SCHOOLS', 'BOTH'] },
+      },
+      select: {
+        id: true,
+        docCode: true,
+        title: true,
+        category: true,
+        classLevel: true,
+        subject: true,
+        fileUrl: true,
+        fileName: true,
+        fileSize: true,
+        description: true,
+        downloads: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 48,
+    }),
   ]);
 
   // STRICT PRIVACY RULE: Draft / unpublished marks must NEVER be exposed to Schools!
@@ -85,6 +108,7 @@ export async function GET() {
     examinations: exams,
     announcements,
     tickets,
+    resources,
   });
 }
 

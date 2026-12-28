@@ -53,9 +53,34 @@ export async function GET() {
 
   const [resources, announcements, exams, tickets] = await Promise.all([
     prisma.resource.findMany({
-      where: { published: true },
+      where: {
+        published: true,
+        status: 'PUBLISHED',
+        accessLevel: { in: ['PUBLIC', 'STUDENTS', 'BOTH'] },
+        OR: [
+          { classLevel: student.currentClass },
+          { classLevel: 'ALL' },
+          { classLevel: null },
+        ],
+      },
+      select: {
+        id: true,
+        docCode: true,
+        title: true,
+        category: true,
+        classLevel: true,
+        subject: true,
+        academicSession: true,
+        language: true,
+        fileUrl: true,
+        fileName: true,
+        fileSize: true,
+        description: true,
+        downloads: true,
+        createdAt: true,
+      },
       orderBy: { createdAt: 'desc' },
-      take: 24,
+      take: 48,
     }),
     prisma.announcement.findMany({
       where: { published: true },

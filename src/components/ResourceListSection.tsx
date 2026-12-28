@@ -14,7 +14,23 @@ export async function ResourceListSection({
   subtitle: string;
 }) {
   const resources = await prisma.resource.findMany({
-    where: { published: true, category: { in: categories } },
+    where: {
+      published: true,
+      status: 'PUBLISHED',
+      accessLevel: 'PUBLIC',
+      category: { in: categories },
+    },
+    select: {
+      id: true,
+      title: true,
+      category: true,
+      classLevel: true,
+      subject: true,
+      fileUrl: true,
+      fileSize: true,
+      description: true,
+      downloads: true,
+    },
     orderBy: [{ subject: 'asc' }, { classLevel: 'asc' }],
   });
 

@@ -28,6 +28,7 @@ import { AdminEnquiriesPanel } from '@/components/admin/AdminEnquiriesPanel';
 import { AdminAdmitCardsPanel } from '@/components/admin/AdminAdmitCardsPanel';
 import { AdminExamDocumentsPanel } from '@/components/admin/AdminExamDocumentsPanel';
 import { AdminEmailCampaignsPanel } from '@/components/admin/AdminEmailCampaignsPanel';
+import { AdminResourcesPanel } from '@/components/admin/AdminResourcesPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -109,7 +110,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources') {
         setEntityTab(t);
         return;
       }
@@ -629,17 +630,8 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {tab === 'resources' && isTabReady && (
-        <div className="space-y-5">
-          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'resources', action: 'create', data: quickForm }); notify('Resource published!'); setQuickForm({}); loadTab('resources'); }} className="card grid sm:grid-cols-3 gap-3">
-            <input required className="input sm:col-span-2" placeholder="Resource Title" value={quickForm.title || ''} onChange={(e) => setQuickForm({ ...quickForm, title: e.target.value })} />
-            <select className="input" value={quickForm.category || 'SAMPLE_PAPER'} onChange={(e) => setQuickForm({ ...quickForm, category: e.target.value })}><option>SYLLABUS</option><option>SAMPLE_PAPER</option><option>PRACTICE_SET</option><option>PREVIOUS_PAPER</option><option>ANSWER_KEY</option><option>GUIDELINE</option></select>
-            <input className="input" placeholder="Subject" value={quickForm.subject || ''} onChange={(e) => setQuickForm({ ...quickForm, subject: e.target.value })} />
-            <input className="input" placeholder="Class (e.g. 8)" value={quickForm.classLevel || ''} onChange={(e) => setQuickForm({ ...quickForm, classLevel: e.target.value })} />
-            <button type="submit" className="btn-gold">Add Resource</button>
-          </form>
-          <div className="card divide-y divide-ivory-200">{(entityData?.items || []).map((r: any) => <div key={r.id} className="py-3 flex justify-between items-center text-sm"><div><span className="badge-navy mr-2">{r.category}</span><b>{r.title}</b> <span className="text-xs text-imperial-400">({r.downloads} downloads)</span></div><button onClick={async () => { await adminCall({ entity: 'resources', action: 'delete', id: r.id }); loadTab('resources'); }} className="text-rose-600"><Trash2 className="h-4 w-4" /></button></div>)}</div>
-        </div>
+      {tab === 'resources' && (
+        <AdminResourcesPanel notify={notify} />
       )}
 
       {tab === 'gallery' && isTabReady && (

@@ -621,24 +621,54 @@ model Award {
 }
 
 model Resource {
-  id            String    @id @default(cuid())
-  title         String
-  category      String
-  classLevel    String?
-  subject       String?
-  examinationId String?
-  examination   Examination? @relation(fields: [examinationId], references: [id], onDelete: SetNull)
-  fileUrl       String
-  fileName      String
-  fileSize      String?
-  description   String?
-  accessLevel   String    @default("PUBLIC")
-  downloads     Int       @default(0)
-  published     Boolean   @default(true)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id              String            @id @default(cuid())
+  docCode         String?           @unique
+  title           String
+  category        String
+  classLevel      String?
+  subject         String?
+  academicSession String            @default("2026-27")
+  language        String            @default("English")
+  examinationId   String?
+  examination     Examination?      @relation(fields: [examinationId], references: [id], onDelete: SetNull)
+  fileUrl         String
+  fileData        String?           // Stored PDF base64 data URI for persistent zero-loss storage
+  fileName        String
+  fileSize        String?
+  mimeType        String            @default("application/pdf")
+  version         Int               @default(1)
+  description     String?
+  accessLevel     String            @default("PUBLIC") // PUBLIC | STUDENTS | SCHOOLS | BOTH | ADMIN_ONLY
+  status          String            @default("PUBLISHED") // DRAFT | UPLOADED | UNDER_REVIEW | PUBLISHED | ARCHIVED
+  downloads       Int               @default(0)
+  published       Boolean           @default(true)
+  publishedAt     DateTime?
+  uploadedById    String?
+  uploadedByName  String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  versions        ResourceVersion[]
 
   @@index([category, classLevel, published])
+  @@index([status, accessLevel])
+}
+
+model ResourceVersion {
+  id            String   @id @default(cuid())
+  resourceId    String
+  resource      Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  version       Int
+  fileName      String
+  fileSize      String?
+  fileUrl       String
+  fileData      String?
+  updatedById   String?
+  updatedByName String?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@index([resourceId, version])
 }
 
 model Announcement {
