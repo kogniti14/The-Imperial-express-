@@ -1,3 +1,20 @@
+import { execSync } from 'child_process';
+
+function detectBuildVersion() {
+  if (process.env.NEXT_PUBLIC_APP_VERSION) return process.env.NEXT_PUBLIC_APP_VERSION;
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString('utf8')
+      .trim();
+  } catch {
+    return `build-${Date.now().toString(36)}`;
+  }
+}
+
+const APP_VERSION = detectBuildVersion();
+const BUILD_TIME = new Date().toISOString();
+
 /** @type {import('next').NextConfig} */
 const cspHeader = [
   "default-src 'self'",
@@ -5,7 +22,7 @@ const cspHeader = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com https://pagead2.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://*.firebaseio.com https://*.firebasedatabase.app",
+  "connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com https://pagead2.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://*.firebaseio.com https://*.firebasedatabase.app https://*.supabase.co wss://*.supabase.co",
   "frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.google.com https://accounts.google.com",
   "object-src 'none'",
   "base-uri 'self'",
@@ -18,6 +35,10 @@ const nextConfig = {
   poweredByHeader: false,
   compress: true,
   productionBrowserSourceMaps: false,
+  env: {
+    NEXT_PUBLIC_APP_VERSION: APP_VERSION,
+    NEXT_PUBLIC_BUILD_TIME: BUILD_TIME,
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },
@@ -40,6 +61,16 @@ const nextConfig = {
         source: '/icon.png',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+        ],
+      },
+      // Prevent Hostinger CDN (`hcdn`) from caching HTML routes for 1 year (`s-maxage=31536000`)!
+      // Hashed JS/CSS under /_next/static remain immutable for speed; HTML pages always revalidate immediately.
+      {
+        source: '/((?!_next/static|_next/image|images/|favicon.ico|icon.png|api/).*)',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-cache, must-revalidate, max-age=0' },
+          { key: 'CDN-Cache-Control', value: 'no-store' },
+          { key: 'Vary', value: 'Accept-Encoding, Cookie' },
         ],
       },
       {

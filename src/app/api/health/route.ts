@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getSupabaseConfigStatus } from '@/lib/supabase/admin';
+import { getAppBuildTime, getAppVersion, getContentRevisionState } from '@/lib/release';
+import { getFirebaseConfigStatus } from '@/lib/firebase-rtdb';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,17 +17,32 @@ export async function GET() {
     ]);
     const mem = process.memoryUsage();
     const supabase = getSupabaseConfigStatus();
-    return NextResponse.json({
-      status: 'ok',
-      database: 'connected',
-      dbEngine: supabase.dbEngine,
-      supabase: {
-        configured: supabase.configured,
-        hasServerKey: supabase.hasServiceRoleKey,
-        keySource: supabase.serverKeySource,
-        hasPublishableKey: supabase.hasAnonKey,
-      },
-      latencyMs: Date.now() - start,
+    const firebase = getFirebaseConfigStatus();
+    const rev = getContentRevisionState();
+    const storageVault =
+      supabase.dbEngine !== 'sqlite'
+        ? 'external-persistent-db'
+        : supabase.hasServiceRoleKey
+          ? 'supabase-encrypted-vault'
+          : firebase.hasCredentials && firebase.databaseUrl
+            ? 'firebase-encrypted-vault'
+            : 'local-sqlite-only';
+    return NextResponse.json(
+      {
+        status: 'ok',
+        version: getAppVersion(),
+        buildTime: getAppBuildTime(),
+        contentRevision: rev.revision,
+        database: 'connected',
+        dbEngine: supabase.dbEngine,
+        storageVault,
+        supabase: {
+          configured: supabase.configured,
+          hasServerKey: supabase.hasServiceRoleKey,
+          keySource: supabase.serverKeySource,
+          hasPublishableKey: supabase.hasAnonKey,
+        },
+        latencyMs: Date.now() - start,
       uptimeSeconds: Math.floor(process.uptime()),
       memoryMb: {
         rss: Math.round(mem.rss / 1024 / 1024),
@@ -33,7 +50,14 @@ export async function GET() {
       },
       counts: { users, exams, registrations },
       timestamp: new Date().toISOString(),
-    });
+    },
+    {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        'CDN-Cache-Control': 'no-store',
+      },
+    }
+  );
   } catch (err) {
     return NextResponse.json(
       {

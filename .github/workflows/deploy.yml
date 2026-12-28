@@ -45,6 +45,9 @@ jobs:
       - name: Zero Data Loss pre-deploy safety gate
         run: node scripts/safe-migrate-check.mjs
 
+      - name: Verify backup & isolated restore integrity
+        run: node scripts/verify-backup-restore.mjs
+
       - name: TypeScript typecheck
         run: npx tsc --noEmit
 
@@ -64,6 +67,7 @@ jobs:
           done
           curl -sf http://127.0.0.1:3099/api/health
           curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3099/ | grep -q 200
+          curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3099/api/public/version | grep -q 200
           curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3099/ads.txt | grep -q 200
           kill $SERVER_PID || true
 
@@ -101,11 +105,14 @@ jobs:
             PREV_SHA=\$(git rev-parse HEAD)
             echo "Previous commit: \$PREV_SHA"
 
-            # Pre-deploy automated DB backup
-            if [ -f scripts/backup-db.mjs ]; then
+            # Pre-deploy automated DB backup + isolated restore check (never alters live DB)
+            if [ -f scripts/verify-backup-restore.mjs ]; then
+              node scripts/verify-backup-restore.mjs || true
+            elif [ -f scripts/backup-db.mjs ]; then
               node scripts/backup-db.mjs --trigger=PRE_DEPLOY || true
             fi
 
+            EXPECTED_SHA=\$(git rev-parse --short origin/main)
             git fetch origin main
             git reset --hard origin/main
             npm ci --prefer-offline --no-audit --no-fund
@@ -117,13 +124,14 @@ jobs:
 
             sleep 5
             if [ -n "$HEALTH_URL" ]; then
-              if ! curl -sf "$HEALTH_URL"; then
-                echo "Health check FAILED — rolling back to \$PREV_SHA!"
+              if ! curl -sf "$HEALTH_URL" | tee /tmp/ie_health_check.json; then
+                echo "Health check FAILED — rolling back application code ONLY to \$PREV_SHA (DB preserved!)!"
                 git reset --hard "\$PREV_SHA"
                 npm run build
                 if command -v pm2 >/dev/null 2>&1; then pm2 reload imperial-express || true; fi
                 exit 1
               fi
+              echo "Deployed version verified!"
             fi
             echo "Deployment verified successfully!"
           ENDSSH

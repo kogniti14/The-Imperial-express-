@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { BrandCrest } from './BrandCrest';
 import { MaintenanceModeBanner } from './MaintenanceModeBanner';
+import { LiveUpdateManager } from './LiveUpdateManager';
 import { LogOut, Menu, X, Home, ShieldAlert, ArrowLeftRight } from 'lucide-react';
 
 export interface NavItem {
@@ -205,6 +206,7 @@ export function PortalShell({
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {children}
         </main>
+        <LiveUpdateManager />
       </div>
     </div>
   );

@@ -101,12 +101,18 @@ async function run() {
       (process.env.FIREBASE_DATABASE_URL || process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL) &&
         (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FIREBASE_DATABASE_SECRET)
     );
-    if (!fbReady) {
-      console.warn(
-        '[safety-check] NOTE: Running SQLite without FIREBASE_SERVICE_ACCOUNT_JSON in current shell env. Set external DATABASE_URL or Firebase env vars in Hostinger hPanel!'
-      );
-    } else {
+    const sbReady = Boolean(
+      (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL) &&
+        (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_API_KEY)
+    );
+    if (sbReady) {
+      console.log('[safety-check] SQLite + Private Encrypted Supabase Storage Vault (imperial-vault) configured.');
+    } else if (fbReady) {
       console.log('[safety-check] SQLite + Encrypted Firebase Cloud Vault configured.');
+    } else {
+      console.warn(
+        '[safety-check] NOTE: Running SQLite without Supabase/Firebase vault keys in current shell env. Ensure SUPABASE_URL + SUPABASE_API_KEY (or external PostgreSQL DATABASE_URL) are set in Hostinger hPanel!'
+      );
     }
   }
 

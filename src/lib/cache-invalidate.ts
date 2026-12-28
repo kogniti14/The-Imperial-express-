@@ -1,6 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { invalidateSiteConfigCache } from './site-config';
 import { invalidateMaintenanceCache } from './maintenance';
+import { bumpContentRevision } from './release';
 
 const PUBLIC_CACHE_ENTITIES = new Set([
   'Examination',
@@ -31,6 +32,13 @@ const KEY_PATHS = [
   '/gallery',
   '/about',
   '/vision-mission',
+  '/results',
+  '/rankings',
+  '/verify',
+  '/contact',
+  '/register/school',
+  '/register/student',
+  '/login',
   '/terms',
   '/privacy',
   '/ads.txt',
@@ -40,6 +48,7 @@ export function invalidatePublicWebsiteCache(entity?: string) {
   if (!entity || entity === 'SystemSetting') invalidateSiteConfigCache();
   if (!entity || entity === 'MaintenanceConfig' || entity === 'MaintenanceHistory') invalidateMaintenanceCache();
   if (entity && !PUBLIC_CACHE_ENTITIES.has(entity)) return false;
+  bumpContentRevision(entity || 'ALL');
   try {
     revalidatePath('/', 'layout');
     for (const p of KEY_PATHS) {

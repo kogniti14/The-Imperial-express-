@@ -36,6 +36,8 @@ function isMaintenanceExempt(pathname: string): boolean {
     pathname === '/api/webhooks/deploy' ||
     pathname === '/api/payments/webhook' ||
     pathname === '/api/public/maintenance-status' ||
+    pathname === '/api/public/version' ||
+    pathname === '/api/public/events' ||
     pathname === '/api/public/auth-config' ||
     pathname === '/api/public/site-config' ||
     pathname === '/api/public/adsense' ||

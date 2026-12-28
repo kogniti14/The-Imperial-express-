@@ -7,6 +7,11 @@ export async function GET() {
   const values = await getSiteConfig();
   return NextResponse.json(
     { values },
-    { headers: { 'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=60' } }
+    {
+      headers: {
+        'Cache-Control': 'public, max-age=0, s-maxage=5, stale-while-revalidate=15',
+        'CDN-Cache-Control': 'no-store',
+      },
+    }
   );
 }

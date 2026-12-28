@@ -6,6 +6,7 @@ import { SiteFooter } from './SiteFooter';
 import { AdSenseProvider } from './AdSenseProvider';
 import { AdSenseSlot } from './AdSenseSlot';
 import { MaintenanceModeBanner } from './MaintenanceModeBanner';
+import { LiveUpdateManager } from './LiveUpdateManager';
 
 // Fast module-level client cache for site text config only (never cache auth or maintenance status!)
 let siteCfgCache: { values: Record<string, string>; expiresAt: number } | null = null;
@@ -103,11 +104,25 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
     const onVisible = () => {
       if (document.visibilityState === 'visible') checkSessionAndMaintenance();
     };
+    const onLiveContent = () => {
+      fetch('/api/public/site-config', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.values) {
+            siteCfgCache = { values: d.values, expiresAt: Date.now() + 30_000 };
+            setSiteConfig(d.values);
+          }
+        })
+        .catch(() => {});
+      checkSessionAndMaintenance();
+    };
     window.addEventListener('focus', checkSessionAndMaintenance);
+    window.addEventListener('ie:live-content-updated', onLiveContent);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', checkSessionAndMaintenance);
+      window.removeEventListener('ie:live-content-updated', onLiveContent);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [checkSessionAndMaintenance]);
@@ -121,6 +136,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
         <main className="flex-1">{children}</main>
         <AdSenseSlot placement="FOOTER" />
         <SiteFooter siteConfig={siteConfig} />
+        <LiveUpdateManager />
       </div>
     </AdSenseProvider>
   );
