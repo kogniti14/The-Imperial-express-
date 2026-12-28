@@ -66,13 +66,19 @@ export async function GET() {
     }),
   ]);
 
+  // STRICT PRIVACY RULE: Draft / unpublished marks must NEVER be exposed to Schools!
+  const safeRegistrations = registrations.map((r) => ({
+    ...r,
+    result: r.result?.published ? r.result : null,
+  }));
+
   const { logoData, ...safeSchool } = school;
 
   return NextResponse.json({
     school: { ...safeSchool, hasLogo: Boolean(logoData) },
     students,
     teachers,
-    registrations,
+    registrations: safeRegistrations,
     payments,
     results,
     certificates,

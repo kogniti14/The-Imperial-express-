@@ -474,18 +474,12 @@ export default function StudentDashboardPage() {
       )}
 
       {tab === 'certificates' && (
-        <div className="grid sm:grid-cols-2 gap-5">
-          {student.certificates.length === 0 ? (
-            <div className="card sm:col-span-2 text-center py-10 text-imperial-500">No certificates issued yet.</div>
-          ) : student.certificates.map((c: any) => (
-            <div key={c.id} className="card border-gold-300 space-y-3">
-              <span className="badge-gold">{c.category}</span>
-              <h3 className="font-serif text-xl font-bold text-imperial-950">{c.examinationTitle}</h3>
-              <div className="text-xs text-imperial-600">{c.achievementText}</div>
-              <div className="text-[11px] font-mono text-imperial-500">Verify ID: {c.verificationCode}</div>
-              <a href={`/api/certificates/${c.id}/pdf`} className="btn-gold w-full text-xs"><Download className="h-4 w-4" /> Download Certificate PDF</a>
-            </div>
-          ))}
+        <div className="card border-gold-300 bg-gold-50/50 py-8 px-6 text-center space-y-2 max-w-2xl mx-auto">
+          <Award className="h-9 w-9 text-gold-700 mx-auto" />
+          <h3 className="font-serif text-xl font-bold text-imperial-950">Certificates Are Issued Through Schools</h3>
+          <p className="text-sm text-imperial-700 leading-relaxed">
+            Per THE IMPERIAL EXPRESS policy, official certificates and availability notifications are issued exclusively through your registered school’s School Portal. Please contact your school coordinator to receive your certificate.
+          </p>
         </div>
       )}
 

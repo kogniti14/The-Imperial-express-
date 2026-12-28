@@ -112,8 +112,15 @@ export function AdminAdmitCardsPanel({
             onClick={() => runAction({ action: 'generate_bulk', examinationId: examId, schoolId: schoolId || undefined })}
             className="btn-primary py-2 px-4 text-xs"
           >
-            1. Prepare / Generate (Hidden — No Emails)
+            1. Generate All Admit Cards (Hidden)
           </button>
+
+          <a
+            href={`/api/admin/documents/zip?type=admit-cards${examId ? `&examinationId=${encodeURIComponent(examId)}` : ''}${schoolId ? `&schoolId=${encodeURIComponent(schoolId)}` : ''}`}
+            className="btn-outline py-2 px-3 text-xs"
+          >
+            Download All Admit Cards (ZIP)
+          </a>
 
           {isSuperAdmin && (
             <>
@@ -136,7 +143,7 @@ export function AdminAdmitCardsPanel({
                 }}
                 className="btn-gold py-2 px-4 text-xs"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" /> 2. Release Admit Cards {schoolId ? '(Selected School)' : '(All Eligible)'}
+                <CheckCircle2 className="h-3.5 w-3.5" /> 2. Release All Admit Cards {schoolId ? '(Selected School)' : ''}
               </button>
 
               <button

@@ -40,7 +40,7 @@ export async function GET(
     }
 
     const session = await getSession();
-    const isAdmin = session && ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(session.role);
+    const isAdmin = session && ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER'].includes(session.role);
     if (!result.published && !isAdmin) {
       return NextResponse.json({ error: 'This result has not been published yet.' }, { status: 403 });
     }

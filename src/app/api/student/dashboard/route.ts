@@ -74,21 +74,33 @@ export async function GET() {
     }),
   ]);
 
-  const safeStudent = student.school
-    ? {
-        ...student,
-        school: {
-          id: student.school.id,
-          schoolName: student.school.schoolName,
-          schoolCode: student.school.schoolCode,
-          city: student.school.city,
-          state: student.school.state,
-          logoStatus: student.school.logoStatus,
-          logoVersion: student.school.logoVersion,
-          hasLogo: Boolean(student.school.logoData),
-        },
-      }
-    : student;
+  // STRICT PRIVACY RULES:
+  // 1. Draft / unpublished marks must NEVER appear in Student Dashboard APIs.
+  // 2. Certificate availability notifications are restricted exclusively to registered Schools.
+  const sanitizedRegistrations = student.registrations.map((r) => ({
+    ...r,
+    result: r.result?.published ? r.result : null,
+  }));
+
+  const safeStudent = {
+    ...student,
+    registrations: sanitizedRegistrations,
+    certificates: [],
+    ...(student.school
+      ? {
+          school: {
+            id: student.school.id,
+            schoolName: student.school.schoolName,
+            schoolCode: student.school.schoolCode,
+            city: student.school.city,
+            state: student.school.state,
+            logoStatus: student.school.logoStatus,
+            logoVersion: student.school.logoVersion,
+            hasLogo: Boolean(student.school.logoData),
+          },
+        }
+      : {}),
+  };
 
   return NextResponse.json({ student: safeStudent, resources, announcements, examinations: exams, tickets });
 }

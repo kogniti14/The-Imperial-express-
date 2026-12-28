@@ -494,7 +494,15 @@ model Result {
   nationalRank        Int?
   achievementCategory String?
   status              String    @default("PASS") // PASS | FAIL | ABSENT | MERIT | DISTINCTION
+  workflowStatus      String    @default("SAVED_UNPUBLISHED") // DRAFT | SAVED_UNPUBLISHED | VERIFIED | PUBLISHED
+  grade               String?
+  reportCardGenerated Boolean   @default(false)
+  reportCardGeneratedAt DateTime?
+  verifiedAt          DateTime?
+  verifiedByName      String?
   published           Boolean   @default(false)
+  publishedById       String?
+  publishedByName     String?
   schoolLogoData      String?
   schoolLogoVersion   Int?
   schoolLogoSha256    String?
@@ -573,6 +581,11 @@ model Certificate {
   brandingStatus    String?   // DUAL_BRANDED | IMPERIAL_ONLY
   reissuedFromId    String?
   reissuedReason    String?
+  issuedById        String?
+  issuedByName      String?
+  schoolEmailStatus String    @default("NOT_SENT") // NOT_SENT | SENT | FAILED | LOGGED_NOT_CONFIGURED
+  schoolEmailSentAt DateTime?
+  schoolEmailError  String?
   downloadCount     Int       @default(0)
   createdAt         DateTime  @default(now())
 

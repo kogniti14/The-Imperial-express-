@@ -26,6 +26,7 @@ import { AdminSupportPanel } from '@/components/admin/AdminSupportPanel';
 import { AdminPaymentsPanel } from '@/components/admin/AdminPaymentsPanel';
 import { AdminEnquiriesPanel } from '@/components/admin/AdminEnquiriesPanel';
 import { AdminAdmitCardsPanel } from '@/components/admin/AdminAdmitCardsPanel';
+import { AdminExamDocumentsPanel } from '@/components/admin/AdminExamDocumentsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -107,7 +108,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates') {
         setEntityTab(t);
         return;
       }
@@ -298,7 +299,7 @@ export default function AdminDashboardPage() {
 
       {tab === 'examinations' && isTabReady && <AdminExamsPanel items={safeItems} onRefresh={() => loadTab('examinations')} notify={notify} />}
       {tab === 'questions' && isTabReady && <AdminQuestionsPanel items={safeItems} exams={examsList} onRefresh={() => loadTab('questions')} notify={notify} />}
-      {tab === 'results' && isTabReady && <AdminResultsPanel items={safeItems} exams={examsList} onRefresh={() => loadTab('results')} notify={notify} />}
+      {tab === 'results' && false && <AdminResultsPanel items={safeItems} exams={examsList} onRefresh={() => loadTab('results')} notify={notify} />}
       {tab === 'reports' && <AdminReportsPanel />}
 
       {/* STUDENTS WITH CENTRALIZED PHOTOGRAPH + SUPER ADMIN DISCIPLINE CONTROL */}
@@ -580,26 +581,14 @@ export default function AdminDashboardPage() {
         <AdminAdmitCardsPanel notify={notify} role={overview?.role} />
       )}
 
+      {/* RESULTS & MARKS ENTRY */}
+      {tab === 'results' && (
+        <AdminExamDocumentsPanel mode="results" notify={notify} role={overview?.role} />
+      )}
+
       {/* CERTIFICATES */}
-      {tab === 'certificates' && isTabReady && (
-        <div className="space-y-5">
-          <div className="card flex flex-wrap items-center gap-3">
-            <select className="input max-w-sm" value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value)}>
-              {examsList.map((e) => <option key={e.id} value={e.id}>{e.shortTitle} – {e.title}</option>)}
-            </select>
-            <button onClick={async () => { const d = await adminCall({ entity: 'certificates', action: 'bulk_issue', data: { examinationId: selectedExamId } }); notify(`Issued ${d.issued || 0} ${(d.issued || 0) === 1 ? 'certificate' : 'certificates'}.`); loadTab('certificates'); }} className="btn-gold text-xs">Bulk Issue from Published Results</button>
-          </div>
-          <div className="card overflow-x-auto p-0">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Verify Code</th><th className="px-4 py-3">Recipient</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
-              <tbody className="divide-y divide-ivory-200">
-                {(entityData?.items || []).map((c: any) => (
-                  <tr key={c.id}><td className="px-4 py-3 font-mono text-xs">{c.verificationCode}</td><td className="px-4 py-3 font-semibold text-xs">{c.recipientName}</td><td className="px-4 py-3"><span className="badge-gold">{c.category}</span></td><td className="px-4 py-3"><span className={c.revoked ? 'badge-rose' : 'badge-emerald'}>{c.revoked ? 'REVOKED' : 'VALID'}</span></td><td className="px-4 py-3 text-right space-x-2 text-xs font-bold"><a href={`/api/certificates/${c.id}/pdf`} className="text-imperial-700 hover:underline">PDF</a>{!c.revoked && <button onClick={async () => { await adminCall({ entity: 'certificates', action: 'revoke', id: c.id, data: { reason: 'Admin revoked' } }); loadTab('certificates'); notify('Revoked'); }} className="text-rose-700 hover:underline">Revoke</button>}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {tab === 'certificates' && (
+        <AdminExamDocumentsPanel mode="certificates" notify={notify} role={overview?.role} />
       )}
 
       {/* AWARDS */}
