@@ -10,6 +10,7 @@ import {
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
+import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -498,15 +499,12 @@ export default function SchoolDashboardPage() {
       {tab === 'announcements' && <div className="space-y-3">{announcements.map((a: any) => <div key={a.id} className="card"><h3 className="font-serif text-xl font-bold">{a.title}</h3><p className="text-sm text-imperial-600 mt-1">{a.content}</p></div>)}</div>}
 
       {tab === 'support' && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <form onSubmit={createTicket} className="card space-y-4">
-            <h3 className="font-serif text-xl font-bold">Raise School Support Ticket</h3>
-            <div><label className="label">Subject</label><input required className="input" value={ticketForm.subject} onChange={(e) => setTicketForm({ ...ticketForm, subject: e.target.value })} /></div>
-            <div><label className="label">Message</label><textarea required rows={4} className="input" value={ticketForm.message} onChange={(e) => setTicketForm({ ...ticketForm, message: e.target.value })} /></div>
-            <button type="submit" className="btn-gold">Submit Ticket</button>
-          </form>
-          <div className="space-y-3">{tickets.map((t: any) => <div key={t.id} className="card"><div className="flex justify-between text-xs"><b className="font-mono">{t.ticketNumber}</b><span className="badge-navy">{t.status}</span></div><div className="font-bold text-sm mt-1">{t.subject}</div><p className="text-xs text-imperial-600">{t.message}</p></div>)}</div>
-        </div>
+        <MySupportTicketsPanel
+          tickets={tickets || []}
+          defaultCategory="SCHOOL_REGISTRATION"
+          onRefresh={load}
+          notify={(m) => setMsg(m)}
+        />
       )}
     </PortalShell>
   );

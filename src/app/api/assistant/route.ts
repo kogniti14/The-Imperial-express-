@@ -1,144 +1,153 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { formatDate } from '@/lib/utils';
-import { OFFICIAL_FAQS, getFaqPlainText } from '@/lib/official-faqs';
+import { getSession } from '@/lib/auth';
+import { runSupportAgent, type AgentMessage } from '@/lib/support-agent';
+import { sanitizeTextInput } from '@/lib/support-constants';
 
-const schema = z.object({
-  message: z.string().min(1).max(600),
+const rateMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(key: string, max = 35, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const entry = rateMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    rateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= max) return false;
+  entry.count += 1;
+  return true;
+}
+
+const askSchema = z.object({
+  message: z.string().min(1).max(1200),
+  sessionId: z.string().optional(),
+  history: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(1500) }))
+    .max(20)
+    .optional(),
+  feedback: z.enum(['HELPFUL', 'NOT_HELPFUL']).optional(),
+  endSession: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {
   try {
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
+    if (!checkRateLimit(`assistant:${ip}`)) {
+      return NextResponse.json(
+        { error: 'Too many messages sent too quickly. Please pause for a moment and try again.' },
+        { status: 429 }
+      );
+    }
+
+    const session = await getSession();
     const body = await req.json();
-    const parsed = schema.safeParse(body);
+    const parsed = askSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Ask a question to start.' }, { status: 400 });
+      return NextResponse.json({ error: 'Please enter a valid message.' }, { status: 400 });
     }
 
-    const q = parsed.data.message.toLowerCase();
-
-    // Ground responses in real live database records
-    if (q.includes('fee') || q.includes('cost') || q.includes('price') || q.includes('coupon')) {
-      const exams = await prisma.examination.findMany({
-        where: { status: 'PUBLISHED' },
-        select: { shortTitle: true, title: true, fee: true },
-        orderBy: { examDate: 'asc' },
-      });
-      const lines = exams.map((e) => `• ${e.shortTitle} (${e.title}): ₹${e.fee}`).join('\n');
-      return NextResponse.json({
-        reply: `Here are the official 2026–27 examination fees:\n${lines}\n\nEarly-bird or institutional coupon codes (like IMPERIAL50) can be applied at checkout if active.`,
-        links: [{ label: 'View Registration Fees', href: '/fees' }, { label: 'Register Now', href: '/register/student' }],
-        canEscalate: false,
-      });
+    // Handle quick feedback or ending session without calling agent
+    if (parsed.data.sessionId && (parsed.data.feedback || parsed.data.endSession)) {
+      await prisma.supportSession
+        .update({
+          where: { id: parsed.data.sessionId },
+          data: {
+            ...(parsed.data.feedback ? { helpfulFeedback: parsed.data.feedback } : {}),
+            ...(parsed.data.endSession ? { status: 'ENDED' } : {}),
+          },
+        })
+        .catch(() => null);
+      if (parsed.data.endSession && !parsed.data.message.trim()) {
+        return NextResponse.json({ ok: true });
+      }
     }
 
-    if (q.includes('date') || q.includes('schedule') || q.includes('when') || q.includes('deadline')) {
-      const exams = await prisma.examination.findMany({
-        where: { status: 'PUBLISHED' },
-        select: { shortTitle: true, examDate: true, registrationCloseAt: true, examTimeSlot: true },
-        orderBy: { examDate: 'asc' },
-      });
-      const lines = exams
-        .map((e) => `• ${e.shortTitle}: Exam on ${formatDate(e.examDate)} (${e.examTimeSlot}) | Last date: ${formatDate(e.registrationCloseAt)}`)
-        .join('\n');
-      return NextResponse.json({
-        reply: `Official Examination Schedule (Session 2026–27):\n${lines}`,
-        links: [{ label: 'Full Exam Schedule', href: '/schedule' }],
-        canEscalate: false,
-      });
-    }
+    const cleanMessage = sanitizeTextInput(parsed.data.message, 1200);
+    const history: AgentMessage[] = (parsed.data.history || []).map((h) => ({
+      role: h.role,
+      content: sanitizeTextInput(h.content, 1500),
+    }));
 
-    if (q.includes('register') || q.includes('enroll') || q.includes('school')) {
-      const settings = await prisma.systemSetting.findMany({
-        where: { key: { in: ['allow_individual_registration', 'allow_school_bulk_registration'] } },
-      });
-      const indiv = settings.find((s) => s.key === 'allow_individual_registration')?.value !== 'false';
-      const bulk = settings.find((s) => s.key === 'allow_school_bulk_registration')?.value !== 'false';
-      return NextResponse.json({
-        reply: `Current Registration Modes:\n• Individual Student Registration: ${indiv ? 'OPEN' : 'Currently Closed'}\n• School Bulk Registration: ${bulk ? 'OPEN' : 'Currently Closed'}\n\nStudents complete a 5-step verified registration. Schools register for approval and can upload rosters via Excel/CSV.`,
-        links: [
-          { label: 'Register as Student', href: '/register/student' },
-          { label: 'Register Your School', href: '/register/school' },
-        ],
-        canEscalate: false,
-      });
-    }
-
-    if (q.includes('result') || q.includes('rank') || q.includes('scorecard') || q.includes('marks')) {
-      const published = await prisma.examination.findMany({ where: { resultsPublished: true }, select: { shortTitle: true, title: true } });
-      const list = published.length
-        ? published.map((e) => `• ${e.shortTitle} – ${e.title}`).join('\n')
-        : 'Results are currently under evaluation.';
-      return NextResponse.json({
-        reply: `Published Results currently live:\n${list}\n\nEnter your Roll Number or Registration Number on the Results portal to view scorecards and School, Class, District, State & National ranks.`,
-        links: [{ label: 'Check Results', href: '/results' }, { label: 'View Rankings', href: '/rankings' }],
-        canEscalate: false,
-      });
-    }
-
-    if (q.includes('certificate') || q.includes('verify') || q.includes('qr')) {
-      return NextResponse.json({
-        reply: 'Every certificate issued by THE IMPERIAL EXPRESS carries a unique Certificate Number, Verification ID, and scannable QR code. Anyone can authenticate it immediately on the Verify Certificate page.',
-        links: [{ label: 'Verify Certificate', href: '/verify' }, { label: 'Certificates Overview', href: '/certificates' }],
-        canEscalate: false,
-      });
-    }
-
-    if (q.includes('admit') || q.includes('roll')) {
-      return NextResponse.json({
-        reply: 'Once your registration payment is verified and your admit card is published, you can download your QR-verified PDF Admit Card with your assigned Roll Number directly from your Student Dashboard or School Portal.',
-        links: [{ label: 'Student Login', href: '/login/student' }, { label: 'School Login', href: '/login/school' }],
-        canEscalate: false,
-      });
-    }
-
-    if (q.includes('syllabus') || q.includes('sample') || q.includes('paper') || q.includes('practice')) {
-      return NextResponse.json({
-        reply: 'Class-wise syllabi, sample question papers, practice sets, and examination guidelines are available as instant PDF downloads in the Academic Resources section.',
-        links: [{ label: 'Syllabus', href: '/syllabus' }, { label: 'Sample Papers', href: '/sample-papers' }],
-        canEscalate: false,
-      });
-    }
-
-    // Try FAQ keyword matching (DB FAQs first, then official 57-question FAQ corpus)
-    const keywords = q.split(/\s+/).filter((w) => w.length > 3);
-    const faqs = await prisma.faq.findMany({ where: { published: true } });
-    const match = faqs.find((f) => {
-      const hay = `${f.question} ${f.answer}`.toLowerCase();
-      return keywords.some((w) => hay.includes(w));
+    const result = await runSupportAgent({
+      message: cleanMessage,
+      history,
+      sessionUser: session
+        ? { userId: session.userId, role: session.role, name: session.name, email: session.email }
+        : null,
     });
-    if (match) {
-      return NextResponse.json({
-        reply: `${match.question}\n\n${match.answer}`,
-        links: [{ label: 'View All FAQs', href: '/faq' }],
-        canEscalate: true,
-      });
-    }
 
-    const officialMatch = OFFICIAL_FAQS.map((f) => {
-      const plain = getFaqPlainText(f);
-      const hay = `${f.category} ${f.question} ${plain}`.toLowerCase();
-      const score = keywords.reduce((acc, w) => acc + (hay.includes(w) ? 1 : 0), 0);
-      return { faq: f, plain, score };
-    })
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score)[0];
+    // Persist conversation session securely (zero passwords/keys stored)
+    let activeSessionId = parsed.data.sessionId || null;
+    const updatedMessages = [
+      ...history.slice(-16),
+      { role: 'user', content: cleanMessage, at: new Date().toISOString() },
+      { role: 'assistant', content: result.reply, at: new Date().toISOString() },
+    ];
 
-    if (officialMatch) {
-      return NextResponse.json({
-        reply: `${officialMatch.faq.question}\n\n${officialMatch.plain}`,
-        links: [{ label: 'View All FAQs', href: `/faq#${officialMatch.faq.id}` }],
-        canEscalate: true,
-      });
+    try {
+      if (activeSessionId) {
+        const exists = await prisma.supportSession.findUnique({ where: { id: activeSessionId } });
+        if (exists && (!exists.userId || exists.userId === session?.userId)) {
+          await prisma.supportSession.update({
+            where: { id: activeSessionId },
+            data: {
+              language: result.language,
+              messagesJson: JSON.stringify(updatedMessages),
+              status: parsed.data.endSession ? 'ENDED' : exists.status,
+              ...(parsed.data.feedback ? { helpfulFeedback: parsed.data.feedback } : {}),
+            },
+          });
+        } else {
+          activeSessionId = null;
+        }
+      }
+      if (!activeSessionId) {
+        const created = await prisma.supportSession.create({
+          data: {
+            userId: session?.userId || null,
+            language: result.language,
+            userCategory:
+              session?.role === 'STUDENT'
+                ? 'STUDENT'
+                : session?.role === 'SCHOOL_COORDINATOR'
+                  ? 'SCHOOL'
+                  : 'OTHER',
+            messagesJson: JSON.stringify(updatedMessages),
+          },
+        });
+        activeSessionId = created.id;
+      }
+    } catch {
+      // Never block chat response if session write fails
     }
 
     return NextResponse.json({
-      reply: 'I could not locate a specific verified answer for that question. Would you like me to escalate this directly to our human support desk as a Support Ticket?',
-      links: [{ label: 'Contact Support', href: '/contact' }],
-      canEscalate: true,
+      sessionId: activeSessionId,
+      reply: result.reply,
+      language: result.language,
+      category: result.category,
+      subcategory: result.subcategory,
+      priority: result.priority,
+      links: result.links,
+      askFollowUp: result.askFollowUp,
+      showSatisfactionPrompt: result.showSatisfactionPrompt,
+      canEscalate: result.shouldEscalate || true,
+      shouldEscalate: result.shouldEscalate,
+      autoCreateTicket: Boolean(result.autoCreateTicket),
+      escalationReason: result.escalationReason,
+      actionPerformed: result.actionPerformed,
+      summary: result.summary,
+      troubleshootingSteps: result.troubleshootingSteps,
+      authenticatedUser: session
+        ? { name: session.name, email: session.email, role: session.role }
+        : null,
     });
-  } catch {
-    return NextResponse.json({ error: 'Support assistant temporarily unavailable.' }, { status: 500 });
+  } catch (err) {
+    console.error('[api/assistant] Error:', err instanceof Error ? err.message : err);
+    return NextResponse.json(
+      { error: 'Support assistant temporarily unavailable. Please try again or contact info@theimperialexpress.com.' },
+      { status: 500 }
+    );
   }
 }

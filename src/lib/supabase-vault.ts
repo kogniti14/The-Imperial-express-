@@ -81,6 +81,7 @@ async function collectAllTables() {
     payments, admitCards, results, examAttempts, resultAuditLogs, certificates,
     awards, resources, attendanceRecords, studentPhotoHistory, schoolPhotos,
     schoolDocuments, schoolVerificationHistory, schoolLogoHistory, policyAcceptances,
+    supportTicketAttachments, supportTicketHistory, supportSessions, supportKnowledgeArticles, supportKnowledgeSuggestions,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -126,6 +127,11 @@ async function collectAllTables() {
     prisma.schoolVerificationHistory.findMany(),
     prisma.schoolLogoHistory.findMany(),
     prisma.policyAcceptance.findMany(),
+    prisma.supportTicketAttachment.findMany(),
+    prisma.supportTicketHistory.findMany(),
+    prisma.supportSession.findMany(),
+    prisma.supportKnowledgeArticle.findMany(),
+    prisma.supportKnowledgeSuggestion.findMany(),
   ]);
 
   const tables = {
@@ -138,6 +144,7 @@ async function collectAllTables() {
     payments, admitCards, results, examAttempts, resultAuditLogs, certificates,
     awards, resources, attendanceRecords, studentPhotoHistory, schoolPhotos,
     schoolDocuments, schoolVerificationHistory, schoolLogoHistory, policyAcceptances,
+    supportTicketAttachments, supportTicketHistory, supportSessions, supportKnowledgeArticles, supportKnowledgeSuggestions,
   };
 
   const counts = {
@@ -271,8 +278,13 @@ export async function hydrateDatabaseFromSupabaseVaultIfEmpty(): Promise<boolean
     await restoreRows(prisma.schoolVerificationHistory, t.schoolVerificationHistory, 'id');
     await restoreRows(prisma.schoolLogoHistory, t.schoolLogoHistory, 'id');
     await restoreRows(prisma.policyAcceptance, t.policyAcceptances, 'id');
+    await restoreRows(prisma.supportTicketAttachment, t.supportTicketAttachments, 'id');
+    await restoreRows(prisma.supportTicketHistory, t.supportTicketHistory, 'id');
+    await restoreRows(prisma.supportSession, t.supportSessions, 'id');
+    await restoreRows(prisma.supportKnowledgeArticle, t.supportKnowledgeArticles, 'id');
+    await restoreRows(prisma.supportKnowledgeSuggestion, t.supportKnowledgeSuggestions, 'id');
 
-    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 43 tables from private Supabase Storage!`);
+    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 48 tables from private Supabase Storage!`);
     return usersN > 0;
   } catch (err) {
     console.warn('[supabase-vault] Hydration skipped:', err instanceof Error ? err.message : err);

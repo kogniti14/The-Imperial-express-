@@ -672,37 +672,155 @@ model ContactEnquiry {
 }
 
 model SupportTicket {
-  id           String    @id @default(cuid())
-  ticketNumber String    @unique
-  userId       String?
-  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  role         String    @default("PUBLIC")
-  name         String
-  email        String
-  category     String    @default("GENERAL")
-  priority     String    @default("MEDIUM")
-  subject      String
-  message      String
-  status       String    @default("OPEN")
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                    String    @id @default(cuid())
+  ticketNumber          String    @unique
+  userId                String?
+  user                  User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  role                  String    @default("PUBLIC")
+  userCategory          String    @default("OTHER") // STUDENT | PARENT | SCHOOL | OTHER
+  name                  String
+  email                 String
+  phone                 String?
+  studentCode           String?
+  schoolCode            String?
+  schoolName            String?
+  category              String    @default("GENERAL")
+  subcategory           String?
+  priority              String    @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
+  subject               String
+  message               String
+  aiSummary             String?
+  troubleshootingSteps  String?
+  aiProposedSolution    String?
+  escalationReason      String?
+  sessionId             String?
+  status                String    @default("OPEN") // OPEN | ASSIGNED | UNDER_REVIEW | AWAITING_USER_RESPONSE | IN_PROGRESS | RESOLVED | CLOSED | REOPENED
+  assignedToId          String?
+  assignedToName        String?
+  slaTargetHours        Int       @default(48)
+  resolvedAt            DateTime?
+  closedAt              DateTime?
+  userConfirmedResolved Boolean?
+  satisfactionRating    String?   // VERY_SATISFIED | SATISFIED | NEUTRAL | DISSATISFIED | VERY_DISSATISFIED
+  satisfactionComment   String?
+  userEmailStatus       String    @default("PENDING") // PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED
+  adminEmailStatus      String    @default("PENDING") // PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED
+  userEmailError        String?
+  adminEmailError       String?
+  dedupeKey             String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  replies      SupportTicketReply[]
+  replies     SupportTicketReply[]
+  attachments SupportTicketAttachment[]
+  history     SupportTicketHistory[]
 
   @@index([status])
   @@index([userId])
+  @@index([category])
+  @@index([studentCode])
+  @@index([schoolCode])
+  @@index([dedupeKey])
+  @@index([createdAt])
 }
 
 model SupportTicketReply {
-  id         String        @id @default(cuid())
-  ticketId   String
-  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  userId     String?
-  user       User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  senderName String
-  senderRole String
-  message    String
-  createdAt  DateTime      @default(now())
+  id             String        @id @default(cuid())
+  ticketId       String
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  senderName     String
+  senderRole     String
+  message        String
+  isInternal     Boolean       @default(false)
+  attachmentName String?
+  attachmentUrl  String?
+  createdAt      DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model SupportTicketAttachment {
+  id             String        @id @default(cuid())
+  ticketId       String
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  fileName       String
+  mimeType       String
+  sizeBytes      Int           @default(0)
+  dataUri        String
+  uploadedByRole String        @default("USER")
+  uploadedByName String?
+  createdAt      DateTime      @default(now())
+
+  @@index([ticketId])
+}
+
+model SupportTicketHistory {
+  id            String        @id @default(cuid())
+  ticketId      String
+  ticket        SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  action        String        // CREATED | STATUS_CHANGED | ASSIGNED | PRIORITY_CHANGED | REPLY_ADDED | INTERNAL_NOTE | ESCALATED | EMAIL_RETRY | REOPENED | FEEDBACK
+  previousValue String?
+  newValue      String?
+  actorId       String?
+  actorName     String?
+  actorRole     String?
+  note          String?
+  createdAt     DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model SupportSession {
+  id                String   @id @default(cuid())
+  userId            String?
+  language          String   @default("en") // en | hi | hinglish
+  userCategory      String   @default("OTHER")
+  status            String   @default("ACTIVE") // ACTIVE | RESOLVED | ESCALATED | ENDED
+  messagesJson      String   @default("[]")
+  resolvedByAi      Boolean  @default(false)
+  escalatedTicketId String?
+  helpfulFeedback   String?  // HELPFUL | NOT_HELPFUL
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status, createdAt])
+}
+
+model SupportKnowledgeArticle {
+  id         String   @id @default(cuid())
+  slug       String   @unique
+  category   String
+  title      String
+  content    String
+  keywords   String   @default("")
+  language   String   @default("en")
+  version    Int      @default(1)
+  approved   Boolean  @default(true)
+  sourceType String   @default("ADMIN") // ADMIN | FAQ | POLICY | RESOLVED_TICKET
+  createdBy  String?
+  updatedBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([category, approved])
+}
+
+model SupportKnowledgeSuggestion {
+  id                String    @id @default(cuid())
+  sourceTicketId    String?
+  suggestedCategory String
+  suggestedTitle    String
+  suggestedAnswer   String
+  reason            String?
+  status            String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@index([status, createdAt])
 }
 
 model NotificationTemplate {

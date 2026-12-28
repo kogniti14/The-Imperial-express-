@@ -13,6 +13,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { DualBrandHeader } from '@/components/DualBrandHeader';
+import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 export default function StudentDashboardPage() {
@@ -531,27 +532,12 @@ export default function StudentDashboardPage() {
       )}
 
       {tab === 'support' && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <form onSubmit={createTicket} className="card space-y-4">
-            <h3 className="font-serif text-2xl font-bold text-imperial-950">Raise Support Ticket</h3>
-            <div><label className="label">Category</label><select className="input" value={ticketForm.category} onChange={(e) => setTicketForm({ ...ticketForm, category: e.target.value })}><option>GENERAL</option><option>REGISTRATION</option><option>PAYMENT</option><option>ADMIT_CARD</option><option>RESULT</option><option>CERTIFICATE</option></select></div>
-            <div><label className="label">Subject</label><input required className="input" value={ticketForm.subject} onChange={(e) => setTicketForm({ ...ticketForm, subject: e.target.value })} /></div>
-            <div><label className="label">Message</label><textarea required rows={4} className="input" value={ticketForm.message} onChange={(e) => setTicketForm({ ...ticketForm, message: e.target.value })} /></div>
-            <button type="submit" className="btn-gold">Submit Ticket</button>
-          </form>
-          <div className="space-y-3">
-            {tickets.map((t: any) => (
-              <div key={t.id} className="card space-y-2">
-                <div className="flex justify-between"><span className="font-mono text-xs font-bold">{t.ticketNumber}</span><span className="badge-navy">{t.status}</span></div>
-                <div className="font-bold text-sm">{t.subject}</div>
-                <p className="text-xs text-imperial-600">{t.message}</p>
-                {t.replies?.map((rep: any) => (
-                  <div key={rep.id} className="rounded-lg bg-ivory-100 p-2.5 text-xs"><b>{rep.senderName}:</b> {rep.message}</div>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
+        <MySupportTicketsPanel
+          tickets={tickets || []}
+          defaultCategory="STUDENT_REGISTRATION"
+          onRefresh={load}
+          notify={(m) => setMsg(m)}
+        />
       )}
     </PortalShell>
   );

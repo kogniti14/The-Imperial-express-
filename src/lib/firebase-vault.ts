@@ -123,6 +123,11 @@ async function collectAllTables() {
     schoolVerificationHistory,
     schoolLogoHistory,
     policyAcceptances,
+    supportTicketAttachments,
+    supportTicketHistory,
+    supportSessions,
+    supportKnowledgeArticles,
+    supportKnowledgeSuggestions,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -168,6 +173,11 @@ async function collectAllTables() {
     prisma.schoolVerificationHistory.findMany(),
     prisma.schoolLogoHistory.findMany(),
     prisma.policyAcceptance.findMany(),
+    prisma.supportTicketAttachment.findMany(),
+    prisma.supportTicketHistory.findMany(),
+    prisma.supportSession.findMany(),
+    prisma.supportKnowledgeArticle.findMany(),
+    prisma.supportKnowledgeSuggestion.findMany(),
   ]);
 
   const tables = {
@@ -215,6 +225,11 @@ async function collectAllTables() {
     schoolVerificationHistory,
     schoolLogoHistory,
     policyAcceptances,
+    supportTicketAttachments,
+    supportTicketHistory,
+    supportSessions,
+    supportKnowledgeArticles,
+    supportKnowledgeSuggestions,
   };
 
   const counts: Record<string, number> = {
@@ -483,6 +498,11 @@ async function applyTablesRestore(t: Record<string, any[]>) {
   await restoreTableRows(prisma.schoolVerificationHistory, t.schoolVerificationHistory, 'id');
   await restoreTableRows(prisma.schoolLogoHistory, t.schoolLogoHistory, 'id');
   await restoreTableRows(prisma.policyAcceptance, t.policyAcceptances, 'id');
+  await restoreTableRows(prisma.supportTicketAttachment, t.supportTicketAttachments, 'id');
+  await restoreTableRows(prisma.supportTicketHistory, t.supportTicketHistory, 'id');
+  await restoreTableRows(prisma.supportSession, t.supportSessions, 'id');
+  await restoreTableRows(prisma.supportKnowledgeArticle, t.supportKnowledgeArticles, 'id');
+  await restoreTableRows(prisma.supportKnowledgeSuggestion, t.supportKnowledgeSuggestions, 'id');
 
   return { usersN, schoolsN, studentsN, examsN, regsN, paymentsN, resultsN, certsN };
 }

@@ -22,6 +22,7 @@ import { AdminMaintenancePanel } from '@/components/admin/AdminMaintenancePanel'
 import { AdminAttendancePanel } from '@/components/admin/AdminAttendancePanel';
 import { AdminSchoolLogoPanel } from '@/components/admin/AdminSchoolLogoPanel';
 import { AdminPolicyAcceptancesPanel } from '@/components/admin/AdminPolicyAcceptancesPanel';
+import { AdminSupportPanel } from '@/components/admin/AdminSupportPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -103,7 +104,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets') {
         setEntityTab(t);
         return;
       }
@@ -715,8 +716,8 @@ export default function AdminDashboardPage() {
         <div className="space-y-3">{(entityData?.items || []).map((eq: any) => <div key={eq.id} className="card space-y-2"><div className="flex justify-between text-xs"><b>{eq.name} ({eq.email})</b><span className="badge-navy">{eq.status}</span></div><div className="font-bold text-sm">{eq.subject}</div><p className="text-xs text-imperial-600">{eq.message}</p><button onClick={async () => { const reply = window.prompt('Enter reply:'); if (!reply) return; await adminCall({ entity: 'enquiries', action: 'reply', id: eq.id, data: { reply, status: 'RESOLVED' } }); notify('Enquiry resolved.'); loadTab('enquiries'); }} className="btn-outline py-1 px-3 text-xs">Reply &amp; Resolve</button></div>)}</div>
       )}
 
-      {tab === 'tickets' && isTabReady && (
-        <div className="space-y-3">{(entityData?.items || []).map((t: any) => <div key={t.id} className="card space-y-2"><div className="flex justify-between text-xs"><b className="font-mono">{t.ticketNumber} • {t.name}</b><span className="badge-gold">{t.status}</span></div><div className="font-bold text-sm">{t.subject}</div><p className="text-xs text-imperial-600">{t.message}</p>{t.replies?.map((rp: any) => <div key={rp.id} className="rounded bg-ivory-100 p-2 text-xs"><b>{rp.senderName}:</b> {rp.message}</div>)}<button onClick={async () => { const message = window.prompt('Reply message:'); if (!message) return; await adminCall({ entity: 'tickets', action: 'reply', id: t.id, data: { message, status: 'RESOLVED' } }); notify('Reply sent!'); loadTab('tickets'); }} className="btn-primary py-1 px-3 text-xs">Send Reply</button></div>)}</div>
+      {tab === 'tickets' && (
+        <AdminSupportPanel notify={notify} />
       )}
 
       {tab === 'notifications' && isTabReady && (
