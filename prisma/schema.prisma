@@ -1257,3 +1257,51 @@ model PolicyAcceptance {
   @@index([userId])
   @@index([acceptedAt])
 }
+
+model EmailCampaign {
+  id              String                   @id @default(cuid())
+  campaignCode    String                   @unique
+  title           String
+  subject         String
+  bodyHtml        String
+  bodyText        String
+  audience        String                   // STUDENTS | SCHOOLS | BOTH
+  examinationId   String?
+  status          String                   @default("QUEUED") // DRAFT | QUEUED | SENDING | COMPLETED | PARTIAL_FAILED | CANCELLED
+  totalRecipients Int                      @default(0)
+  sentCount       Int                      @default(0)
+  failedCount     Int                      @default(0)
+  pendingCount    Int                      @default(0)
+  createdById     String?
+  createdByName   String?
+  sentAt          DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  recipients      EmailCampaignRecipient[]
+
+  @@index([audience, status])
+  @@index([createdAt])
+}
+
+model EmailCampaignRecipient {
+  id              String        @id @default(cuid())
+  campaignId      String
+  campaign        EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  recipientType   String        // STUDENT | SCHOOL
+  recipientEmail  String
+  recipientName   String
+  studentUid      String?
+  schoolCode      String?
+  schoolName      String?
+  renderedSubject String
+  renderedBody    String
+  status          String        @default("PENDING") // PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED
+  error           String?
+  sentAt          DateTime?
+  createdAt       DateTime      @default(now())
+
+  @@unique([campaignId, recipientType, recipientEmail])
+  @@index([campaignId, status])
+}

@@ -27,6 +27,7 @@ import { AdminPaymentsPanel } from '@/components/admin/AdminPaymentsPanel';
 import { AdminEnquiriesPanel } from '@/components/admin/AdminEnquiriesPanel';
 import { AdminAdmitCardsPanel } from '@/components/admin/AdminAdmitCardsPanel';
 import { AdminExamDocumentsPanel } from '@/components/admin/AdminExamDocumentsPanel';
+import { AdminEmailCampaignsPanel } from '@/components/admin/AdminEmailCampaignsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -108,7 +109,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns') {
         setEntityTab(t);
         return;
       }
@@ -139,6 +140,7 @@ export default function AdminDashboardPage() {
           { id: 'master', label: 'Master Control', icon: ShieldCheck },
           { id: 'auth-settings', label: 'Auth & Security', icon: UserCog },
           { id: 'monetization', label: 'Monetization (AdSense)', icon: CreditCard },
+          { id: 'email-campaigns', label: 'Custom Email Campaigns', icon: Mail },
         ]
       : []),
     { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
@@ -584,6 +586,11 @@ export default function AdminDashboardPage() {
       {/* RESULTS & MARKS ENTRY */}
       {tab === 'results' && (
         <AdminExamDocumentsPanel mode="results" notify={notify} role={overview?.role} />
+      )}
+
+      {/* CUSTOM OFFICIAL EMAIL CAMPAIGNS (SUPER ADMIN ONLY) */}
+      {tab === 'email-campaigns' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminEmailCampaignsPanel notify={notify} />
       )}
 
       {/* CERTIFICATES */}
