@@ -393,9 +393,11 @@ export function AiAssistantWidget() {
                   Support Ticket Created: <span className="font-mono">{createdTicket.ticketNumber}</span>
                 </div>
                 <p className="text-[11px] leading-relaxed">{createdTicket.acknowledgement}</p>
-                <div className="text-[10px] text-emerald-800">
-                  User email: <b>{createdTicket.emailDelivery.user}</b> • Admin email (info@): <b>{createdTicket.emailDelivery.admin}</b>
-                </div>
+                {createdTicket.emailDelivery.user === 'SENT' && (
+                  <div className="text-[10px] text-emerald-800 font-medium">
+                    A confirmation email has been sent to your email address.
+                  </div>
+                )}
               </div>
             )}
           </div>
