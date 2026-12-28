@@ -24,6 +24,7 @@ import { AdminSchoolLogoPanel } from '@/components/admin/AdminSchoolLogoPanel';
 import { AdminPolicyAcceptancesPanel } from '@/components/admin/AdminPolicyAcceptancesPanel';
 import { AdminSupportPanel } from '@/components/admin/AdminSupportPanel';
 import { AdminPaymentsPanel } from '@/components/admin/AdminPaymentsPanel';
+import { AdminEnquiriesPanel } from '@/components/admin/AdminEnquiriesPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -105,7 +106,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries') {
         setEntityTab(t);
         return;
       }
@@ -695,8 +696,8 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {tab === 'enquiries' && isTabReady && (
-        <div className="space-y-3">{(entityData?.items || []).map((eq: any) => <div key={eq.id} className="card space-y-2"><div className="flex justify-between text-xs"><b>{eq.name} ({eq.email})</b><span className="badge-navy">{eq.status}</span></div><div className="font-bold text-sm">{eq.subject}</div><p className="text-xs text-imperial-600">{eq.message}</p><button onClick={async () => { const reply = window.prompt('Enter reply:'); if (!reply) return; await adminCall({ entity: 'enquiries', action: 'reply', id: eq.id, data: { reply, status: 'RESOLVED' } }); notify('Enquiry resolved.'); loadTab('enquiries'); }} className="btn-outline py-1 px-3 text-xs">Reply &amp; Resolve</button></div>)}</div>
+      {tab === 'enquiries' && (
+        <AdminEnquiriesPanel notify={notify} />
       )}
 
       {tab === 'tickets' && (

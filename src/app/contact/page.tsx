@@ -17,9 +17,24 @@ import {
   SmartField,
   getSmartInputClass,
 } from '@/components/SmartValidation';
+import {
+  CONTACT_ADDRESS,
+  CONTACT_ADMIN_EMAIL,
+  CONTACT_PHONE,
+  ENQUIRY_CATEGORIES,
+} from '@/lib/contact-constants';
 
 export default function ContactPage() {
-  const [form, setForm] = useState({ name: '', email: '', phone: '', school: '', subject: '', message: '' });
+  const [form, setForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    school: '',
+    category: 'GENERAL',
+    subject: '',
+    message: '',
+    website: '', // hidden honeypot
+  });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -31,6 +46,8 @@ export default function ContactPage() {
     () => [
       { id: 'contact-name', label: 'Full Name', valid: isValidText(form.name, 2), error: 'Full Name is required.' },
       { id: 'contact-email', label: 'Email Address', valid: isValidEmail(form.email), error: 'Please enter a valid email address.' },
+      { id: 'contact-phone', label: 'Mobile Number', valid: isValidIndianMobile(form.phone), error: 'Please enter a valid 10-digit Indian mobile number.' },
+      { id: 'contact-category', label: 'Enquiry Category', valid: Boolean(form.category), error: 'Please select an Enquiry Category.' },
       { id: 'contact-subject', label: 'Subject', valid: isValidText(form.subject, 3), error: 'Subject is required (min 3 characters).' },
       { id: 'contact-message', label: 'Message', valid: isValidText(form.message, 10), error: 'Please enter your message (min 10 characters).' },
     ],
@@ -38,15 +55,13 @@ export default function ContactPage() {
   );
 
   const missing = requirements.filter((r) => !r.valid);
-  const phoneState = form.phone.trim()
-    ? getFieldState(isValidIndianMobile(form.phone), true, submitAttempted)
-    : 'neutral';
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setFeedback(null);
     setSubmitAttempted(true);
-    if (missing.length > 0 || (form.phone.trim() && !isValidIndianMobile(form.phone))) {
+    if (missing.length > 0) {
       scrollToFirstMissing(missing);
       return;
     }
@@ -58,15 +73,25 @@ export default function ContactPage() {
         body: JSON.stringify(form),
       });
       const data = await res.json();
-      if (!res.ok) setFeedback({ type: 'err', text: data.error || 'Could not send enquiry.' });
-      else {
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: data.error || 'Could not send enquiry. Please review and try again.' });
+      } else {
         setFeedback({ type: 'ok', text: data.message });
-        setForm({ name: '', email: '', phone: '', school: '', subject: '', message: '' });
+        setForm({
+          name: '',
+          email: '',
+          phone: '',
+          school: '',
+          category: 'GENERAL',
+          subject: '',
+          message: '',
+          website: '',
+        });
         setTouched({});
         setSubmitAttempted(false);
       }
     } catch {
-      setFeedback({ type: 'err', text: 'Network error. Please try again.' });
+      setFeedback({ type: 'err', text: 'Network error. Your information has been preserved — please try again.' });
     } finally {
       setLoading(false);
     }
@@ -83,9 +108,9 @@ export default function ContactPage() {
         <div className="container-page grid lg:grid-cols-3 gap-8">
           <div className="space-y-4">
             {[
-              { icon: MapPin, label: 'Registered Office', value: 'Greater Noida West, Uttar Pradesh – 201306' },
-              { icon: Phone, label: 'Helpline', value: '+91 9217106881 (Mon–Sat, 9 AM – 6 PM IST)' },
-              { icon: Mail, label: 'Official Email', value: 'info@theimperialexpress.com' },
+              { icon: MapPin, label: 'Registered Office', value: CONTACT_ADDRESS },
+              { icon: Phone, label: 'Helpline', value: `${CONTACT_PHONE} (Mon–Sat, 9 AM – 6 PM IST)` },
+              { icon: Mail, label: 'Official Email', value: CONTACT_ADMIN_EMAIL },
             ].map((c) => (
               <div key={c.label} className="card flex items-start gap-3.5">
                 <div className="rounded-lg bg-gold-100 p-2.5 text-gold-700 shrink-0"><c.icon className="h-5 w-5" /></div>
@@ -100,10 +125,21 @@ export default function ContactPage() {
           <form onSubmit={submit} noValidate className="lg:col-span-2 card space-y-4">
             <h2 className="font-serif text-2xl font-bold text-imperial-950">Send an Enquiry</h2>
 
+            {/* Invisible honeypot spam protection */}
+            <input
+              type="text"
+              name="website"
+              tabIndex={-1}
+              autoComplete="off"
+              className="hidden"
+              value={form.website}
+              onChange={(e) => setForm({ ...form, website: e.target.value })}
+            />
+
             {feedback && (
-              <div className={`rounded-xl p-3.5 text-sm flex items-center gap-2 ${feedback.type === 'ok' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'}`}>
-                {feedback.type === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
-                {feedback.text}
+              <div className={`rounded-xl p-4 text-sm flex items-start gap-2.5 whitespace-pre-line leading-relaxed ${feedback.type === 'ok' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'}`}>
+                {feedback.type === 'ok' ? <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5 text-emerald-600" /> : <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />}
+                <span>{feedback.text}</span>
               </div>
             )}
 
@@ -143,25 +179,48 @@ export default function ContactPage() {
 
               <SmartField
                 id="contact-phone"
-                label="Phone Number (Optional)"
-                required={false}
-                state={phoneState}
+                label="Mobile Number"
+                state={getFieldState(isValidIndianMobile(form.phone), Boolean(touched.phone), submitAttempted)}
                 error="Please enter a valid 10-digit Indian mobile number."
               >
                 <input
                   id="contact-phone"
                   maxLength={10}
                   inputMode="numeric"
-                  className={getSmartInputClass(phoneState)}
+                  placeholder="10-digit Indian mobile"
+                  className={getSmartInputClass(getFieldState(isValidIndianMobile(form.phone), Boolean(touched.phone), submitAttempted))}
                   value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                  onBlur={() => touch('phone')}
+                  onChange={(e) => { touch('phone'); setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }); }}
                 />
               </SmartField>
 
-              <div>
-                <label className="label">School (Optional)</label>
-                <input className="input" value={form.school} onChange={(e) => setForm({ ...form, school: e.target.value })} />
-              </div>
+              <SmartField
+                id="contact-category"
+                label="Enquiry Category"
+                state={getFieldState(Boolean(form.category), Boolean(touched.category), submitAttempted)}
+                error="Please select an Enquiry Category."
+              >
+                <select
+                  id="contact-category"
+                  className={getSmartInputClass(getFieldState(Boolean(form.category), Boolean(touched.category), submitAttempted))}
+                  value={form.category}
+                  onChange={(e) => { touch('category'); setForm({ ...form, category: e.target.value }); }}
+                >
+                  {ENQUIRY_CATEGORIES.map((c) => (
+                    <option key={c.key} value={c.key}>{c.label}</option>
+                  ))}
+                </select>
+              </SmartField>
+            </div>
+
+            <div>
+              <label className="label">School / Institution (Optional)</label>
+              <input
+                className="input"
+                value={form.school}
+                onChange={(e) => setForm({ ...form, school: e.target.value })}
+              />
             </div>
 
             <SmartField
@@ -181,7 +240,7 @@ export default function ContactPage() {
 
             <SmartField
               id="contact-message"
-              label="Message"
+              label="Message / Description"
               state={getFieldState(isValidText(form.message, 10), Boolean(touched.message), submitAttempted)}
               error="Please enter your message (min 10 characters)."
             >

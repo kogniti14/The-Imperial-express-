@@ -672,18 +672,33 @@ model Faq {
 }
 
 model ContactEnquiry {
-  id        String    @id @default(cuid())
-  name      String
-  email     String
-  phone     String?
-  school    String?
-  subject   String
-  message   String
-  status    String    @default("NEW")
-  reply     String?
-  repliedAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id                 String    @id @default(cuid())
+  enquiryNumber      String?   @unique
+  name               String
+  email              String
+  phone              String?
+  school             String?
+  category           String    @default("GENERAL")
+  subject            String
+  message            String
+  status             String    @default("NEW") // NEW | RECEIVED | UNDER_REVIEW | IN_PROGRESS | AWAITING_RESPONSE | RESPONDED | RESOLVED | CLOSED
+  assignedToId       String?
+  assignedToName     String?
+  internalNotes      String?
+  reply              String?
+  repliedAt          DateTime?
+  adminEmailStatus   String    @default("PENDING") // PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED
+  visitorEmailStatus String    @default("PENDING")
+  adminEmailError    String?
+  visitorEmailError  String?
+  dedupeKey          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([status])
+  @@index([category])
+  @@index([dedupeKey])
+  @@index([createdAt])
 }
 
 model SupportTicket {
