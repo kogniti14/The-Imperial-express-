@@ -1060,3 +1060,25 @@ model SchoolLogoHistory {
 
   @@index([schoolId, version])
 }
+
+model PolicyAcceptance {
+  id               String   @id @default(cuid())
+  registrationType String   // STUDENT | SCHOOL | OTHER
+  accepted         Boolean  @default(true)
+  policyVersion    String   @default("2027.1")
+  studentId        String?
+  studentUid       String?
+  schoolId         String?
+  schoolCode       String?
+  userId           String?
+  applicantEmail   String?
+  ipAddress        String?
+  userAgent        String?
+  acceptedAt       DateTime @default(now())
+
+  @@index([registrationType, policyVersion])
+  @@index([studentId])
+  @@index([schoolId])
+  @@index([userId])
+  @@index([acceptedAt])
+}

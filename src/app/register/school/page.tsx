@@ -14,6 +14,8 @@ import {
 } from '@/lib/school-validation';
 import { Building2, CheckCircle2, AlertCircle, Camera, FileText, Upload, Trash2, ShieldCheck } from 'lucide-react';
 import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
+import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
+import { CURRENT_POLICY_VERSION, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 
 /** Compress high-res camera images smoothly to clean JPEG (~1000px max edge) so uploads are fast & persistent in Cloud Vault! */
 function compressImageToDataUri(file: File): Promise<string> {
@@ -87,6 +89,8 @@ export default function SchoolRegisterPage() {
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [documents, setDocuments] = useState<Record<string, { fileName: string; dataUri: string }>>({});
   const [logoDataUri, setLogoDataUri] = useState('');
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [policyError, setPolicyError] = useState(false);
   const [udiseCheck, setUdiseCheck] = useState<{ checking?: boolean; ok?: boolean; msg?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -184,12 +188,26 @@ export default function SchoolRegisterPage() {
       }
     }
 
+    if (!policyAccepted) {
+      setPolicyError(true);
+      setError(POLICY_VALIDATION_ERROR);
+      return;
+    }
+    setPolicyError(false);
+
     setLoading(true);
     try {
       const res = await fetch('/api/register/school', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, photos, documents, logoDataUri: logoDataUri || null }),
+        body: JSON.stringify({
+          ...form,
+          photos,
+          documents,
+          logoDataUri: logoDataUri || null,
+          policyAccepted: true,
+          policyVersion: CURRENT_POLICY_VERSION,
+        }),
       });
       const data = await res.json();
       if (!res.ok) setError(data.error || 'Submission failed.');
@@ -425,6 +443,19 @@ export default function SchoolRegisterPage() {
                   })}
                 </div>
               </div>
+
+              <PolicyAcceptanceCheckbox
+                id="school-policy-acceptance"
+                checked={policyAccepted}
+                onChange={(v) => {
+                  setPolicyAccepted(v);
+                  if (v) {
+                    setPolicyError(false);
+                    if (error === POLICY_VALIDATION_ERROR) setError(null);
+                  }
+                }}
+                showError={policyError}
+              />
 
               <button type="submit" disabled={loading} className="btn-gold w-full py-3.5 text-sm font-bold shadow-lg">
                 {loading ? 'Submitting School Verification Package…' : 'Submit School Registration for Verification'}

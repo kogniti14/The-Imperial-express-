@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { INDIAN_STATES, SCHOOL_BOARDS, formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
+import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
+import { CURRENT_POLICY_VERSION, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 
 interface ExamItem {
   id: string;
@@ -43,6 +45,8 @@ function StudentRegisterInner() {
   const [loadingExams, setLoadingExams] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [policyError, setPolicyError] = useState(false);
 
   const [form, setForm] = useState({
     fullName: '',
@@ -154,6 +158,12 @@ function StudentRegisterInner() {
 
   async function initiateAndPay(outcome: 'SUCCESS' | 'FAILED') {
     setError(null);
+    if (!policyAccepted) {
+      setPolicyError(true);
+      setError(POLICY_VALIDATION_ERROR);
+      return;
+    }
+    setPolicyError(false);
     setSubmitting(true);
     try {
       let order = pendingOrder;
@@ -163,6 +173,8 @@ function StudentRegisterInner() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...form,
+            policyAccepted: true,
+            policyVersion: CURRENT_POLICY_VERSION,
             couponCode: couponState?.valid ? couponState.code : undefined,
             password: form.password || undefined,
           }),
@@ -473,6 +485,19 @@ function StudentRegisterInner() {
                     <b>Sandbox Verification Mode Active:</b> Live Razorpay credentials are not configured in <code>.env</code>. Payments are verified server-side; you may test both Confirmed Payment and Failed Payment safeguards below.
                   </div>
                 </div>
+
+                <PolicyAcceptanceCheckbox
+                  id="student-policy-acceptance"
+                  checked={policyAccepted}
+                  onChange={(v) => {
+                    setPolicyAccepted(v);
+                    if (v) {
+                      setPolicyError(false);
+                      if (error === POLICY_VALIDATION_ERROR) setError(null);
+                    }
+                  }}
+                  showError={policyError}
+                />
 
                 <div className="flex flex-wrap gap-3 pt-2">
                   <button type="button" disabled={submitting} onClick={() => initiateAndPay('SUCCESS')} className="btn-gold flex-1 py-3">

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog } from '@/lib/auth';
+import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { validatePhotoDataUri } from '@/lib/student-photo';
+import { CURRENT_POLICY_VERSION, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 import { generateRegNumber, generateStudentUid, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
 
 const schema = z.object({
@@ -34,6 +35,10 @@ const schema = z.object({
   // Step 3: Examination
   examinationId: z.string().min(1, 'Select an examination'),
   couponCode: z.string().optional(),
+
+  // Mandatory Policy Acceptance (never bypassed!)
+  policyAccepted: z.literal(true, { message: POLICY_VALIDATION_ERROR }),
+  policyVersion: z.string().optional(),
 });
 
 export async function POST(req: Request) {
@@ -277,12 +282,36 @@ export async function POST(req: Request) {
       },
     });
 
+    const acceptedVersion = CURRENT_POLICY_VERSION;
+    if (d.policyVersion && d.policyVersion !== CURRENT_POLICY_VERSION) {
+      return NextResponse.json(
+        { error: `Our policies were updated to v${CURRENT_POLICY_VERSION}. Please review and accept the latest policies before submitting.` },
+        { status: 400 }
+      );
+    }
+
+    await prisma.policyAcceptance.create({
+      data: {
+        registrationType: 'STUDENT',
+        accepted: true,
+        policyVersion: acceptedVersion,
+        studentId: student.id,
+        studentUid: student.studentUid,
+        schoolId: matchedSchool?.id || student.schoolId || null,
+        schoolCode: matchedSchool?.schoolCode || null,
+        userId: user.id,
+        applicantEmail: email,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req).slice(0, 300),
+      },
+    });
+
     await writeAuditLog({
       userId: user.id,
       action: 'STUDENT_REGISTRATION_INITIATED',
       entity: 'Registration',
       entityId: registration.id,
-      details: { regNumber: registration.regNumber, exam: exam.code, finalFee },
+      details: { regNumber: registration.regNumber, exam: exam.code, finalFee, policyVersion: acceptedVersion },
     });
 
     const res = NextResponse.json({

@@ -80,7 +80,7 @@ async function collectAllTables() {
     supportTickets, examQuestions, registrations, supportTicketReplies,
     payments, admitCards, results, examAttempts, resultAuditLogs, certificates,
     awards, resources, attendanceRecords, studentPhotoHistory, schoolPhotos,
-    schoolDocuments, schoolVerificationHistory, schoolLogoHistory,
+    schoolDocuments, schoolVerificationHistory, schoolLogoHistory, policyAcceptances,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -125,6 +125,7 @@ async function collectAllTables() {
     prisma.schoolDocument.findMany(),
     prisma.schoolVerificationHistory.findMany(),
     prisma.schoolLogoHistory.findMany(),
+    prisma.policyAcceptance.findMany(),
   ]);
 
   const tables = {
@@ -136,7 +137,7 @@ async function collectAllTables() {
     supportTickets, examQuestions, registrations, supportTicketReplies,
     payments, admitCards, results, examAttempts, resultAuditLogs, certificates,
     awards, resources, attendanceRecords, studentPhotoHistory, schoolPhotos,
-    schoolDocuments, schoolVerificationHistory, schoolLogoHistory,
+    schoolDocuments, schoolVerificationHistory, schoolLogoHistory, policyAcceptances,
   };
 
   const counts = {
@@ -269,6 +270,7 @@ export async function hydrateDatabaseFromSupabaseVaultIfEmpty(): Promise<boolean
     await restoreRows(prisma.schoolDocument, t.schoolDocuments, 'id');
     await restoreRows(prisma.schoolVerificationHistory, t.schoolVerificationHistory, 'id');
     await restoreRows(prisma.schoolLogoHistory, t.schoolLogoHistory, 'id');
+    await restoreRows(prisma.policyAcceptance, t.policyAcceptances, 'id');
 
     console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 43 tables from private Supabase Storage!`);
     return usersN > 0;

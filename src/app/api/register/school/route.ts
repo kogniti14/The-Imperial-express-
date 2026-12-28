@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { hashPassword, writeAuditLog } from '@/lib/auth';
+import { hashPassword, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
+import { CURRENT_POLICY_VERSION, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 import { generateSchoolCode, isValidIndianMobile } from '@/lib/utils';
 import { sendEmailNotification } from '@/lib/notifications';
 import {
@@ -47,6 +48,10 @@ const schema = z.object({
 
   // Official School Logo (MANDATORY — validated PNG/JPG, enters PENDING for Super Admin approval)
   logoDataUri: z.string().min(1, SCHOOL_LOGO_MANDATORY_MESSAGE),
+
+  // Mandatory Policy Acceptance (never bypassed!)
+  policyAccepted: z.literal(true, { message: POLICY_VALIDATION_ERROR }),
+  policyVersion: z.string().optional(),
 
   // Infrastructure Photographs & Verification Documents
   photos: z.record(z.string(), z.string()).optional().default({}),
@@ -145,6 +150,12 @@ export async function POST(req: Request) {
     }
 
     // 4b. Validate MANDATORY official school logo (PNG/JPG only, max 3 MB; enters PENDING for verification)
+    if (d.policyVersion && d.policyVersion !== CURRENT_POLICY_VERSION) {
+      return NextResponse.json(
+        { error: `Our policies were updated to v${CURRENT_POLICY_VERSION}. Please review and accept the latest policies before submitting.` },
+        { status: 400 }
+      );
+    }
     if (!d.logoDataUri || !d.logoDataUri.trim()) {
       return NextResponse.json({ error: SCHOOL_LOGO_MANDATORY_MESSAGE }, { status: 400 });
     }
@@ -238,6 +249,20 @@ export async function POST(req: Request) {
       },
     });
 
+    await prisma.policyAcceptance.create({
+      data: {
+        registrationType: 'SCHOOL',
+        accepted: true,
+        policyVersion: CURRENT_POLICY_VERSION,
+        schoolId: school.id,
+        schoolCode: finalCode,
+        userId: user.id,
+        applicantEmail: email,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req).slice(0, 300),
+      },
+    });
+
     await writeAuditLog({
       userId: user.id,
       action: 'SCHOOL_REGISTRATION_SUBMITTED',
@@ -250,6 +275,7 @@ export async function POST(req: Request) {
         registrationCode: school.registrationCode,
         photosCount: validatedPhotos.length,
         docsCount: validatedDocs.length,
+        policyVersion: CURRENT_POLICY_VERSION,
       },
     });
 

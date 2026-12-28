@@ -21,6 +21,7 @@ import { AdminSystemControlPanel } from '@/components/admin/AdminSystemControlPa
 import { AdminMaintenancePanel } from '@/components/admin/AdminMaintenancePanel';
 import { AdminAttendancePanel } from '@/components/admin/AdminAttendancePanel';
 import { AdminSchoolLogoPanel } from '@/components/admin/AdminSchoolLogoPanel';
+import { AdminPolicyAcceptancesPanel } from '@/components/admin/AdminPolicyAcceptancesPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -102,7 +103,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances') {
         setEntityTab(t);
         return;
       }
@@ -160,6 +161,7 @@ export default function AdminDashboardPage() {
     { id: 'reports', label: 'Reports & Exports', icon: BarChart3 },
     { id: 'settings', label: 'System Settings', icon: Settings },
     { id: 'audit', label: 'Audit Logs', icon: ShieldCheck },
+    { id: 'policy-acceptances', label: 'Policy Acceptances', icon: ShieldCheck },
   ];
 
   return (
@@ -210,6 +212,11 @@ export default function AdminDashboardPage() {
       {/* 0E. SCHOOL-WISE AUTOMATIC DUAL BRANDING & LOGOS */}
       {tab === 'branding' && (
         <AdminSchoolLogoPanel notify={notify} />
+      )}
+
+      {/* 0F. MANDATORY POLICY ACCEPTANCE RECORDS */}
+      {tab === 'policy-acceptances' && (
+        <AdminPolicyAcceptancesPanel />
       )}
 
       {/* 1. ANALYTICS OVERVIEW */}
