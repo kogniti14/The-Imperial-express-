@@ -1,4 +1,5 @@
 import React from 'react';
-import { CmsPageView } from '@/components/CmsPageView';
-export const dynamic = 'force-dynamic';
-export default function DataProtectionPage() { return <CmsPageView slug="data-protection" fallbackTitle="Data Protection Policy" />; }
+import { OfficialPolicyPage } from '@/components/OfficialPolicyPage';
+export default function DataProtectionPage() {
+  return <OfficialPolicyPage policyKey="data-protection" />;
+}

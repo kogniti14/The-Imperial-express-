@@ -3,7 +3,7 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { validatePhotoDataUri } from '@/lib/student-photo';
-import { CURRENT_POLICY_VERSION, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
+import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 import { generateRegNumber, generateStudentUid, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
 
 const schema = z.object({
@@ -16,7 +16,9 @@ const schema = z.object({
   parentMobile: z.string().refine(isValidIndianMobile, 'Enter a valid 10-digit Indian mobile number'),
   email: z.string().email('Enter a valid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters').optional(),
-  parentConsent: z.literal(true, { message: 'Parental/guardian consent is required for registration.' }),
+  parentConsent: z.literal(true, { message: GUARDIAN_CONSENT_ERROR }),
+  guardianRelationship: z.enum(['Father', 'Mother', 'Lawful Guardian']).optional().default('Father'),
+  promotionalPermission: z.boolean().optional().default(false),
 
   // Step 2: Academic
   currentClass: z.string().min(1, 'Select current class'),
@@ -301,6 +303,10 @@ export async function POST(req: Request) {
         schoolCode: matchedSchool?.schoolCode || null,
         userId: user.id,
         applicantEmail: email,
+        guardianConsent: true,
+        guardianName: d.parentName.trim(),
+        guardianRelationship: d.guardianRelationship || 'Father',
+        promotionalPermission: Boolean(d.promotionalPermission),
         ipAddress: getClientIp(req),
         userAgent: getUserAgent(req).slice(0, 300),
       },

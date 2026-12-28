@@ -101,15 +101,16 @@ export function AdminPolicyAcceptancesPanel() {
               <th className="px-4 py-3">Student ID / School Code</th>
               <th className="px-4 py-3">Applicant Email</th>
               <th className="px-4 py-3">Policy Version</th>
+              <th className="px-4 py-3">Guardian / Promo</th>
               <th className="px-4 py-3">IP Address</th>
               <th className="px-4 py-3">Accepted At</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-ivory-200">
             {loading ? (
-              <tr><td colSpan={7} className="px-4 py-8 text-center text-imperial-500">Loading policy acceptance audit records…</td></tr>
+              <tr><td colSpan={8} className="px-4 py-8 text-center text-imperial-500">Loading policy acceptance audit records…</td></tr>
             ) : records.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-8 text-center text-imperial-500">No policy acceptance records logged yet. New Student &amp; School registrations will appear here automatically.</td></tr>
+              <tr><td colSpan={8} className="px-4 py-8 text-center text-imperial-500">No policy acceptance records logged yet. New Student &amp; School registrations will appear here automatically.</td></tr>
             ) : (
               records.map((r) => {
                 const isCurrent = r.policyVersion === currentVersion;
@@ -132,6 +133,20 @@ export function AdminPolicyAcceptancesPanel() {
                         <span className="badge-amber inline-flex items-center gap-1 font-mono">
                           <AlertTriangle className="h-3 w-3" /> v{r.policyVersion} (Old)
                         </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-[10px]">
+                      {r.registrationType === 'STUDENT' ? (
+                        <div className="space-y-0.5">
+                          <div className={r.guardianConsent ? 'text-emerald-700 font-semibold' : 'text-imperial-400'}>
+                            Guardian: {r.guardianConsent ? `Yes (${r.guardianRelationship || 'Guardian'})` : '—'}
+                          </div>
+                          <div className="text-imperial-500">
+                            Promo: {r.promotionalPermission ? 'Opted In' : 'No'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-imperial-400">N/A (School)</span>
                       )}
                     </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-imperial-500">{r.ipAddress || '—'}</td>

@@ -1074,7 +1074,11 @@ model PolicyAcceptance {
   applicantEmail   String?
   ipAddress        String?
   userAgent        String?
-  acceptedAt       DateTime @default(now())
+  guardianConsent       Boolean  @default(false)
+  guardianName          String?
+  guardianRelationship  String?
+  promotionalPermission Boolean  @default(false)
+  acceptedAt            DateTime @default(now())
 
   @@index([registrationType, policyVersion])
   @@index([studentId])

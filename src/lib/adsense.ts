@@ -8,7 +8,9 @@ export const PROHIBITED_AD_PATH_PREFIXES = [
   '/login',
   '/register',
   '/forgot-password',
+  '/reset-password',
   '/change-password',
+  '/setup',
   '/verify',
 ];
 

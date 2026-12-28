@@ -12,7 +12,14 @@ import {
 import { INDIAN_STATES, SCHOOL_BOARDS, formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
-import { CURRENT_POLICY_VERSION, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
+import {
+  CURRENT_POLICY_VERSION,
+  GUARDIAN_CONSENT_ERROR,
+  GUARDIAN_CONSENT_TEXT,
+  GUARDIAN_RELATIONSHIPS,
+  OPTIONAL_PROMO_TEXT,
+  POLICY_VALIDATION_ERROR,
+} from '@/lib/policy-constants';
 
 interface ExamItem {
   id: string;
@@ -47,6 +54,8 @@ function StudentRegisterInner() {
   const [submitting, setSubmitting] = useState(false);
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [policyError, setPolicyError] = useState(false);
+  const [guardianRelationship, setGuardianRelationship] = useState('Father');
+  const [promotionalPermission, setPromotionalPermission] = useState(false);
 
   const [form, setForm] = useState({
     fullName: '',
@@ -158,6 +167,10 @@ function StudentRegisterInner() {
 
   async function initiateAndPay(outcome: 'SUCCESS' | 'FAILED') {
     setError(null);
+    if (!form.parentConsent) {
+      setError(GUARDIAN_CONSENT_ERROR);
+      return;
+    }
     if (!policyAccepted) {
       setPolicyError(true);
       setError(POLICY_VALIDATION_ERROR);
@@ -173,6 +186,8 @@ function StudentRegisterInner() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...form,
+            guardianRelationship,
+            promotionalPermission,
             policyAccepted: true,
             policyVersion: CURRENT_POLICY_VERSION,
             couponCode: couponState?.valid ? couponState.code : undefined,
@@ -486,6 +501,52 @@ function StudentRegisterInner() {
                   </div>
                 </div>
 
+                {/* B. Separate Mandatory Parent/Guardian Consent (for Students Below 18 Years) */}
+                <div className="rounded-xl border border-gold-300 bg-ivory-50/90 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-imperial-800">
+                      B. Parent / Guardian Consent (Students Below 18 Years) *
+                    </span>
+                    <select
+                      className="input py-1 px-2.5 text-xs w-40 bg-white"
+                      value={guardianRelationship}
+                      onChange={(e) => setGuardianRelationship(e.target.value)}
+                      aria-label="Guardian relationship"
+                    >
+                      {GUARDIAN_RELATIONSHIPS.map((rel) => (
+                        <option key={rel} value={rel}>{rel}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <label className="flex items-start gap-3 cursor-pointer text-xs leading-relaxed text-imperial-900">
+                    <input
+                      type="checkbox"
+                      checked={form.parentConsent}
+                      onChange={(e) => setForm({ ...form, parentConsent: e.target.checked })}
+                      className="mt-0.5 h-5 w-5 min-w-[20px] accent-imperial-950"
+                      aria-required="true"
+                    />
+                    <span>{GUARDIAN_CONSENT_TEXT}</span>
+                  </label>
+                </div>
+
+                {/* C. Separate Optional Promotional Permission (Never Required for Registration) */}
+                <div className="rounded-xl border border-ivory-300 bg-white p-4">
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-imperial-500 mb-2">
+                    C. Optional Promotional Permission (Not Mandatory)
+                  </div>
+                  <label className="flex items-start gap-3 cursor-pointer text-xs leading-relaxed text-imperial-700">
+                    <input
+                      type="checkbox"
+                      checked={promotionalPermission}
+                      onChange={(e) => setPromotionalPermission(e.target.checked)}
+                      className="mt-0.5 h-5 w-5 min-w-[20px] accent-imperial-950"
+                    />
+                    <span>{OPTIONAL_PROMO_TEXT}</span>
+                  </label>
+                </div>
+
+                {/* A. Mandatory Policy Acceptance */}
                 <PolicyAcceptanceCheckbox
                   id="student-policy-acceptance"
                   checked={policyAccepted}

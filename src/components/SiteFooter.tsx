@@ -4,7 +4,7 @@ import { Mail, Phone, MapPin, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from './BrandCrest';
 
 export function SiteFooter({ siteConfig }: { siteConfig?: Record<string, string> }) {
-  const address = siteConfig?.office_address || 'Imperial Academic Bhawan, Plot 14, Institutional Area, Vasant Kunj, New Delhi – 110070';
+  const address = siteConfig?.office_address || 'Greater Noida West, Uttar Pradesh – 201306';
   const phone = siteConfig?.contact_phone || '+91 9217106881 (Mon–Sat, 9:00 AM – 6:00 PM IST)';
   const email = siteConfig?.contact_email || 'info@theimperialexpress.com';
   const tagline = siteConfig?.footer_tagline || 'Advancing national scholastic excellence through rigorous, transparent, and globally benchmarked Olympiad assessments for Classes 4 to 9.';
