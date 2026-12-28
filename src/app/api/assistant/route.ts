@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { formatDate } from '@/lib/utils';
+import { OFFICIAL_FAQS, getFaqPlainText } from '@/lib/official-faqs';
 
 const schema = z.object({
   message: z.string().min(1).max(600),
@@ -100,16 +101,34 @@ export async function POST(req: Request) {
       });
     }
 
-    // Try FAQ keyword matching
+    // Try FAQ keyword matching (DB FAQs first, then official 57-question FAQ corpus)
+    const keywords = q.split(/\s+/).filter((w) => w.length > 3);
     const faqs = await prisma.faq.findMany({ where: { published: true } });
     const match = faqs.find((f) => {
       const hay = `${f.question} ${f.answer}`.toLowerCase();
-      return q.split(/\s+/).filter((w) => w.length > 3).some((w) => hay.includes(w));
+      return keywords.some((w) => hay.includes(w));
     });
     if (match) {
       return NextResponse.json({
         reply: `${match.question}\n\n${match.answer}`,
         links: [{ label: 'View All FAQs', href: '/faq' }],
+        canEscalate: true,
+      });
+    }
+
+    const officialMatch = OFFICIAL_FAQS.map((f) => {
+      const plain = getFaqPlainText(f);
+      const hay = `${f.category} ${f.question} ${plain}`.toLowerCase();
+      const score = keywords.reduce((acc, w) => acc + (hay.includes(w) ? 1 : 0), 0);
+      return { faq: f, plain, score };
+    })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)[0];
+
+    if (officialMatch) {
+      return NextResponse.json({
+        reply: `${officialMatch.faq.question}\n\n${officialMatch.plain}`,
+        links: [{ label: 'View All FAQs', href: `/faq#${officialMatch.faq.id}` }],
         canEscalate: true,
       });
     }

@@ -14,6 +14,7 @@ export function FaqAccordion({ items }: { items: Array<{ id: string; category: s
             <button
               type="button"
               onClick={() => setOpenId(isOpen ? null : f.id)}
+              aria-expanded={isOpen}
               className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
             >
               <div>
@@ -23,7 +24,7 @@ export function FaqAccordion({ items }: { items: Array<{ id: string; category: s
               <ChevronDown className={`h-5 w-5 text-imperial-500 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180 text-gold-600' : ''}`} />
             </button>
             {isOpen && (
-              <div className="px-5 pb-5 text-sm leading-relaxed text-imperial-600 border-t border-ivory-200 pt-3">
+              <div className="px-5 pb-5 text-sm leading-relaxed text-imperial-700 border-t border-ivory-200 pt-3 whitespace-pre-line">
                 {f.answer}
               </div>
             )}

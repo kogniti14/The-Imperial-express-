@@ -12,6 +12,7 @@ import { FaqAccordion } from '@/components/FaqAccordion';
 import { formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { getSiteConfig } from '@/lib/site-config';
 import { AdSenseSlot } from '@/components/AdSenseSlot';
+import { OFFICIAL_FAQS, HOMEPAGE_FEATURED_FAQ_IDS, getFaqPlainText } from '@/lib/official-faqs';
 
 export const dynamic = 'force-dynamic';
 
@@ -580,7 +581,18 @@ export default async function HomePage() {
             <div className="text-xs font-bold uppercase tracking-[0.2em] text-gold-700 mb-1.5">Helpdesk Knowledge</div>
             <h2 className="font-serif text-3xl sm:text-4xl font-bold text-imperial-950">{siteConfig.sec_faq_title}</h2>
           </div>
-          <FaqAccordion items={faqs} />
+          <FaqAccordion
+            items={
+              faqs.length > 0
+                ? faqs
+                : OFFICIAL_FAQS.filter((f) => HOMEPAGE_FEATURED_FAQ_IDS.includes(f.id)).map((f) => ({
+                    id: f.id,
+                    category: f.category,
+                    question: f.question,
+                    answer: getFaqPlainText(f),
+                  }))
+            }
+          />
           <div className="mt-6 text-center">
             <Link href="/faq" className="text-sm font-semibold text-imperial-700 hover:text-gold-700">
               Browse All FAQs →
