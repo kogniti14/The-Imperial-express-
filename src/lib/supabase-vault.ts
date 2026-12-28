@@ -83,6 +83,7 @@ async function collectAllTables() {
     schoolDocuments, schoolVerificationHistory, schoolLogoHistory, policyAcceptances,
     supportTicketAttachments, supportTicketHistory, supportSessions, supportKnowledgeArticles, supportKnowledgeSuggestions,
     resourceVersions, emailCampaigns, emailCampaignRecipients,
+    dailyBackupConfigs, dailyReportRuns, dailySchoolReports, dailyReportArtifacts,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -136,6 +137,10 @@ async function collectAllTables() {
     prisma.resourceVersion.findMany(),
     prisma.emailCampaign.findMany(),
     prisma.emailCampaignRecipient.findMany(),
+    prisma.dailyBackupConfig.findMany(),
+    prisma.dailyReportRun.findMany(),
+    prisma.dailySchoolReport.findMany(),
+    prisma.dailyReportArtifact.findMany(),
   ]);
 
   const tables = {
@@ -150,6 +155,7 @@ async function collectAllTables() {
     schoolDocuments, schoolVerificationHistory, schoolLogoHistory, policyAcceptances,
     supportTicketAttachments, supportTicketHistory, supportSessions, supportKnowledgeArticles, supportKnowledgeSuggestions,
     resourceVersions, emailCampaigns, emailCampaignRecipients,
+    dailyBackupConfigs, dailyReportRuns, dailySchoolReports, dailyReportArtifacts,
   };
 
   const counts = {
@@ -291,8 +297,12 @@ export async function hydrateDatabaseFromSupabaseVaultIfEmpty(): Promise<boolean
     await restoreRows(prisma.resourceVersion, t.resourceVersions, 'id');
     await restoreRows(prisma.emailCampaign, t.emailCampaigns, 'id');
     await restoreRows(prisma.emailCampaignRecipient, t.emailCampaignRecipients, 'id');
+    await restoreRows(prisma.dailyBackupConfig, t.dailyBackupConfigs, 'id');
+    await restoreRows(prisma.dailyReportRun, t.dailyReportRuns, 'id');
+    await restoreRows(prisma.dailySchoolReport, t.dailySchoolReports, 'id');
+    await restoreRows(prisma.dailyReportArtifact, t.dailyReportArtifacts, 'id');
 
-    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 51 tables from private Supabase Storage!`);
+    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 55 tables from private Supabase Storage!`);
     return usersN > 0;
   } catch (err) {
     console.warn('[supabase-vault] Hydration skipped:', err instanceof Error ? err.message : err);

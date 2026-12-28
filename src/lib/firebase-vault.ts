@@ -131,6 +131,10 @@ async function collectAllTables() {
     resourceVersions,
     emailCampaigns,
     emailCampaignRecipients,
+    dailyBackupConfigs,
+    dailyReportRuns,
+    dailySchoolReports,
+    dailyReportArtifacts,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -184,6 +188,10 @@ async function collectAllTables() {
     prisma.resourceVersion.findMany(),
     prisma.emailCampaign.findMany(),
     prisma.emailCampaignRecipient.findMany(),
+    prisma.dailyBackupConfig.findMany(),
+    prisma.dailyReportRun.findMany(),
+    prisma.dailySchoolReport.findMany(),
+    prisma.dailyReportArtifact.findMany(),
   ]);
 
   const tables = {
@@ -239,6 +247,10 @@ async function collectAllTables() {
     resourceVersions,
     emailCampaigns,
     emailCampaignRecipients,
+    dailyBackupConfigs,
+    dailyReportRuns,
+    dailySchoolReports,
+    dailyReportArtifacts,
   };
 
   const counts: Record<string, number> = {
@@ -515,6 +527,10 @@ async function applyTablesRestore(t: Record<string, any[]>) {
   await restoreTableRows(prisma.resourceVersion, t.resourceVersions, 'id');
   await restoreTableRows(prisma.emailCampaign, t.emailCampaigns, 'id');
   await restoreTableRows(prisma.emailCampaignRecipient, t.emailCampaignRecipients, 'id');
+  await restoreTableRows(prisma.dailyBackupConfig, t.dailyBackupConfigs, 'id');
+  await restoreTableRows(prisma.dailyReportRun, t.dailyReportRuns, 'id');
+  await restoreTableRows(prisma.dailySchoolReport, t.dailySchoolReports, 'id');
+  await restoreTableRows(prisma.dailyReportArtifact, t.dailyReportArtifacts, 'id');
 
   return { usersN, schoolsN, studentsN, examsN, regsN, paymentsN, resultsN, certsN };
 }

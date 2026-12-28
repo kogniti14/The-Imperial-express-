@@ -5,12 +5,13 @@ import { useRouter } from 'next/navigation';
 import { PortalShell, NavItem } from '@/components/PortalShell';
 import {
   LayoutDashboard, Building2, Users, Upload, Download, ClipboardList,
-  CreditCard, IdCard, Calendar, Trophy, Award, Bell, LifeBuoy, CheckCircle2, AlertCircle, GraduationCap, Plus, Trash2,
+  CreditCard, IdCard, Calendar, Trophy, Award, Bell, LifeBuoy, CheckCircle2, AlertCircle, GraduationCap, Plus, Trash2, Database,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
 import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
+import { SchoolDailyReportsPanel } from '@/components/school/SchoolDailyReportsPanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -142,6 +143,7 @@ export default function SchoolDashboardPage() {
     { id: 'schedule', label: 'Exam Schedule', icon: Calendar },
     { id: 'results', label: 'Results & Rankings', icon: Trophy },
     { id: 'certificates', label: 'Certificates', icon: Award },
+    { id: 'daily-reports', label: 'My Daily Reports & Backups', icon: Database },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'support', label: 'Support Tickets', icon: LifeBuoy },
   ];
@@ -620,6 +622,10 @@ export default function SchoolDashboardPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {tab === 'daily-reports' && (
+        <SchoolDailyReportsPanel />
       )}
 
       {tab === 'announcements' && <div className="space-y-3">{announcements.map((a: any) => <div key={a.id} className="card"><h3 className="font-serif text-xl font-bold">{a.title}</h3><p className="text-sm text-imperial-600 mt-1">{a.content}</p></div>)}</div>}

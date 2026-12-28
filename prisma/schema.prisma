@@ -108,6 +108,7 @@ model School {
   documents            SchoolDocument[]
   verificationHistory  SchoolVerificationHistory[]
   logoHistory          SchoolLogoHistory[]
+  dailyReports         DailySchoolReport[]
 
   @@index([status])
   @@index([state, district])
@@ -1334,4 +1335,118 @@ model EmailCampaignRecipient {
 
   @@unique([campaignId, recipientType, recipientEmail])
   @@index([campaignId, status])
+}
+
+model DailyBackupConfig {
+  id                   String    @id @default("default")
+  enabled              Boolean   @default(true)
+  scheduleHourIst      Int       @default(21)
+  scheduleMinuteIst    Int       @default(0)
+  timezone             String    @default("Asia/Kolkata")
+  adminEmail           String    @default("info@theimperialexpress.com")
+  retentionDays        Int       @default(90)
+  includeParentDetails Boolean   @default(true)
+  includePaymentDetails Boolean  @default(true)
+  includeExamDetails   Boolean   @default(true)
+  includeActivityLog   Boolean   @default(true)
+  sendSchoolEmails     Boolean   @default(true)
+  sendAdminEmail       Boolean   @default(true)
+  lastRunDateIst       String?
+  lastRunAt            DateTime?
+  lastRunStatus        String?
+  updatedById          String?
+  updatedByName        String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+}
+
+model DailyReportRun {
+  id                String                @id @default(cuid())
+  reportDate        String                // YYYY-MM-DD in IST
+  runCode           String                @unique
+  trigger           String                @default("SCHEDULED") // SCHEDULED | CATCH_UP | MANUAL | RETRY
+  status            String                @default("PENDING") // PENDING | GENERATING | GENERATED | VERIFIED | EMAIL_SENT | PARTIAL_FAILED | FAILED | RETRY_SCHEDULED
+  totalSchools      Int                   @default(0)
+  schoolsProcessed  Int                   @default(0)
+  schoolsSucceeded  Int                   @default(0)
+  schoolsFailed     Int                   @default(0)
+  totalStudents     Int                   @default(0)
+  adminEmailStatus  String                @default("PENDING") // PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED | SKIPPED
+  adminEmailError   String?
+  adminEmailSentAt  DateTime?
+  backupRecordId    String?
+  backupStatus      String                @default("PENDING") // PENDING | SUCCESS | FAILED
+  backupChecksum    String?
+  backupSizeBytes   Int                   @default(0)
+  cloudVaultSynced  Boolean               @default(false)
+  missedExecution   Boolean               @default(false)
+  errorSummary      String?
+  startedAt         DateTime              @default(now())
+  completedAt       DateTime?
+  triggeredById     String?
+  triggeredByName   String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  artifacts         DailyReportArtifact[]
+  schoolDeliveries  DailySchoolReport[]
+
+  @@index([reportDate, status])
+  @@index([createdAt])
+}
+
+model DailySchoolReport {
+  id                    String         @id @default(cuid())
+  runId                 String
+  run                   DailyReportRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  schoolId              String
+  school                School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolCode            String
+  schoolName            String
+  recipientEmail        String
+  reportCode            String         @unique
+  reportDate            String         // YYYY-MM-DD in IST
+  studentCount          Int            @default(0)
+  newStudentsToday      Int            @default(0)
+  paymentTotalCollected Float          @default(0)
+  paymentTotalPending   Float          @default(0)
+  status                String         @default("PENDING") // PENDING | GENERATING | GENERATED | VERIFIED | EMAIL_SENT | FAILED | RETRY_SCHEDULED
+  pdfArtifactId         String?
+  excelArtifactId       String?
+  emailStatus           String         @default("PENDING") // PENDING | SENT | FAILED | LOGGED_NOT_CONFIGURED | SKIPPED
+  emailError            String?
+  emailSentAt           DateTime?
+  retryCount            Int            @default(0)
+  checksumPdf           String?
+  checksumExcel         String?
+  generatedAt           DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  @@unique([runId, schoolId])
+  @@index([schoolId, reportDate])
+  @@index([status, emailStatus])
+}
+
+model DailyReportArtifact {
+  id          String         @id @default(cuid())
+  runId       String
+  run         DailyReportRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  schoolId    String?        // null for consolidated Super Admin artifacts
+  scope       String         // SCHOOL | ADMIN_CONSOLIDATED | ADMIN_STUDENT_DB | ADMIN_SCHOOL_PDF_ZIP | ADMIN_SCHOOL_EXCEL_ZIP | DB_BACKUP_ENC
+  format      String         // PDF | XLSX | ZIP | ENC_JSON | DB
+  fileName    String
+  mimeType    String
+  sizeBytes   Int            @default(0)
+  sha256      String
+  storageType String         @default("LOCAL_ENCRYPTED") // SUPABASE_VAULT | LOCAL_ENCRYPTED
+  storageKey  String
+  encrypted   Boolean        @default(true)
+  recordCount Int            @default(0)
+  expiresAt   DateTime?
+  createdAt   DateTime       @default(now())
+
+  @@index([runId, scope])
+  @@index([schoolId, createdAt])
+  @@index([expiresAt])
 }

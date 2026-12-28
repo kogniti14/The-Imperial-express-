@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Users, Building2, UserCog, BookOpen, ClipboardList,
   CreditCard, IdCard, HelpCircle, Trophy, Award, FileBadge, FileText,
   Bell, Image as ImageIcon, Globe, MessageSquare, LifeBuoy, Mail,
-  BarChart3, Settings, ShieldCheck, CheckCircle2, Download, Plus, Trash2,
+  BarChart3, Settings, ShieldCheck, CheckCircle2, Download, Plus, Trash2, Database,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
@@ -29,6 +29,8 @@ import { AdminAdmitCardsPanel } from '@/components/admin/AdminAdmitCardsPanel';
 import { AdminExamDocumentsPanel } from '@/components/admin/AdminExamDocumentsPanel';
 import { AdminEmailCampaignsPanel } from '@/components/admin/AdminEmailCampaignsPanel';
 import { AdminResourcesPanel } from '@/components/admin/AdminResourcesPanel';
+import { AdminCompleteDatabasePanel } from '@/components/admin/AdminCompleteDatabasePanel';
+import { AdminDailyBackupsPanel } from '@/components/admin/AdminDailyBackupsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -110,7 +112,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups') {
         setEntityTab(t);
         return;
       }
@@ -142,6 +144,8 @@ export default function AdminDashboardPage() {
           { id: 'auth-settings', label: 'Auth & Security', icon: UserCog },
           { id: 'monetization', label: 'Monetization (AdSense)', icon: CreditCard },
           { id: 'email-campaigns', label: 'Custom Email Campaigns', icon: Mail },
+          { id: 'database', label: 'Complete School & Student DB', icon: Users },
+          { id: 'daily-backups', label: 'Daily Reports & Backups', icon: Database },
         ]
       : []),
     { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
@@ -190,6 +194,16 @@ export default function AdminDashboardPage() {
       {/* 0. SYSTEM CONTROL CENTER (SUPER ADMIN ONLY) */}
       {tab === 'system-control' && overview?.role === 'SUPER_ADMIN' && (
         <AdminSystemControlPanel notify={notify} />
+      )}
+
+      {/* 0.01 COMPLETE SCHOOL & STUDENT DATABASE MANAGEMENT (SUPER ADMIN ONLY) */}
+      {tab === 'database' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminCompleteDatabasePanel />
+      )}
+
+      {/* 0.02 DAILY 9 PM IST REPORTS & DATA BACKUP MANAGEMENT (SUPER ADMIN ONLY) */}
+      {tab === 'daily-backups' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminDailyBackupsPanel notify={notify} />
       )}
 
       {/* 0.1 WEBSITE MAINTENANCE MODE (SUPER ADMIN ONLY) */}

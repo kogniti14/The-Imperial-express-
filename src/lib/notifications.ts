@@ -31,10 +31,14 @@ export async function sendEmailNotification(params: {
   templateCode?: string;
   subject?: string;
   message?: string;
+  htmlBody?: string;
   vars?: Record<string, string | number>;
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
 }) {
   let subject = params.subject || 'Notification from THE IMPERIAL EXPRESS';
   let body = params.message || '';
+  const html = params.htmlBody || buildEmailHtml(body);
+  const attachments = params.attachments && params.attachments.length > 0 ? params.attachments : undefined;
 
   if (params.templateCode) {
     const template = await prisma.notificationTemplate.findUnique({
@@ -58,19 +62,27 @@ export async function sendEmailNotification(params: {
 
   if (preferResend && resendKey) {
     try {
+      const payload: Record<string, unknown> = {
+        from,
+        to: [params.to],
+        subject,
+        text: body,
+        html,
+      };
+      if (attachments) {
+        payload.attachments = attachments.map((a) => ({
+          filename: a.filename,
+          content: a.content.toString('base64'),
+          ...(a.contentType ? { content_type: a.contentType } : {}),
+        }));
+      }
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${resendKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          from,
-          to: [params.to],
-          subject,
-          text: body,
-          html: buildEmailHtml(body),
-        }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         await prisma.notificationLog.create({
@@ -125,7 +137,16 @@ export async function sendEmailNotification(params: {
       to: params.to,
       subject,
       text: body,
-      html: buildEmailHtml(body),
+      html,
+      ...(attachments
+        ? {
+            attachments: attachments.map((a) => ({
+              filename: a.filename,
+              content: a.content,
+              contentType: a.contentType,
+            })),
+          }
+        : {}),
     });
 
     await prisma.notificationLog.create({
