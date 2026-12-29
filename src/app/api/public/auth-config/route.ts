@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server';
-import { getOrCreateAuthSettings, getAuthProviderEnvStatus } from '@/lib/auth-helpers';
+import { getOrCreateAuthSettings, getAuthProviderEnvStatus, getGoogleClientId } from '@/lib/auth-helpers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const settings = await getOrCreateAuthSettings();
   const env = getAuthProviderEnvStatus();
+  const googleClientId = getGoogleClientId();
   return NextResponse.json({
     emailLoginEnabled: settings.emailLoginEnabled,
     googleLoginEnabled: settings.googleLoginEnabled,
-    googleConfigured: env.googleOAuth,
+    googleClientId,
+    googleConfigured: env.googleIdentityServices || env.googleOAuth,
+    googleRedirectConfigured: env.googleOAuth,
     mobileOtpEnabled: settings.mobileOtpEnabled,
     forgotPasswordEnabled: settings.forgotPasswordEnabled,
     allowGoogleRegistration: settings.allowGoogleRegistration,

@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Sparkles, X } from 'lucide-react';
 
 const CLIENT_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
+const DISMISSED_KEY = 'ie_update_dismissed_ver';
+const RELOADED_KEY = 'ie_update_reloaded_ver';
 
 function isUserOnActiveFormOrExam(): boolean {
   if (typeof window === 'undefined') return false;
@@ -11,22 +13,49 @@ function isUserOnActiveFormOrExam(): boolean {
   return p.startsWith('/exam/') || p.startsWith('/register/') || p.startsWith('/setup');
 }
 
+function safeSessionGet(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionSet(key: string, value: string) {
+  try {
+    if (typeof window !== 'undefined') window.sessionStorage.setItem(key, value);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 /**
  * Real-Time Live Update & Public Content Synchronization Manager.
  *
- * 1. Connects to zero-PII SSE stream `/api/public/events` (with 45s fallback polling on `/api/public/version`).
- * 2. When Admin publishes content updates (announcements, exam schedules, CMS text, schools, results):
- *    dispatches `ie:live-content-updated` so mounted views refresh seamlessly WITHOUT reloading the page.
- * 3. When a new production deployment SHA goes live:
- *    shows a non-disruptive toast with "Refresh Now". NEVER force-reloads users during active exams or forms!
+ * 1. Connects to zero-PII SSE stream `/api/public/events` (with 60s fallback polling on `/api/public/version`).
+ * 2. When Admin publishes content updates, dispatches `ie:live-content-updated` without reloading.
+ * 3. When a new deployment version goes live, shows a non-disruptive "Refresh Now" toast.
+ *    Prevents infinite refresh loops (common when Hostinger CDN serves a briefly cached HTML/JS shell)
+ *    by tracking refreshed/dismissed versions in sessionStorage and using cache-busted reload URLs.
  */
 export function LiveUpdateManager() {
   const [updateReadyVersion, setUpdateReadyVersion] = useState<string | null>(null);
-  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(() => safeSessionGet(DISMISSED_KEY));
   const lastRevisionRef = useRef<number | null>(null);
   const activeVersionRef = useRef<string>(CLIENT_VERSION);
 
   useEffect(() => {
+    // Silently strip any temporary cache-busting ?_v= param left after a Refresh Now click
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('_v')) {
+        url.searchParams.delete('_v');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore
+    }
+
     let closed = false;
     let sse: EventSource | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -34,12 +63,19 @@ export function LiveUpdateManager() {
     const handlePayload = (payload: { version?: string; contentRevision?: number; entity?: string }) => {
       if (closed || !payload) return;
 
-      // 1. Live deployment version check
+      // 1. Live deployment version check (loop-safe!)
       if (payload.version && payload.version !== 'dev') {
         if (!activeVersionRef.current || activeVersionRef.current === 'dev') {
           activeVersionRef.current = payload.version;
-        } else if (payload.version !== activeVersionRef.current) {
-          setUpdateReadyVersion(payload.version);
+        } else if (payload.version === activeVersionRef.current) {
+          // Already running latest version — hide any stale prompt
+          setUpdateReadyVersion(null);
+        } else {
+          const alreadyReloaded = safeSessionGet(RELOADED_KEY) === payload.version;
+          const alreadyDismissed = safeSessionGet(DISMISSED_KEY) === payload.version;
+          if (!alreadyReloaded && !alreadyDismissed) {
+            setUpdateReadyVersion(payload.version);
+          }
         }
       }
 
@@ -58,7 +94,7 @@ export function LiveUpdateManager() {
 
     const pollVersion = async () => {
       try {
-        const res = await fetch('/api/public/version', { cache: 'no-store' });
+        const res = await fetch(`/api/public/version?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         handlePayload({
@@ -84,15 +120,14 @@ export function LiveUpdateManager() {
         try { handlePayload(JSON.parse((ev as MessageEvent).data)); } catch { /* ignore */ }
       });
       sse.onerror = () => {
-        // Keep silent; fallback poll handles proxies that drop SSE
+        // Fallback polling below handles dropped SSE
       };
     } catch {
       // Fallback poll below
     }
 
-    // Immediate baseline check + 45s resilient fallback polling
     pollVersion();
-    pollTimer = setInterval(pollVersion, 45_000);
+    pollTimer = setInterval(pollVersion, 60_000);
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') pollVersion();
@@ -110,6 +145,25 @@ export function LiveUpdateManager() {
   if (!updateReadyVersion || updateReadyVersion === dismissedVersion) {
     return null;
   }
+
+  const dismiss = () => {
+    safeSessionSet(DISMISSED_KEY, updateReadyVersion);
+    setDismissedVersion(updateReadyVersion);
+    setUpdateReadyVersion(null);
+  };
+
+  const refreshHard = () => {
+    // Record that user already refreshed for this version so CDN lag can NEVER trigger an infinite loop
+    safeSessionSet(RELOADED_KEY, updateReadyVersion);
+    setUpdateReadyVersion(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('_v', updateReadyVersion);
+      window.location.replace(url.toString());
+    } catch {
+      window.location.reload();
+    }
+  };
 
   const protectedFlow = isUserOnActiveFormOrExam();
 
@@ -133,14 +187,14 @@ export function LiveUpdateManager() {
           <div className="mt-2.5 flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={refreshHard}
               className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3 py-1.5 text-[11px] font-bold text-imperial-950 hover:bg-gold-400 transition"
             >
               <RefreshCw className="h-3 w-3" /> Refresh Now
             </button>
             <button
               type="button"
-              onClick={() => setDismissedVersion(updateReadyVersion)}
+              onClick={dismiss}
               className="text-[11px] text-ivory-300 hover:text-white px-2 py-1"
             >
               Later
@@ -149,7 +203,7 @@ export function LiveUpdateManager() {
         </div>
         <button
           type="button"
-          onClick={() => setDismissedVersion(updateReadyVersion)}
+          onClick={dismiss}
           className="text-ivory-400 hover:text-white"
           aria-label="Dismiss update notification"
         >

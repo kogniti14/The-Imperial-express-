@@ -81,8 +81,19 @@ export async function getOrCreateAuthSettings() {
   });
 }
 
+// Public Google OAuth 2.0 Client ID (safe for client & server; Client Secret is NEVER stored here).
+const DEFAULT_GOOGLE_CLIENT_ID = '746764225228-rb6013b7cda3beqj8q2oqhg6m3be16rq.apps.googleusercontent.com';
+
+export function getGoogleClientId(): string {
+  return (
+    process.env.GOOGLE_CLIENT_ID?.trim() ||
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
+    DEFAULT_GOOGLE_CLIENT_ID
+  );
+}
+
 export function getAuthProviderEnvStatus() {
-  const googleClientId = Boolean(process.env.GOOGLE_CLIENT_ID?.trim());
+  const googleClientId = Boolean(getGoogleClientId());
   const googleClientSecret = Boolean(process.env.GOOGLE_CLIENT_SECRET?.trim());
   const smtp = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
   const resend = Boolean(process.env.RESEND_API_KEY?.trim());
@@ -96,6 +107,7 @@ export function getAuthProviderEnvStatus() {
 
   return {
     googleOAuth: googleClientId && googleClientSecret,
+    googleIdentityServices: googleClientId,
     smtp,
     resend,
     msg91,

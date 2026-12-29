@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PublicLayout } from './PublicLayout';
@@ -10,7 +10,9 @@ import { Lock, Mail, AlertCircle, KeyRound, CheckCircle2, ShieldCheck, Smartphon
 interface AuthConfig {
   emailLoginEnabled: boolean;
   googleLoginEnabled: boolean;
+  googleClientId?: string;
   googleConfigured: boolean;
+  googleRedirectConfigured?: boolean;
   mobileOtpEnabled: boolean;
   forgotPasswordEnabled: boolean;
 }
@@ -25,10 +27,13 @@ export function LoginCard({
   subtitle: string;
 }) {
   const router = useRouter();
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const [authCfg, setAuthCfg] = useState<AuthConfig>({
     emailLoginEnabled: true,
     googleLoginEnabled: true,
-    googleConfigured: false,
+    googleClientId: '746764225228-rb6013b7cda3beqj8q2oqhg6m3be16rq.apps.googleusercontent.com',
+    googleConfigured: true,
+    googleRedirectConfigured: false,
     mobileOtpEnabled: true,
     forgotPasswordEnabled: true,
   });
@@ -269,13 +274,93 @@ export function LoginCard({
     }
   }
 
+  // Load official Google Identity Services (no client secret needed!) and render button
+  useEffect(() => {
+    if (!authCfg.googleLoginEnabled || portal === 'admin' || !authCfg.googleClientId) return;
+    let cancelled = false;
+
+    const initGoogleButton = () => {
+      if (cancelled || !googleBtnRef.current) return;
+      const google = (window as any).google;
+      if (!google?.accounts?.id) return;
+      try {
+        google.accounts.id.initialize({
+          client_id: authCfg.googleClientId,
+          callback: async (response: { credential?: string }) => {
+            if (!response?.credential) {
+              setError('Google did not return a sign-in token. Please try again.');
+              return;
+            }
+            setLoading(true);
+            setError(null);
+            setStatusMsg(null);
+            try {
+              const res = await fetch('/api/auth/google/id-token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ credential: response.credential, portal }),
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                setError(data.error || 'Google Sign-In failed. Please try again.');
+              } else {
+                router.push(data.redirectTo || '/');
+                router.refresh();
+              }
+            } catch {
+              setError('Network error while verifying Google Sign-In.');
+            } finally {
+              setLoading(false);
+            }
+          },
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
+        googleBtnRef.current.innerHTML = '';
+        google.accounts.id.renderButton(googleBtnRef.current, {
+          theme: 'outline',
+          size: 'large',
+          type: 'standard',
+          text: 'continue_with',
+          shape: 'rectangular',
+          width: Math.min(360, googleBtnRef.current.parentElement?.clientWidth || 340),
+        });
+      } catch {
+        // Fallback button remains available if redirect OAuth is configured
+      }
+    };
+
+    const existingScript = document.getElementById('ie-google-gsi-sdk') as HTMLScriptElement | null;
+    if (existingScript) {
+      if ((window as any).google?.accounts?.id) initGoogleButton();
+      else existingScript.addEventListener('load', initGoogleButton, { once: true });
+    } else {
+      const script = document.createElement('script');
+      script.id = 'ie-google-gsi-sdk';
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = initGoogleButton;
+      document.head.appendChild(script);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authCfg.googleLoginEnabled, authCfg.googleClientId, portal, router]);
+
   function handleGoogleSignIn() {
     setError(null);
-    if (!authCfg.googleConfigured) {
-      setError('Google OAuth 2.0 is not yet configured in server .env (add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET).');
+    if (authCfg.googleRedirectConfigured) {
+      window.location.href = `/api/auth/google?portal=${portal}`;
       return;
     }
-    window.location.href = `/api/auth/google?portal=${portal}`;
+    const google = (window as any).google;
+    if (google?.accounts?.id) {
+      google.accounts.id.prompt();
+      return;
+    }
+    setError('Google Sign-In is still loading. Please refresh and try again.');
   }
 
   return (
@@ -576,7 +661,7 @@ export function LoginCard({
               </div>
             )}
 
-            {/* Google OAuth 2.0 Direct Login */}
+            {/* Google Sign-In (Official Google Identity Services — works immediately with Client ID!) */}
             {authCfg.googleLoginEnabled && portal !== 'admin' && (
               <div className="mt-5">
                 <div className="relative flex py-2 items-center">
@@ -584,19 +669,16 @@ export function LoginCard({
                   <span className="flex-shrink mx-3 text-[10px] uppercase tracking-widest text-imperial-400 font-semibold">or</span>
                   <div className="flex-grow border-t border-ivory-300" />
                 </div>
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  className="mt-2 w-full inline-flex items-center justify-center gap-2.5 rounded-xl border border-ivory-300 bg-white hover:bg-ivory-50 px-4 py-2.5 text-xs font-bold text-imperial-900 shadow-sm transition"
-                >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
-                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
-                    <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
-                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
-                  </svg>
-                  Continue with Google
-                </button>
+                <div ref={googleBtnRef} className="mt-2 flex justify-center min-h-[42px]" />
+                {authCfg.googleRedirectConfigured && (
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    className="mt-2 w-full text-[11px] font-semibold text-imperial-600 hover:underline"
+                  >
+                    Use standard Google redirect instead
+                  </button>
+                )}
               </div>
             )}
 
