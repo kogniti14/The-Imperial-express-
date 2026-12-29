@@ -33,6 +33,7 @@ import { AdminCompleteDatabasePanel } from '@/components/admin/AdminCompleteData
 import { AdminDailyBackupsPanel } from '@/components/admin/AdminDailyBackupsPanel';
 import { AdminGlobalControlPanel } from '@/components/admin/AdminGlobalControlPanel';
 import { AdminGlobalSearch } from '@/components/admin/AdminGlobalSearch';
+import { AdminUniversalManager } from '@/components/admin/AdminUniversalManager';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -773,15 +774,19 @@ export default function AdminDashboardPage() {
       {/* AWARDS */}
       {tab === 'awards' && isTabReady && (
         <div className="space-y-5">
-          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'awards', action: 'create', data: { ...quickForm, approved: true, featured: true } }); notify('Award published!'); setQuickForm({}); loadTab('awards'); }} className="card grid sm:grid-cols-3 gap-3">
+          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'awards', action: 'create', data: { ...quickForm, approved: quickForm.approved !== false, featured: Boolean(quickForm.featured ?? true) } }); notify('Award saved!'); setQuickForm({}); loadTab('awards'); }} className="card grid sm:grid-cols-3 gap-3">
             <input required className="input" placeholder="Award Title" value={quickForm.title || ''} onChange={(e) => setQuickForm({ ...quickForm, title: e.target.value })} />
             <input required className="input" placeholder="Student / School Name" value={quickForm.studentName || ''} onChange={(e) => setQuickForm({ ...quickForm, studentName: e.target.value })} />
             <input required className="input" placeholder="School Name" value={quickForm.schoolName || ''} onChange={(e) => setQuickForm({ ...quickForm, schoolName: e.target.value })} />
             <input required className="input" placeholder="Rank (e.g. National Rank 1)" value={quickForm.rank || ''} onChange={(e) => setQuickForm({ ...quickForm, rank: e.target.value })} />
             <input className="input" placeholder="Examination" value={quickForm.examinationName || ''} onChange={(e) => setQuickForm({ ...quickForm, examinationName: e.target.value })} />
-            <button type="submit" className="btn-gold"><Plus className="h-4 w-4" /> Publish Award</button>
+            <button type="submit" className="btn-gold"><Plus className="h-4 w-4" /> Save Award</button>
           </form>
-          <div className="card divide-y divide-ivory-200">{(entityData?.items || []).map((aw: any) => <div key={aw.id} className="py-3 flex justify-between items-center text-sm"><div><b>{aw.studentName}</b> — {aw.title} ({aw.rank})<br /><span className="text-xs text-imperial-500">{aw.schoolName}</span></div><button onClick={async () => { await adminCall({ entity: 'awards', action: 'delete', id: aw.id }); loadTab('awards'); }} className="text-rose-600"><Trash2 className="h-4 w-4" /></button></div>)}</div>
+          {isSuperAdmin ? (
+            <AdminUniversalManager initialModule="awards" lockModule notify={notify} onChanged={() => loadOverview()} />
+          ) : (
+            <div className="card divide-y divide-ivory-200">{(entityData?.items || []).map((aw: any) => <div key={aw.id} className="py-3 flex justify-between items-center text-sm"><div><b>{aw.studentName}</b> — {aw.title} ({aw.rank})<br /><span className="text-xs text-imperial-500">{aw.schoolName}</span></div><span className="badge-navy">{aw.approved ? 'PUBLISHED' : 'DRAFT'}</span></div>)}</div>
+          )}
         </div>
       )}
 
@@ -797,7 +802,11 @@ export default function AdminDashboardPage() {
             <textarea className="input" rows={3} placeholder="Full notice content" value={quickForm.content || ''} onChange={(e) => setQuickForm({ ...quickForm, content: e.target.value })} />
             <button type="submit" className="btn-gold">Publish Announcement</button>
           </form>
-          <div className="card divide-y divide-ivory-200">{(entityData?.items || []).map((an: any) => <div key={an.id} className="py-3 flex justify-between items-center text-sm"><div><span className="badge-navy mr-2">{an.category}</span><b>{an.title}</b></div><button onClick={async () => { await adminCall({ entity: 'announcements', action: 'delete', id: an.id }); loadTab('announcements'); }} className="text-rose-600"><Trash2 className="h-4 w-4" /></button></div>)}</div>
+          {isSuperAdmin ? (
+            <AdminUniversalManager initialModule="announcements" lockModule notify={notify} onChanged={() => loadOverview()} />
+          ) : (
+            <div className="card divide-y divide-ivory-200">{(entityData?.items || []).map((an: any) => <div key={an.id} className="py-3 flex justify-between items-center text-sm"><div><span className="badge-navy mr-2">{an.category}</span><b>{an.title}</b></div><span className="badge-emerald">{an.published ? 'LIVE' : 'DRAFT'}</span></div>)}</div>
+          )}
         </div>
       )}
 
@@ -812,7 +821,11 @@ export default function AdminDashboardPage() {
             <input className="input" placeholder="Image URL (or /images/gallery-ceremony.svg)" value={quickForm.imageUrl || ''} onChange={(e) => setQuickForm({ ...quickForm, imageUrl: e.target.value })} />
             <button type="submit" className="btn-gold">Add Gallery Item</button>
           </form>
-          <div className="grid sm:grid-cols-3 gap-4">{(entityData?.items || []).map((g: any) => <div key={g.id} className="card p-3 space-y-2"><img src={g.imageUrl} alt={g.title} className="h-32 w-full object-cover rounded-lg bg-imperial-950" /><div className="flex justify-between items-center text-xs"><b>{g.title}</b><button onClick={async () => { await adminCall({ entity: 'gallery', action: 'delete', id: g.id }); loadTab('gallery'); }} className="text-rose-600"><Trash2 className="h-4 w-4" /></button></div></div>)}</div>
+          {isSuperAdmin ? (
+            <AdminUniversalManager initialModule="gallery" lockModule notify={notify} onChanged={() => loadOverview()} />
+          ) : (
+            <div className="grid sm:grid-cols-3 gap-4">{(entityData?.items || []).map((g: any) => <div key={g.id} className="card p-3 space-y-2"><img src={g.imageUrl} alt={g.title} className="h-32 w-full object-cover rounded-lg bg-imperial-950" /><div className="flex justify-between items-center text-xs"><b>{g.title}</b><span className="badge-navy">{g.published ? 'LIVE' : 'DRAFT'}</span></div></div>)}</div>
+          )}
         </div>
       )}
 
@@ -835,7 +848,11 @@ export default function AdminDashboardPage() {
             <textarea required className="input" rows={2} placeholder="Answer" value={quickForm.answer || ''} onChange={(e) => setQuickForm({ ...quickForm, answer: e.target.value })} />
             <button type="submit" className="btn-gold">Add FAQ</button>
           </form>
-          <div className="card divide-y divide-ivory-200">{(entityData?.items || []).map((f: any) => <div key={f.id} className="py-3 flex justify-between text-sm"><div><b>{f.question}</b><p className="text-xs text-imperial-500">{f.answer}</p></div><button onClick={async () => { await adminCall({ entity: 'faqs', action: 'delete', id: f.id }); loadTab('faqs'); }} className="text-rose-600"><Trash2 className="h-4 w-4" /></button></div>)}</div>
+          {isSuperAdmin ? (
+            <AdminUniversalManager initialModule="faqs" lockModule notify={notify} onChanged={() => loadOverview()} />
+          ) : (
+            <div className="card divide-y divide-ivory-200">{(entityData?.items || []).map((f: any) => <div key={f.id} className="py-3 flex justify-between text-sm"><div><b>{f.question}</b><p className="text-xs text-imperial-500">{f.answer}</p></div><span className="badge-navy">{f.published ? 'LIVE' : 'DRAFT'}</span></div>)}</div>
+          )}
         </div>
       )}
 

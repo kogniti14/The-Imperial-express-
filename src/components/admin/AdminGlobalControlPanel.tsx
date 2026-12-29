@@ -6,6 +6,7 @@ import {
   Plus, Power, RefreshCw, RotateCcw, Search, ShieldCheck, Trash2, X,
 } from 'lucide-react';
 import { GLOBAL_CATEGORIES, TARGET_AUDIENCES, type GlobalCategoryMeta } from '@/lib/global-control-constants';
+import { AdminUniversalManager } from '@/components/admin/AdminUniversalManager';
 
 const STATUS_BADGE: Record<string, string> = {
   PUBLISHED: 'bg-emerald-100 text-emerald-800',
@@ -86,7 +87,7 @@ export function AdminGlobalControlPanel({
   notify?: (m: string) => void;
   onOpenTab?: (tab: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<'create' | 'dashboard' | 'schedules' | 'recycle'>('create');
+  const [subTab, setSubTab] = useState<'create' | 'dashboard' | 'universal' | 'schedules' | 'recycle'>('create');
   const [kpis, setKpis] = useState<any>({});
   const [activities, setActivities] = useState<any[]>([]);
   const [examSchedules, setExamSchedules] = useState<any[]>([]);
@@ -302,8 +303,9 @@ export function AdminGlobalControlPanel({
         {[
           ['create', '1. Create Center (17 Categories)', Plus],
           ['dashboard', `2. Global Activities (${kpis.totalActivities ?? 0})`, Layers],
-          ['schedules', `3. Exam & Reg Schedules (${examSchedules.length})`, CalendarClock],
-          ['recycle', `4. Recycle Bin (${recycleItems.length})`, Trash2],
+          ['universal', '3. All Modules & Content Control', ShieldCheck],
+          ['schedules', `4. Exam & Reg Schedules (${examSchedules.length})`, CalendarClock],
+          ['recycle', `5. Recycle Bin (${recycleItems.length})`, Trash2],
         ].map(([key, label, Icon]: any) => (
           <button
             key={key}
@@ -470,7 +472,17 @@ export function AdminGlobalControlPanel({
         </div>
       )}
 
-      {/* 3. LIVE EXAM & REGISTRATION SCHEDULES */}
+      {/* 3. UNIVERSAL CONTENT & MODULES CONTROL */}
+      {subTab === 'universal' && (
+        <div className="space-y-3">
+          <div className="rounded-xl bg-ivory-100 border border-ivory-300 px-4 py-2.5 text-xs text-imperial-700">
+            <strong>Strict Lifecycle Separation:</strong> <b>Disable</b> pauses an item without deleting data. <b>Unpublish</b> hides content from public users. <b>Archive</b> moves old items out of active lists. <b>Delete</b> moves eligible items to the Recycle Bin with full snapshot recovery.
+          </div>
+          <AdminUniversalManager notify={notify} onChanged={loadAll} />
+        </div>
+      )}
+
+      {/* 4. LIVE EXAM & REGISTRATION SCHEDULES */}
       {subTab === 'schedules' && (
         <div className="card overflow-x-auto p-0">
           <table className="w-full text-xs text-left">

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireSuperAdmin, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { CATEGORY_MAP } from '@/lib/global-control-constants';
+import { restoreUniversalRecycleItem } from '@/lib/universal-recycle';
 import {
   computeRegistrationWindow,
   deriveExamDisplayStatus,
@@ -658,6 +659,11 @@ export async function POST(req: Request) {
             },
           });
         }
+      } else {
+        const restored = await restoreUniversalRecycleItem(item);
+        if (!restored.ok) {
+          return NextResponse.json({ error: restored.error || 'Could not restore record.' }, { status: 400 });
+        }
       }
       await prisma.recycleBinItem.update({ where: { id: binId }, data: { restoredAt: new Date() } });
       return NextResponse.json({ success: true });
@@ -671,7 +677,7 @@ export async function POST(req: Request) {
       const binId = String(body.binId || '');
       const item = await prisma.recycleBinItem.findUnique({ where: { id: binId } });
       if (!item) return NextResponse.json({ error: 'Item not found.' }, { status: 404 });
-      if (item.isCritical) {
+      if (item.isCritical || item.entityType === 'Examination' || item.entityType === 'NotificationTemplate') {
         return NextResponse.json(
           { error: 'Critical examination/institutional records cannot be permanently deleted. Use Archive instead.' },
           { status: 403 }

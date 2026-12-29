@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function NewsDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const item = await prisma.announcement.findUnique({ where: { slug } });
-  if (!item) return notFound();
+  if (!item || !item.published) return notFound();
   return (
     <PublicLayout>
       <PageHero badge={`${item.category} • ${formatDate(item.publishedAt)}`} title={item.title} subtitle={item.summary} />
