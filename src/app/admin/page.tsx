@@ -32,6 +32,7 @@ import { AdminResourcesPanel } from '@/components/admin/AdminResourcesPanel';
 import { AdminCompleteDatabasePanel } from '@/components/admin/AdminCompleteDatabasePanel';
 import { AdminDailyBackupsPanel } from '@/components/admin/AdminDailyBackupsPanel';
 import { AdminGlobalControlPanel } from '@/components/admin/AdminGlobalControlPanel';
+import { AdminGlobalSearch } from '@/components/admin/AdminGlobalSearch';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -197,6 +198,10 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      <div className="mb-4">
+        <AdminGlobalSearch onNavigate={setTab} />
+      </div>
+
       {/* 0.00 GLOBAL CREATE & MANAGE + SCHEDULING SYSTEM (SUPER ADMIN ONLY) */}
       {tab === 'global-control' && overview?.role === 'SUPER_ADMIN' && (
         <AdminGlobalControlPanel notify={notify} onOpenTab={setTab} />
@@ -255,24 +260,165 @@ export default function AdminDashboardPage() {
       {/* 1. ANALYTICS OVERVIEW */}
       {tab === 'overview' && overview && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-            {[
-              { label: 'Total Registrations', val: a.totalRegistrations },
-              { label: 'Total Students', val: a.totalStudents },
-              { label: 'Total Schools', val: a.totalSchools },
-              { label: 'Total Revenue', val: formatCurrency(a.totalRevenue) },
-              { label: 'Certificates Issued', val: a.certificatesGenerated },
-              { label: 'Active Exams', val: a.totalExaminations },
-              { label: 'Paid Transactions', val: a.successfulPayments },
-              { label: 'Pending Payments', val: a.pendingPayments },
-              { label: 'Pending Approvals', val: a.pendingApprovals + a.pendingSchools },
-              { label: 'Published Results', val: a.publishedResults },
-            ].map((k) => (
-              <div key={k.label} className="card p-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-imperial-500">{k.label}</div>
-                <div className="font-serif text-3xl font-bold text-imperial-950 mt-1">{k.val}</div>
+          {/* Quick Actions Bar */}
+          <div className="card p-4 bg-gradient-to-r from-imperial-950 via-imperial-900 to-imperial-950 text-ivory-50 border-gold-500/30">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-widest text-gold-300">
+                  {isSuperAdmin ? 'Super Admin Quick Actions' : 'Quick Actions'}
+                </div>
+                <div className="text-xs text-ivory-200/80">
+                  One-click shortcuts to core modules and daily operations.
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => loadOverview()}
+                className="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-semibold text-ivory-50 transition"
+              >
+                Refresh Live Stats
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+              {[
+                isSuperAdmin
+                  ? { label: 'Global Create', tab: 'global-control', icon: Plus }
+                  : { label: 'Examinations', tab: 'examinations', icon: BookOpen },
+                isSuperAdmin
+                  ? { label: 'Daily Backups', tab: 'daily-backups', icon: Database }
+                  : { label: 'Schools', tab: 'schools', icon: Building2 },
+                isSuperAdmin
+                  ? { label: 'Complete DB', tab: 'database', icon: Users }
+                  : { label: 'Students', tab: 'students', icon: Users },
+                { label: 'Admit Cards', tab: 'admit-cards', icon: IdCard },
+                { label: 'Results', tab: 'results', icon: Trophy },
+                { label: 'Certificates', tab: 'certificates', icon: FileBadge },
+                { label: 'Payments', tab: 'payments', icon: CreditCard },
+                { label: 'Tickets', tab: 'tickets', icon: LifeBuoy },
+              ].map((q) => {
+                const Icon = q.icon;
+                return (
+                  <button
+                    key={q.label}
+                    type="button"
+                    onClick={() => setTab(q.tab)}
+                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-gold-500 hover:text-imperial-950 border border-white/10 hover:border-gold-400 px-2.5 py-2.5 text-[11px] font-semibold transition"
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span className="truncate max-w-full">{q.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Clickable KPI Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {[
+              { label: 'Total Registrations', val: a.totalRegistrations ?? 0, tab: 'registrations', tone: 'text-imperial-950' },
+              { label: 'New Today (IST)', val: a.newRegistrationsToday ?? 0, tab: 'registrations', tone: 'text-emerald-700' },
+              { label: 'Total Students', val: a.totalStudents ?? 0, tab: isSuperAdmin ? 'database' : 'students', tone: 'text-imperial-950' },
+              { label: 'Total Schools', val: a.totalSchools ?? 0, tab: 'schools', tone: 'text-imperial-950' },
+              { label: 'Total Revenue', val: formatCurrency(a.totalRevenue || 0), tab: 'payments', tone: 'text-emerald-700' },
+              { label: 'Reg Open Now', val: a.regOpen ?? 0, tab: isSuperAdmin ? 'global-control' : 'examinations', tone: 'text-emerald-700' },
+              { label: 'Closing in 7 Days', val: a.regClosingSoon ?? 0, tab: isSuperAdmin ? 'global-control' : 'examinations', tone: (a.regClosingSoon ?? 0) > 0 ? 'text-amber-700' : 'text-imperial-950' },
+              { label: 'Admit Released', val: a.admitCardsReleased ?? 0, tab: 'admit-cards', tone: 'text-imperial-950' },
+              { label: 'Draft Results', val: a.draftResultsPending ?? 0, tab: 'results', tone: (a.draftResultsPending ?? 0) > 0 ? 'text-amber-700' : 'text-imperial-950' },
+              { label: 'Published Results', val: a.publishedResults ?? 0, tab: 'results', tone: 'text-imperial-950' },
+              { label: 'Certificates Issued', val: a.certificatesGenerated ?? 0, tab: 'certificates', tone: 'text-imperial-950' },
+              { label: 'Pending Payments', val: a.pendingPayments ?? 0, tab: 'payments', tone: (a.pendingPayments ?? 0) > 0 ? 'text-amber-700' : 'text-imperial-950' },
+              { label: 'Pending Approvals', val: (a.pendingApprovals || 0) + (a.pendingSchools || 0), tab: (a.pendingSchools || 0) > 0 ? 'schools' : 'registrations', tone: ((a.pendingApprovals || 0) + (a.pendingSchools || 0)) > 0 ? 'text-rose-700' : 'text-imperial-950' },
+              { label: 'Open Tickets', val: a.openTickets ?? 0, tab: 'tickets', tone: (a.openTickets ?? 0) > 0 ? 'text-amber-700' : 'text-imperial-950' },
+              { label: 'New Enquiries', val: a.newEnquiries ?? 0, tab: 'enquiries', tone: (a.newEnquiries ?? 0) > 0 ? 'text-amber-700' : 'text-imperial-950' },
+            ].map((k) => (
+              <button
+                key={k.label}
+                type="button"
+                onClick={() => setTab(k.tab)}
+                className="card p-4 text-left hover:border-gold-400 hover:shadow-md transition group cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-imperial-500 group-hover:text-imperial-800">{k.label}</div>
+                  <span className="text-[10px] text-gold-600 opacity-0 group-hover:opacity-100 transition">Open →</span>
+                </div>
+                <div className={`font-serif text-3xl font-bold mt-1 ${k.tone}`}>{k.val}</div>
+              </button>
             ))}
+          </div>
+
+          {/* Pending Tasks Dashboard + Upcoming Deadlines */}
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="card p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-serif text-xl font-bold text-imperial-950">Pending Tasks</h3>
+                <span className="badge-navy">{(overview.pendingTasks || []).length} active</span>
+              </div>
+              {(overview.pendingTasks || []).length === 0 ? (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-800 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  All caught up — no pending approvals, draft results, or open escalations right now.
+                </div>
+              ) : (
+                <div className="divide-y divide-ivory-200">
+                  {(overview.pendingTasks || []).map((task: any) => (
+                    <button
+                      key={`${task.tab}-${task.label}`}
+                      type="button"
+                      onClick={() => setTab(task.tab)}
+                      className="w-full py-2.5 px-2 -mx-2 rounded-lg hover:bg-ivory-100 flex items-center justify-between gap-3 text-left transition"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${task.urgent ? 'bg-rose-500' : 'bg-amber-500'}`} />
+                        <span className="text-sm font-medium text-imperial-900 truncate">{task.label}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={task.urgent ? 'badge-rose' : 'badge-amber'}>{task.count}</span>
+                        <span className="text-xs font-semibold text-gold-700">Review →</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-serif text-xl font-bold text-imperial-950">Upcoming Deadlines</h3>
+                <button
+                  type="button"
+                  onClick={() => setTab(isSuperAdmin ? 'global-control' : 'examinations')}
+                  className="text-xs font-bold text-gold-700 hover:underline"
+                >
+                  Manage Schedules →
+                </button>
+              </div>
+              {(overview.upcomingDeadlines || []).length === 0 ? (
+                <div className="rounded-xl bg-ivory-100 border border-ivory-200 p-4 text-xs text-imperial-600">
+                  No published upcoming examinations or registration deadlines yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-ivory-200">
+                  {(overview.upcomingDeadlines || []).map((d: any) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setTab(d.tab)}
+                      className="w-full py-2.5 px-2 -mx-2 rounded-lg hover:bg-ivory-100 flex items-center justify-between gap-3 text-left transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-imperial-950 truncate">{d.shortTitle || d.title}</div>
+                        <div className="text-[11px] text-imperial-500">
+                          Reg closes: {formatDate(d.registrationCloseAt)} • Exam: {formatDate(d.examDate)}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="badge-navy">{d.registrations} regs</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="grid lg:grid-cols-2 gap-6">
