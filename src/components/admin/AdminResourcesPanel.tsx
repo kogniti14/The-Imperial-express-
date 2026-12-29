@@ -26,6 +26,8 @@ export function AdminResourcesPanel({ notify }: { notify: (msg: string) => void 
   const [notifyMode, setNotifyMode] = useState<'NONE' | 'STUDENTS' | 'SCHOOLS' | 'BOTH'>('NONE');
   const [files, setFiles] = useState<File[]>([]);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [editing, setEditing] = useState<any>(null);
+  const [versionItem, setVersionItem] = useState<any>(null);
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -250,8 +252,26 @@ export function AdminResourcesPanel({ notify }: { notify: (msg: string) => void 
                     <div className="text-[10px] text-imperial-500 mt-0.5">v{r.version || 1} ({r.downloads} dl)</div>
                   </td>
                   <td className="px-4 py-3 text-right space-x-2 text-[11px] font-bold whitespace-nowrap">
-                    <button type="button" onClick={() => setPreviewUrl(`/api/resources/${r.id}/file?inline=1`)} className="text-imperial-800 hover:underline"><Eye className="h-3.5 w-3.5 inline" /></button>
-                    <a href={`/api/resources/${r.id}/file`} className="text-imperial-800 hover:underline"><Download className="h-3.5 w-3.5 inline" /></a>
+                    <button type="button" onClick={() => setPreviewUrl(`/api/resources/${r.id}/file?inline=1`)} className="text-imperial-800 hover:underline" title="Preview PDF"><Eye className="h-3.5 w-3.5 inline" /></button>
+                    <a href={`/api/resources/${r.id}/file`} className="text-imperial-800 hover:underline" title="Download PDF"><Download className="h-3.5 w-3.5 inline" /></a>
+                    <button
+                      type="button"
+                      onClick={() => setEditing({
+                        id: r.id,
+                        title: r.title,
+                        description: r.description || '',
+                        category: r.category,
+                        classLevel: r.classLevel || 'ALL',
+                        subject: r.subject || 'General',
+                        language: r.language || 'English',
+                        academicSession: r.academicSession || '2026-27',
+                        accessLevel: r.accessLevel || 'PUBLIC',
+                      })}
+                      className="text-imperial-900 hover:underline"
+                    >
+                      Edit
+                    </button>
+                    <button type="button" onClick={() => setVersionItem(r)} className="text-sky-700 hover:underline">History</button>
                     <label className="text-gold-700 hover:underline cursor-pointer">
                       Replace
                       <input
@@ -261,22 +281,28 @@ export function AdminResourcesPanel({ notify }: { notify: (msg: string) => void 
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
                           if (!f) return;
+                          if (f.type !== 'application/pdf') { notify('Only PDF files are allowed.'); return; }
+                          if (f.size > MAX_STUDY_PDF_BYTES) { notify(`Exceeds ${formatFileSize(MAX_STUDY_PDF_BYTES)} limit.`); return; }
                           const dataUri = await readAsDataUri(f);
                           await docAction({ action: 'replace_pdf', id: r.id, fileName: f.name, fileDataUri: dataUri }, 'PDF replaced & previous version saved!');
                         }}
                       />
                     </label>
-                    {!r.published ? (
+                    {r.status === 'ARCHIVED' ? (
+                      <button type="button" onClick={() => docAction({ action: 'restore', id: r.id }, 'Restored to Draft!')} className="text-emerald-700 hover:underline">Restore</button>
+                    ) : !r.published ? (
                       <button type="button" onClick={() => docAction({ action: 'publish', id: r.id, notifyMode }, 'Published!')} className="text-emerald-700 hover:underline">Publish</button>
                     ) : (
                       <button type="button" onClick={() => docAction({ action: 'unpublish', id: r.id }, 'Unpublished (Draft).')} className="text-amber-700 hover:underline">Unpublish</button>
                     )}
-                    <button type="button" onClick={() => docAction({ action: 'archive', id: r.id }, 'Archived.')} className="text-imperial-500 hover:underline">Archive</button>
+                    {r.status !== 'ARCHIVED' && (
+                      <button type="button" onClick={() => { if (!window.confirm(`Archive "${r.title}"? Its file and versions remain safe.`)) return; docAction({ action: 'archive', id: r.id }, 'Archived.'); }} className="text-imperial-500 hover:underline">Archive</button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        if (!window.confirm(`Delete "${r.title}"? This removes the document record.`)) return;
-                        docAction({ action: 'delete', id: r.id }, 'Deleted.');
+                        if (!window.confirm(`Move "${r.title}" to Recycle Bin? You can restore it anytime without losing version history.`)) return;
+                        docAction({ action: 'delete', id: r.id }, 'Moved to Recycle Bin.');
                       }}
                       className="text-rose-600"
                     >
@@ -289,6 +315,76 @@ export function AdminResourcesPanel({ notify }: { notify: (msg: string) => void 
           </tbody>
         </table>
       </div>
+
+      {/* Edit Metadata Modal */}
+      {editing && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await docAction({ action: 'edit', ...editing }, 'Document details updated!');
+              setEditing(null);
+            }}
+            className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-3 text-xs shadow-2xl"
+          >
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-serif text-lg font-bold text-imperial-950">Edit Study Material Metadata</h3>
+              <button type="button" onClick={() => setEditing(null)} className="text-imperial-500 font-bold">Close</button>
+            </div>
+            <input required className="input text-xs" placeholder="Title" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+            <div className="grid grid-cols-2 gap-2.5">
+              <select className="input text-xs" value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
+                {RESOURCE_CATEGORIES.map((cat) => <option key={cat.key} value={cat.key}>{cat.label}</option>)}
+              </select>
+              <select className="input text-xs" value={editing.classLevel} onChange={(e) => setEditing({ ...editing, classLevel: e.target.value })}>
+                {RESOURCE_CLASSES.map((cl) => <option key={cl} value={cl}>{cl === 'ALL' ? 'All Classes' : `Class ${cl}`}</option>)}
+              </select>
+              <select className="input text-xs" value={editing.subject} onChange={(e) => setEditing({ ...editing, subject: e.target.value })}>
+                {RESOURCE_SUBJECTS.map((sub) => <option key={sub} value={sub}>{sub}</option>)}
+              </select>
+              <select className="input text-xs" value={editing.accessLevel} onChange={(e) => setEditing({ ...editing, accessLevel: e.target.value })}>
+                {RESOURCE_AUDIENCES.map((aud) => <option key={aud.key} value={aud.key}>{aud.label}</option>)}
+              </select>
+              <select className="input text-xs" value={editing.language} onChange={(e) => setEditing({ ...editing, language: e.target.value })}>
+                {RESOURCE_LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+              <input className="input text-xs" value={editing.academicSession} onChange={(e) => setEditing({ ...editing, academicSession: e.target.value })} />
+            </div>
+            <textarea rows={3} className="input text-xs" placeholder="Description" value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button type="button" onClick={() => setEditing(null)} className="btn-outline text-xs">Cancel</button>
+              <button type="submit" className="btn-gold text-xs">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Version History Modal */}
+      {versionItem && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-3 text-xs shadow-2xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-serif text-lg font-bold text-imperial-950">Version History — {versionItem.title}</h3>
+              <button type="button" onClick={() => setVersionItem(null)} className="text-imperial-500 font-bold">Close</button>
+            </div>
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
+              <b>Current: v{versionItem.version || 1}</b> — {versionItem.fileName} ({versionItem.fileSize || 'PDF'})
+            </div>
+            {(versionItem.versions || []).length === 0 ? (
+              <div className="py-4 text-center text-imperial-500">No previous file replacements yet.</div>
+            ) : (
+              <div className="divide-y divide-ivory-200 max-h-60 overflow-y-auto">
+                {(versionItem.versions || []).map((v: any) => (
+                  <div key={v.id} className="py-2 flex justify-between gap-2">
+                    <div><b>v{v.version}</b> — {v.fileName} ({v.fileSize || 'PDF'})<div className="text-[10px] text-imperial-500">{v.notes || ''} • {v.updatedByName || 'Admin'}</div></div>
+                    <div className="text-[10px] text-imperial-400 whitespace-nowrap">{formatDate(v.createdAt)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Inline PDF Preview Modal */}
       {previewUrl && (

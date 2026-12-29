@@ -325,9 +325,34 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true });
     }
 
+    if (action === 'restore' && body.id) {
+      await prisma.resource.update({ where: { id: body.id }, data: { status: 'DRAFT', published: false } });
+      await writeAuditLog({ userId: session.userId, action: 'STUDY_MATERIAL_RESTORED', entity: 'Resource', entityId: body.id });
+      return NextResponse.json({ success: true });
+    }
+
     if (action === 'delete' && body.id) {
-      await prisma.resource.delete({ where: { id: body.id } });
-      await writeAuditLog({ userId: session.userId, action: 'STUDY_MATERIAL_DELETED', entity: 'Resource', entityId: body.id });
+      const existing = await prisma.resource.findUnique({
+        where: { id: body.id },
+        select: { id: true, title: true, category: true, classLevel: true, subject: true, docCode: true, fileName: true, status: true, published: true },
+      });
+      if (!existing) return NextResponse.json({ error: 'Document not found.' }, { status: 404 });
+      // Safe soft-delete into Recycle Bin (preserves PDF ResourceVersion history!)
+      await prisma.recycleBinItem.create({
+        data: {
+          moduleName: 'Study Materials & PDFs',
+          entityType: 'Resource',
+          entityId: existing.id,
+          recordTitle: existing.title,
+          snapshotJson: JSON.stringify(existing),
+          deletionReason: body.reason || 'Soft-deleted via Study Material Manager',
+          deletedById: session.userId,
+          deletedByName: session.name,
+          isCritical: false,
+        },
+      });
+      await prisma.resource.update({ where: { id: body.id }, data: { status: 'ARCHIVED', published: false } });
+      await writeAuditLog({ userId: session.userId, action: 'STUDY_MATERIAL_SOFT_DELETED', entity: 'Resource', entityId: body.id });
       return NextResponse.json({ success: true });
     }
 

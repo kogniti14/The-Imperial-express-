@@ -387,9 +387,49 @@ export async function POST(req: Request) {
       if (examTitle.length > 160) {
         return NextResponse.json({ error: 'Exam Title must be 160 characters or fewer.' }, { status: 400 });
       }
+      if (action === 'update') {
+        const existing = await prisma.examination.findUnique({ where: { id } });
+        if (!existing) return NextResponse.json({ error: 'Examination not found.' }, { status: 404 });
+        const item = await prisma.examination.update({
+          where: { id },
+          data: {
+            ...(examCode ? { code: examCode } : {}),
+            ...(examTitle ? { title: examTitle } : {}),
+            ...(data.shortTitle !== undefined ? { shortTitle: String(data.shortTitle || examCode || existing.shortTitle).toUpperCase().trim().slice(0, 40) } : {}),
+            ...(data.description !== undefined ? { description: String(data.description) } : {}),
+            ...(data.academicSession !== undefined ? { academicSession: String(data.academicSession) } : {}),
+            ...(data.subject !== undefined ? { subject: String(data.subject) } : {}),
+            ...(data.eligibleClasses !== undefined ? { eligibleClasses: typeof data.eligibleClasses === 'string' ? data.eligibleClasses : JSON.stringify(data.eligibleClasses) } : {}),
+            ...(data.fee !== undefined ? { fee: Math.max(0, Number(data.fee)) } : {}),
+            ...(data.registrationOpenAt ? { registrationOpenAt: new Date(data.registrationOpenAt) } : {}),
+            ...(data.registrationCloseAt ? { registrationCloseAt: new Date(data.registrationCloseAt) } : {}),
+            ...(data.examDate ? { examDate: new Date(data.examDate) } : {}),
+            ...(data.examTimeSlot !== undefined ? { examTimeSlot: String(data.examTimeSlot) } : {}),
+            ...(data.durationMinutes !== undefined ? { durationMinutes: Math.max(5, Number(data.durationMinutes)) } : {}),
+            ...(data.totalMarks !== undefined ? { totalMarks: Math.max(1, Number(data.totalMarks)) } : {}),
+            ...(data.totalQuestions !== undefined ? { totalQuestions: Math.max(1, Number(data.totalQuestions)) } : {}),
+            ...(data.negativeMarking !== undefined ? { negativeMarking: Math.max(0, Number(data.negativeMarking)) } : {}),
+            ...(data.examMode !== undefined ? { examMode: String(data.examMode) } : {}),
+            ...(data.guidelinesText !== undefined ? { guidelinesText: String(data.guidelinesText || '') || null } : {}),
+            ...(data.status !== undefined ? { status: String(data.status) } : {}),
+            ...(typeof data.answerKeyReleased === 'boolean' ? { answerKeyReleased: data.answerKeyReleased } : {}),
+            ...(typeof data.resultsPublished === 'boolean' ? { resultsPublished: data.resultsPublished } : {}),
+            ...(typeof data.admitCardsPublished === 'boolean' ? { admitCardsPublished: data.admitCardsPublished } : {}),
+          },
+        });
+        await writeAuditLog({
+          userId: session.userId,
+          action: 'EXAM_UPDATE',
+          entity: 'Examination',
+          entityId: item.id,
+          previousValues: { title: existing.title, status: existing.status, fee: existing.fee },
+          newValues: { title: item.title, status: item.status, fee: item.fee },
+        });
+        return NextResponse.json({ success: true, item });
+      }
       const payload = {
         code: examCode,
-        slug: data.slug || slugify(examTitle || examCode),
+        slug: data.slug || `${slugify(examTitle || examCode)}-${Date.now().toString(36).slice(-4)}`,
         title: examTitle,
         shortTitle: String(data.shortTitle || examCode || '').toUpperCase().trim().slice(0, 40),
         description: String(data.description || ''),
@@ -406,15 +446,14 @@ export async function POST(req: Request) {
         totalQuestions: Number(data.totalQuestions || 50),
         negativeMarking: Number(data.negativeMarking || 0),
         examMode: String(data.examMode || 'HYBRID'),
-        status: String(data.status || 'PUBLISHED'),
+        guidelinesText: data.guidelinesText ? String(data.guidelinesText) : null,
+        status: data.status === 'DRAFT' ? 'DRAFT' : data.status === 'ARCHIVED' ? 'ARCHIVED' : 'PUBLISHED',
         answerKeyReleased: Boolean(data.answerKeyReleased),
         resultsPublished: Boolean(data.resultsPublished),
         admitCardsPublished: Boolean(data.admitCardsPublished),
       };
-      const item = action === 'update'
-        ? await prisma.examination.update({ where: { id }, data: payload })
-        : await prisma.examination.create({ data: payload });
-      await writeAuditLog({ userId: session.userId, action: `EXAM_${action.toUpperCase()}`, entity: 'Examination', entityId: item.id });
+      const item = await prisma.examination.create({ data: payload });
+      await writeAuditLog({ userId: session.userId, action: 'EXAM_CREATE', entity: 'Examination', entityId: item.id, newValues: { code: item.code, title: item.title, status: item.status } });
       return NextResponse.json({ success: true, item });
     }
 
@@ -932,7 +971,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, item });
     }
 
-    // ANNOUNCEMENTS CRUD
+    // ANNOUNCEMENTS CRUD (respects Draft vs Publish!)
     if (entity === 'announcements') {
       if (action === 'delete') { await prisma.announcement.delete({ where: { id } }); return NextResponse.json({ success: true }); }
       const item = await prisma.announcement.create({
@@ -944,13 +983,14 @@ export async function POST(req: Request) {
           content: data.content || data.summary,
           important: Boolean(data.important),
           pinned: Boolean(data.pinned),
-          published: true,
+          published: data.published === false ? false : true,
         },
       });
+      await writeAuditLog({ userId: session.userId, action: 'ANNOUNCEMENT_CREATED', entity: 'Announcement', entityId: item.id, newValues: { title: item.title, published: item.published } });
       return NextResponse.json({ success: true, item });
     }
 
-    // GALLERY CRUD
+    // GALLERY CRUD (respects Draft vs Publish!)
     if (entity === 'gallery') {
       if (action === 'delete') { await prisma.galleryItem.delete({ where: { id } }); return NextResponse.json({ success: true }); }
       const item = await prisma.galleryItem.create({
@@ -960,8 +1000,10 @@ export async function POST(req: Request) {
           imageUrl: data.imageUrl || '/images/gallery-ceremony.svg',
           caption: data.caption || null,
           eventDate: data.eventDate || '2026',
+          published: data.published === false ? false : true,
         },
       });
+      await writeAuditLog({ userId: session.userId, action: 'GALLERY_CREATED', entity: 'GalleryItem', entityId: item.id, newValues: { title: item.title, published: item.published } });
       return NextResponse.json({ success: true, item });
     }
 
@@ -1031,12 +1073,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, item });
     }
 
-    // FAQS CRUD
+    // FAQS CRUD (respects Draft vs Publish!)
     if (entity === 'faqs') {
       if (action === 'delete') { await prisma.faq.delete({ where: { id } }); return NextResponse.json({ success: true }); }
       const item = action === 'update'
-        ? await prisma.faq.update({ where: { id }, data: { category: data.category, question: data.question, answer: data.answer } })
-        : await prisma.faq.create({ data: { category: data.category || 'General', question: data.question, answer: data.answer } });
+        ? await prisma.faq.update({ where: { id }, data: { category: data.category, question: data.question, answer: data.answer, ...(typeof data.published === 'boolean' ? { published: data.published } : {}) } })
+        : await prisma.faq.create({ data: { category: data.category || 'General', question: data.question, answer: data.answer, published: data.published === false ? false : true } });
+      await writeAuditLog({ userId: session.userId, action: `FAQ_${action.toUpperCase()}`, entity: 'Faq', entityId: item.id, newValues: { question: item.question, published: item.published } });
       return NextResponse.json({ success: true, item });
     }
 

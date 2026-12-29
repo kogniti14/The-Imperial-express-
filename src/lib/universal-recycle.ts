@@ -19,6 +19,8 @@ export type UniversalModuleKey =
   | 'cms'
   | 'resources'
   | 'examinations'
+  | 'knowledge'
+  | 'questions'
   | 'notifications';
 
 export const UNIVERSAL_MODULES: {
@@ -30,15 +32,19 @@ export const UNIVERSAL_MODULES: {
   supportsPublish: boolean;
   supportsDisable: boolean;
   supportsArchive: boolean;
+  supportsDuplicate: boolean;
+  supportsSchedule: boolean;
 }[] = [
-  { key: 'announcements', label: 'Announcements & News', entityType: 'Announcement', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true },
-  { key: 'awards', label: 'Awards & Hall of Fame', entityType: 'Award', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true },
-  { key: 'gallery', label: 'Gallery Items', entityType: 'GalleryItem', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true },
-  { key: 'faqs', label: 'FAQs', entityType: 'Faq', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true },
-  { key: 'cms', label: 'Website CMS Pages', entityType: 'CmsPage', isCritical: false, supportsDelete: true, supportsPublish: false, supportsDisable: false, supportsArchive: true },
-  { key: 'resources', label: 'Study Materials & PDFs', entityType: 'Resource', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true },
-  { key: 'examinations', label: 'Examinations', entityType: 'Examination', isCritical: true, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true },
-  { key: 'notifications', label: 'Email & SMS Templates', entityType: 'NotificationTemplate', isCritical: true, supportsDelete: false, supportsPublish: false, supportsDisable: true, supportsArchive: false },
+  { key: 'announcements', label: 'Announcements & News', entityType: 'Announcement', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: true },
+  { key: 'awards', label: 'Awards & Hall of Fame', entityType: 'Award', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: false },
+  { key: 'gallery', label: 'Gallery Items', entityType: 'GalleryItem', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: false },
+  { key: 'faqs', label: 'FAQs', entityType: 'Faq', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: false },
+  { key: 'cms', label: 'Website CMS Pages', entityType: 'CmsPage', isCritical: false, supportsDelete: true, supportsPublish: false, supportsDisable: false, supportsArchive: true, supportsDuplicate: true, supportsSchedule: false },
+  { key: 'resources', label: 'Study Materials & PDFs', entityType: 'Resource', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: true },
+  { key: 'examinations', label: 'Examinations', entityType: 'Examination', isCritical: true, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: true },
+  { key: 'knowledge', label: 'AI Support Knowledge Base', entityType: 'SupportKnowledgeArticle', isCritical: false, supportsDelete: true, supportsPublish: true, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: false },
+  { key: 'questions', label: 'Question Bank', entityType: 'Question', isCritical: false, supportsDelete: true, supportsPublish: false, supportsDisable: true, supportsArchive: true, supportsDuplicate: true, supportsSchedule: false },
+  { key: 'notifications', label: 'Email & SMS Templates', entityType: 'NotificationTemplate', isCritical: true, supportsDelete: false, supportsPublish: false, supportsDisable: true, supportsArchive: false, supportsDuplicate: false, supportsSchedule: false },
 ];
 
 export async function readFlagMap(settingKey: string): Promise<Record<string, { reason?: string | null; at: string; by?: string }>> {
@@ -97,7 +103,7 @@ export async function restoreUniversalRecycleItem(item: {
           important: Boolean(snap.important),
           pinned: Boolean(snap.pinned),
           imageUrl: snap.imageUrl || null,
-          published: false, // Always restore safely as Draft!
+          published: false,
           publishedAt: snap.publishedAt ? new Date(snap.publishedAt) : new Date(),
         },
       });
@@ -198,6 +204,45 @@ export async function restoreUniversalRecycleItem(item: {
       });
       delete archiveMap[flagKey('examinations', item.entityId)];
       delete disabledMap[flagKey('examinations', item.entityId)];
+    } else if (item.entityType === 'SupportKnowledgeArticle') {
+      await prisma.supportKnowledgeArticle.upsert({
+        where: { id: item.entityId },
+        update: { approved: false },
+        create: {
+          id: item.entityId,
+          slug: snap.slug || `kb-${Date.now().toString(36)}`,
+          category: snap.category || 'GENERAL',
+          title: snap.title || 'Restored Article',
+          content: snap.content || '',
+          keywords: snap.keywords || '',
+          language: snap.language || 'en',
+          approved: false,
+          sourceType: snap.sourceType || 'ADMIN',
+        },
+      });
+      delete archiveMap[flagKey('knowledge', item.entityId)];
+      delete disabledMap[flagKey('knowledge', item.entityId)];
+    } else if (item.entityType === 'Question') {
+      await prisma.question.upsert({
+        where: { id: item.entityId },
+        update: { isActive: true },
+        create: {
+          id: item.entityId,
+          subject: snap.subject || 'General',
+          classLevel: String(snap.classLevel || '8'),
+          topic: snap.topic || 'General',
+          difficulty: snap.difficulty || 'MEDIUM',
+          questionText: snap.questionText || 'Restored Question',
+          options: typeof snap.options === 'string' ? snap.options : JSON.stringify(snap.options || ['A', 'B', 'C', 'D']),
+          correctOption: Number(snap.correctOption || 0),
+          explanation: snap.explanation || null,
+          marks: Number(snap.marks || 2),
+          negativeMarks: Number(snap.negativeMarks || 0),
+          isActive: false,
+        },
+      });
+      delete archiveMap[flagKey('questions', item.entityId)];
+      delete disabledMap[flagKey('questions', item.entityId)];
     } else {
       return { ok: false, error: `Unsupported entity type: ${item.entityType}` };
     }

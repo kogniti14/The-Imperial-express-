@@ -14,55 +14,121 @@ async function adminPost(payload: Record<string, unknown>) {
 }
 
 export function AdminExamsPanel({ items, onRefresh, notify }: { items: any[]; onRefresh: () => void; notify: (m: string) => void }) {
-  const [form, setForm] = useState({ code: '', title: '', shortTitle: '', subject: 'Mathematics', fee: '600', durationMinutes: '60', totalMarks: '100', totalQuestions: '50', examMode: 'HYBRID', examDate: '2027-04-25', registrationCloseAt: '2027-04-01', description: '' });
+  const [form, setForm] = useState({ code: '', title: '', shortTitle: '', subject: 'Mathematics', fee: '600', durationMinutes: '60', totalMarks: '100', totalQuestions: '50', examMode: 'HYBRID', examDate: '2027-04-25', registrationCloseAt: '2027-04-01', description: '', status: 'DRAFT' });
+  const [editing, setEditing] = useState<any>(null);
+  const [saving, setSaving] = useState(false);
 
-  async function createExam(e: React.FormEvent) {
+  async function createExam(e: React.FormEvent, status: 'DRAFT' | 'PUBLISHED') {
     e.preventDefault();
-    const res = await adminPost({ entity: 'examinations', action: 'create', data: form });
-    if (res.success) { notify('Examination created!'); setForm({ ...form, code: '', title: '', shortTitle: '', description: '' }); onRefresh(); }
-    else notify(res.error || 'Failed to create exam.');
+    if (!form.code.trim() || !form.title.trim()) {
+      notify('Exam Code and Title are required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await adminPost({ entity: 'examinations', action: 'create', data: { ...form, status } });
+      if (res.success) {
+        notify(status === 'DRAFT' ? 'Examination saved as Draft (not visible publicly).' : 'Examination created and published!');
+        setForm({ ...form, code: '', title: '', shortTitle: '', description: '' });
+        onRefresh();
+      } else notify(res.error || 'Failed to create exam.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    try {
+      const res = await adminPost({ entity: 'examinations', action: 'update', id: editing.id, data: editing });
+      if (res.success) {
+        notify(`Updated "${editing.title}" successfully!`);
+        setEditing(null);
+        onRefresh();
+      } else notify(res.error || 'Could not update examination.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div className="space-y-6">
-      <form onSubmit={createExam} className="card grid sm:grid-cols-3 gap-3">
+      <form onSubmit={(e) => createExam(e, 'PUBLISHED')} className="card grid sm:grid-cols-3 gap-3">
         <div className="sm:col-span-3 font-serif text-xl font-bold text-imperial-950">Create New Examination</div>
-        <input required className="input" placeholder="Code (e.g. IHOO)" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value, shortTitle: e.target.value })} />
-        <input required className="input sm:col-span-2" placeholder="Full Examination Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        <input required maxLength={40} className="input font-mono" placeholder="Code (e.g. IHOO, max 40 chars)" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.slice(0, 40), shortTitle: e.target.value.slice(0, 40) })} />
+        <input required maxLength={160} className="input sm:col-span-2" placeholder="Full Examination Title (max 160 chars)" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value.slice(0, 160) })} />
         <input required className="input" placeholder="Subject" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
         <input required type="number" className="input" placeholder="Fee (INR)" value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} />
         <select className="input" value={form.examMode} onChange={(e) => setForm({ ...form, examMode: e.target.value })}><option>HYBRID</option><option>ONLINE</option><option>OFFLINE</option></select>
         <input required type="date" className="input" value={form.examDate} onChange={(e) => setForm({ ...form, examDate: e.target.value })} />
         <input required type="date" className="input" value={form.registrationCloseAt} onChange={(e) => setForm({ ...form, registrationCloseAt: e.target.value })} />
-        <button type="submit" className="btn-gold"><Plus className="h-4 w-4" /> Create Exam</button>
+        <input type="number" className="input" placeholder="Duration (min)" value={form.durationMinutes} onChange={(e) => setForm({ ...form, durationMinutes: e.target.value })} />
         <textarea className="input sm:col-span-3" rows={2} placeholder="Examination description..." value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        <div className="sm:col-span-3 flex flex-wrap justify-end gap-2">
+          <button type="button" disabled={saving} onClick={(e) => createExam(e as any, 'DRAFT')} className="btn-outline text-xs">Save as Draft</button>
+          <button type="submit" disabled={saving} className="btn-gold text-xs"><Plus className="h-4 w-4" /> Create &amp; Publish</button>
+        </div>
       </form>
 
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm text-left">
-          <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">Title</th><th className="px-4 py-3">Fee</th><th className="px-4 py-3">Exam Date</th><th className="px-4 py-3">Registrations / Questions</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
+          <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">Title</th><th className="px-4 py-3">Fee</th><th className="px-4 py-3">Exam Date</th><th className="px-4 py-3">Regs / Qs</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
           <tbody className="divide-y divide-ivory-200">
             {items.map((ex) => (
               <tr key={ex.id}>
-                <td className="px-4 py-3 font-bold">{ex.shortTitle}</td>
-                <td className="px-4 py-3 font-medium">{ex.title}</td>
-                <td className="px-4 py-3">{formatCurrency(ex.fee)}</td>
-                <td className="px-4 py-3 text-xs">{formatDate(ex.examDate)}</td>
+                <td className="px-4 py-3 font-bold font-mono text-xs">{String(ex.shortTitle || ex.code || '').slice(0, 24)}</td>
+                <td className="px-4 py-3 font-medium text-xs max-w-xs truncate">{ex.title}</td>
+                <td className="px-4 py-3 text-xs">{formatCurrency(ex.fee)}</td>
+                <td className="px-4 py-3 text-xs whitespace-nowrap">{formatDate(ex.examDate)}</td>
                 <td className="px-4 py-3 text-xs">{ex._count?.registrations ?? 0} / {ex._count?.examQuestions ?? 0}</td>
-                <td className="px-4 py-3 text-xs space-x-1">
-                  <span className={ex.resultsPublished ? 'badge-emerald' : 'badge-amber'}>{ex.resultsPublished ? 'Results Live' : 'Results Draft'}</span>
+                <td className="px-4 py-3 text-xs space-x-1 whitespace-nowrap">
+                  <span className={ex.status === 'PUBLISHED' ? 'badge-emerald' : ex.status === 'ARCHIVED' ? 'badge-navy' : 'badge-amber'}>{ex.status}</span>
                   <span className={ex.answerKeyReleased ? 'badge-navy' : 'badge-amber'}>{ex.answerKeyReleased ? 'Key Open' : 'Key Sealed'}</span>
                 </td>
-                <td className="px-4 py-3 text-right space-x-2">
+                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap text-xs font-bold">
                   <button
-                    onClick={async () => { await adminPost({ entity: 'examinations', action: 'update', id: ex.id, data: { ...ex, answerKeyReleased: !ex.answerKeyReleased } }); notify('Answer key toggle updated.'); onRefresh(); }}
-                    className="text-xs font-bold text-imperial-700 hover:underline"
+                    type="button"
+                    onClick={() => setEditing({
+                      ...ex,
+                      examDate: ex.examDate ? new Date(ex.examDate).toISOString().slice(0, 10) : '',
+                      registrationOpenAt: ex.registrationOpenAt ? new Date(ex.registrationOpenAt).toISOString().slice(0, 10) : '',
+                      registrationCloseAt: ex.registrationCloseAt ? new Date(ex.registrationCloseAt).toISOString().slice(0, 10) : '',
+                    })}
+                    className="text-imperial-800 hover:underline"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const nextStatus = ex.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
+                      if (!window.confirm(`${nextStatus === 'PUBLISHED' ? 'Publish' : 'Unpublish'} "${ex.title.slice(0, 60)}"?`)) return;
+                      await adminPost({ entity: 'examinations', action: 'update', id: ex.id, data: { status: nextStatus } });
+                      notify(nextStatus === 'PUBLISHED' ? 'Exam published!' : 'Exam unpublished (moved to Draft).');
+                      onRefresh();
+                    }}
+                    className={ex.status === 'PUBLISHED' ? 'text-amber-700 hover:underline' : 'text-emerald-700 hover:underline'}
+                  >
+                    {ex.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => { await adminPost({ entity: 'examinations', action: 'update', id: ex.id, data: { answerKeyReleased: !ex.answerKeyReleased } }); notify('Answer key toggle updated.'); onRefresh(); }}
+                    className="text-imperial-700 hover:underline"
                   >
                     {ex.answerKeyReleased ? 'Seal Key' : 'Release Key'}
                   </button>
                   <button
-                    onClick={async () => { await adminPost({ entity: 'examinations', action: 'delete', id: ex.id }); notify('Exam archived.'); onRefresh(); }}
-                    className="text-xs font-bold text-rose-700 hover:underline"
+                    type="button"
+                    onClick={async () => {
+                      if (!window.confirm(`Archive "${ex.title.slice(0, 60)}"? Existing registrations and results remain safe.`)) return;
+                      await adminPost({ entity: 'examinations', action: 'delete', id: ex.id });
+                      notify('Exam archived safely.');
+                      onRefresh();
+                    }}
+                    className="text-rose-700 hover:underline"
                   >
                     Archive
                   </button>
@@ -72,18 +138,57 @@ export function AdminExamsPanel({ items, onRefresh, notify }: { items: any[]; on
           </tbody>
         </table>
       </div>
+
+      {editing && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form onSubmit={saveEdit} className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-3 text-xs shadow-2xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-serif text-lg font-bold text-imperial-950">Edit Examination</h3>
+              <button type="button" onClick={() => setEditing(null)} className="text-imperial-500 font-bold">Close</button>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div><label className="label">Code (max 40)</label><input required maxLength={40} className="input font-mono" value={editing.code || ''} onChange={(e) => setEditing({ ...editing, code: e.target.value.slice(0, 40) })} /></div>
+              <div><label className="label">Subject</label><input required className="input" value={editing.subject || ''} onChange={(e) => setEditing({ ...editing, subject: e.target.value })} /></div>
+              <div className="sm:col-span-2"><label className="label">Title (max 160)</label><input required maxLength={160} className="input" value={editing.title || ''} onChange={(e) => setEditing({ ...editing, title: e.target.value.slice(0, 160) })} /></div>
+              <div><label className="label">Fee (INR)</label><input type="number" className="input" value={editing.fee ?? 600} onChange={(e) => setEditing({ ...editing, fee: e.target.value })} /></div>
+              <div><label className="label">Exam Mode</label><select className="input" value={editing.examMode || 'HYBRID'} onChange={(e) => setEditing({ ...editing, examMode: e.target.value })}><option>HYBRID</option><option>ONLINE</option><option>OFFLINE</option></select></div>
+              <div><label className="label">Duration (min)</label><input type="number" className="input" value={editing.durationMinutes ?? 60} onChange={(e) => setEditing({ ...editing, durationMinutes: e.target.value })} /></div>
+              <div><label className="label">Total Marks</label><input type="number" className="input" value={editing.totalMarks ?? 100} onChange={(e) => setEditing({ ...editing, totalMarks: e.target.value })} /></div>
+              <div><label className="label">Registration Opens</label><input type="date" className="input" value={editing.registrationOpenAt || ''} onChange={(e) => setEditing({ ...editing, registrationOpenAt: e.target.value })} /></div>
+              <div><label className="label">Registration Closes</label><input type="date" className="input" value={editing.registrationCloseAt || ''} onChange={(e) => setEditing({ ...editing, registrationCloseAt: e.target.value })} /></div>
+              <div><label className="label">Exam Date</label><input type="date" className="input" value={editing.examDate || ''} onChange={(e) => setEditing({ ...editing, examDate: e.target.value })} /></div>
+              <div><label className="label">Time Slot</label><input className="input" value={editing.examTimeSlot || ''} onChange={(e) => setEditing({ ...editing, examTimeSlot: e.target.value })} /></div>
+              <div className="sm:col-span-2"><label className="label">Description</label><textarea rows={3} className="input" value={editing.description || ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></div>
+              <div className="sm:col-span-2"><label className="label">Guidelines / Instructions</label><textarea rows={2} className="input" value={editing.guidelinesText || ''} onChange={(e) => setEditing({ ...editing, guidelinesText: e.target.value })} /></div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button type="button" onClick={() => setEditing(null)} className="btn-outline text-xs">Cancel</button>
+              <button type="submit" disabled={saving} className="btn-gold text-xs">{saving ? 'Saving…' : 'Save Changes'}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
 
 export function AdminQuestionsPanel({ items, exams, onRefresh, notify }: { items: any[]; exams: any[]; onRefresh: () => void; notify: (m: string) => void }) {
   const [form, setForm] = useState({ subject: 'Mathematics', classLevel: '8', topic: 'Algebra', difficulty: 'MEDIUM', questionText: '', optA: '', optB: '', optC: '', optD: '', correctOption: '0', marks: '2', negativeMarks: '0', examinationId: exams[0]?.id || '', explanation: '' });
+  const [editing, setEditing] = useState<any>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
 
   async function addQ(e: React.FormEvent) {
     e.preventDefault();
     const res = await adminPost({ entity: 'questions', action: 'create', data: form });
     if (res.success) { notify('Question added to bank!'); setForm({ ...form, questionText: '', optA: '', optB: '', optC: '', optD: '', explanation: '' }); onRefresh(); }
+  }
+
+  async function saveEditQ(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const res = await adminPost({ entity: 'questions', action: 'update', id: editing.id, data: editing });
+    if (res.success) { notify('Question updated!'); setEditing(null); onRefresh(); }
+    else notify(res.error || 'Could not update question.');
   }
 
   async function bulkImport(e: React.FormEvent) {
@@ -135,7 +240,7 @@ export function AdminQuestionsPanel({ items, exams, onRefresh, notify }: { items
 
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm text-left">
-          <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Subject / Class</th><th className="px-4 py-3">Topic</th><th className="px-4 py-3">Question</th><th className="px-4 py-3">Difficulty</th><th className="px-4 py-3 text-right">Delete</th></tr></thead>
+          <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Subject / Class</th><th className="px-4 py-3">Topic</th><th className="px-4 py-3">Question</th><th className="px-4 py-3">Difficulty</th><th className="px-4 py-3 text-right">Actions</th></tr></thead>
           <tbody className="divide-y divide-ivory-200">
             {items.map((q) => (
               <tr key={q.id}>
@@ -143,12 +248,82 @@ export function AdminQuestionsPanel({ items, exams, onRefresh, notify }: { items
                 <td className="px-4 py-3 text-xs">{q.topic}</td>
                 <td className="px-4 py-3 text-xs max-w-md">{q.questionText}</td>
                 <td className="px-4 py-3"><span className="badge-navy">{q.difficulty}</span></td>
-                <td className="px-4 py-3 text-right"><button onClick={async () => { await adminPost({ entity: 'questions', action: 'delete', id: q.id }); onRefresh(); notify('Deleted'); }} className="text-rose-600"><Trash2 className="h-4 w-4" /></button></td>
+                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      let opts = ['', '', '', ''];
+                      try { opts = JSON.parse(q.options || '[]'); } catch {}
+                      setEditing({
+                        id: q.id,
+                        subject: q.subject,
+                        classLevel: q.classLevel,
+                        topic: q.topic,
+                        difficulty: q.difficulty,
+                        questionText: q.questionText,
+                        optA: opts[0] || '',
+                        optB: opts[1] || '',
+                        optC: opts[2] || '',
+                        optD: opts[3] || '',
+                        correctOption: String(q.correctOption ?? 0),
+                        marks: String(q.marks ?? 2),
+                        negativeMarks: String(q.negativeMarks ?? 0),
+                        explanation: q.explanation || '',
+                      });
+                    }}
+                    className="text-imperial-800 hover:underline"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!window.confirm('Delete this question from the Question Bank?')) return;
+                      await adminPost({ entity: 'questions', action: 'delete', id: q.id });
+                      onRefresh();
+                      notify('Question deleted.');
+                    }}
+                    className="text-rose-600 hover:underline"
+                  >
+                    <Trash2 className="h-4 w-4 inline" />
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {editing && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form onSubmit={saveEditQ} className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-3 text-xs shadow-2xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-serif text-lg font-bold text-imperial-950">Edit Question</h3>
+              <button type="button" onClick={() => setEditing(null)} className="text-imperial-500 font-bold">Close</button>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <input className="input" placeholder="Subject" value={editing.subject} onChange={(e) => setEditing({ ...editing, subject: e.target.value })} />
+              <input className="input" placeholder="Topic" value={editing.topic} onChange={(e) => setEditing({ ...editing, topic: e.target.value })} />
+              <select className="input" value={editing.classLevel} onChange={(e) => setEditing({ ...editing, classLevel: e.target.value })}>{['4', '5', '6', '7', '8', '9'].map((c) => <option key={c} value={c}>Class {c}</option>)}</select>
+              <select className="input" value={editing.difficulty} onChange={(e) => setEditing({ ...editing, difficulty: e.target.value })}><option>EASY</option><option>MEDIUM</option><option>HARD</option></select>
+              <textarea required className="input sm:col-span-2" rows={3} value={editing.questionText} onChange={(e) => setEditing({ ...editing, questionText: e.target.value })} />
+              <input required className="input" placeholder="Option A" value={editing.optA} onChange={(e) => setEditing({ ...editing, optA: e.target.value })} />
+              <input required className="input" placeholder="Option B" value={editing.optB} onChange={(e) => setEditing({ ...editing, optB: e.target.value })} />
+              <input required className="input" placeholder="Option C" value={editing.optC} onChange={(e) => setEditing({ ...editing, optC: e.target.value })} />
+              <input required className="input" placeholder="Option D" value={editing.optD} onChange={(e) => setEditing({ ...editing, optD: e.target.value })} />
+              <select className="input" value={editing.correctOption} onChange={(e) => setEditing({ ...editing, correctOption: e.target.value })}>
+                <option value="0">Correct: Option A</option><option value="1">Correct: Option B</option><option value="2">Correct: Option C</option><option value="3">Correct: Option D</option>
+              </select>
+              <input type="number" className="input" placeholder="Marks" value={editing.marks} onChange={(e) => setEditing({ ...editing, marks: e.target.value })} />
+              <textarea className="input sm:col-span-2" rows={2} placeholder="Explanation (optional)" value={editing.explanation} onChange={(e) => setEditing({ ...editing, explanation: e.target.value })} />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button type="button" onClick={() => setEditing(null)} className="btn-outline text-xs">Cancel</button>
+              <button type="submit" className="btn-gold text-xs">Save Question Changes</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

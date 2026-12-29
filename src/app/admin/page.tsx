@@ -774,13 +774,16 @@ export default function AdminDashboardPage() {
       {/* AWARDS */}
       {tab === 'awards' && isTabReady && (
         <div className="space-y-5">
-          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'awards', action: 'create', data: { ...quickForm, approved: quickForm.approved !== false, featured: Boolean(quickForm.featured ?? true) } }); notify('Award saved!'); setQuickForm({}); loadTab('awards'); }} className="card grid sm:grid-cols-3 gap-3">
+          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'awards', action: 'create', data: { ...quickForm, approved: true, featured: true } }); notify('Award published!'); setQuickForm({}); loadTab('awards'); }} className="card grid sm:grid-cols-3 gap-3">
             <input required className="input" placeholder="Award Title" value={quickForm.title || ''} onChange={(e) => setQuickForm({ ...quickForm, title: e.target.value })} />
             <input required className="input" placeholder="Student / School Name" value={quickForm.studentName || ''} onChange={(e) => setQuickForm({ ...quickForm, studentName: e.target.value })} />
             <input required className="input" placeholder="School Name" value={quickForm.schoolName || ''} onChange={(e) => setQuickForm({ ...quickForm, schoolName: e.target.value })} />
             <input required className="input" placeholder="Rank (e.g. National Rank 1)" value={quickForm.rank || ''} onChange={(e) => setQuickForm({ ...quickForm, rank: e.target.value })} />
             <input className="input" placeholder="Examination" value={quickForm.examinationName || ''} onChange={(e) => setQuickForm({ ...quickForm, examinationName: e.target.value })} />
-            <button type="submit" className="btn-gold"><Plus className="h-4 w-4" /> Save Award</button>
+            <div className="flex gap-2">
+              <button type="button" onClick={async () => { if (!quickForm.title || !quickForm.studentName || !quickForm.schoolName || !quickForm.rank) { notify('Fill Award Title, Student, School, and Rank.'); return; } await adminCall({ entity: 'awards', action: 'create', data: { ...quickForm, approved: false, featured: false } }); notify('Award saved as Draft!'); setQuickForm({}); loadTab('awards'); }} className="btn-outline text-xs flex-1">Save Draft</button>
+              <button type="submit" className="btn-gold text-xs flex-1"><Plus className="h-4 w-4" /> Publish</button>
+            </div>
           </form>
           {isSuperAdmin ? (
             <AdminUniversalManager initialModule="awards" lockModule notify={notify} onChanged={() => loadOverview()} />
@@ -793,14 +796,17 @@ export default function AdminDashboardPage() {
       {/* RESOURCES / ANNOUNCEMENTS / GALLERY / FAQS */}
       {tab === 'announcements' && isTabReady && (
         <div className="space-y-5">
-          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'announcements', action: 'create', data: { ...quickForm, important: true } }); notify('Announcement published!'); setQuickForm({}); loadTab('announcements'); }} className="card space-y-3">
+          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'announcements', action: 'create', data: { ...quickForm, important: true, published: true } }); notify('Announcement published!'); setQuickForm({}); loadTab('announcements'); }} className="card space-y-3">
             <div className="grid sm:grid-cols-3 gap-3">
               <input required className="input sm:col-span-2" placeholder="Notice Title" value={quickForm.title || ''} onChange={(e) => setQuickForm({ ...quickForm, title: e.target.value })} />
               <select className="input" value={quickForm.category || 'EXAM'} onChange={(e) => setQuickForm({ ...quickForm, category: e.target.value })}><option>EXAM</option><option>RESULT</option><option>AWARD</option><option>SCHEDULE</option><option>GENERAL</option></select>
             </div>
             <input required className="input" placeholder="Short summary" value={quickForm.summary || ''} onChange={(e) => setQuickForm({ ...quickForm, summary: e.target.value })} />
             <textarea className="input" rows={3} placeholder="Full notice content" value={quickForm.content || ''} onChange={(e) => setQuickForm({ ...quickForm, content: e.target.value })} />
-            <button type="submit" className="btn-gold">Publish Announcement</button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={async () => { if (!quickForm.title || !quickForm.summary) { notify('Enter Title and Summary.'); return; } await adminCall({ entity: 'announcements', action: 'create', data: { ...quickForm, important: false, published: false } }); notify('Announcement saved as Draft!'); setQuickForm({}); loadTab('announcements'); }} className="btn-outline text-xs">Save as Draft</button>
+              <button type="submit" className="btn-gold text-xs">Publish Announcement</button>
+            </div>
           </form>
           {isSuperAdmin ? (
             <AdminUniversalManager initialModule="announcements" lockModule notify={notify} onChanged={() => loadOverview()} />
@@ -816,10 +822,13 @@ export default function AdminDashboardPage() {
 
       {tab === 'gallery' && isTabReady && (
         <div className="space-y-5">
-          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'gallery', action: 'create', data: quickForm }); notify('Gallery item added!'); setQuickForm({}); loadTab('gallery'); }} className="card grid sm:grid-cols-3 gap-3">
+          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'gallery', action: 'create', data: { ...quickForm, published: true } }); notify('Gallery item published!'); setQuickForm({}); loadTab('gallery'); }} className="card grid sm:grid-cols-3 gap-3">
             <input required className="input" placeholder="Title" value={quickForm.title || ''} onChange={(e) => setQuickForm({ ...quickForm, title: e.target.value })} />
             <input className="input" placeholder="Image URL (or /images/gallery-ceremony.svg)" value={quickForm.imageUrl || ''} onChange={(e) => setQuickForm({ ...quickForm, imageUrl: e.target.value })} />
-            <button type="submit" className="btn-gold">Add Gallery Item</button>
+            <div className="flex gap-2">
+              <button type="button" onClick={async () => { if (!quickForm.title) { notify('Enter Gallery Title.'); return; } await adminCall({ entity: 'gallery', action: 'create', data: { ...quickForm, published: false } }); notify('Gallery item saved as Draft!'); setQuickForm({}); loadTab('gallery'); }} className="btn-outline text-xs flex-1">Save Draft</button>
+              <button type="submit" className="btn-gold text-xs flex-1">Publish</button>
+            </div>
           </form>
           {isSuperAdmin ? (
             <AdminUniversalManager initialModule="gallery" lockModule notify={notify} onChanged={() => loadOverview()} />
@@ -840,13 +849,16 @@ export default function AdminDashboardPage() {
 
       {tab === 'faqs' && isTabReady && (
         <div className="space-y-5">
-          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'faqs', action: 'create', data: quickForm }); notify('FAQ created!'); setQuickForm({}); loadTab('faqs'); }} className="card space-y-3">
+          <form onSubmit={async (e) => { e.preventDefault(); await adminCall({ entity: 'faqs', action: 'create', data: { ...quickForm, published: true } }); notify('FAQ published!'); setQuickForm({}); loadTab('faqs'); }} className="card space-y-3">
             <div className="grid sm:grid-cols-3 gap-3">
               <input className="input" placeholder="Category" value={quickForm.category || 'General'} onChange={(e) => setQuickForm({ ...quickForm, category: e.target.value })} />
               <input required className="input sm:col-span-2" placeholder="Question" value={quickForm.question || ''} onChange={(e) => setQuickForm({ ...quickForm, question: e.target.value })} />
             </div>
             <textarea required className="input" rows={2} placeholder="Answer" value={quickForm.answer || ''} onChange={(e) => setQuickForm({ ...quickForm, answer: e.target.value })} />
-            <button type="submit" className="btn-gold">Add FAQ</button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={async () => { if (!quickForm.question || !quickForm.answer) { notify('Enter Question and Answer.'); return; } await adminCall({ entity: 'faqs', action: 'create', data: { ...quickForm, published: false } }); notify('FAQ saved as Draft!'); setQuickForm({}); loadTab('faqs'); }} className="btn-outline text-xs">Save as Draft</button>
+              <button type="submit" className="btn-gold text-xs">Publish FAQ</button>
+            </div>
           </form>
           {isSuperAdmin ? (
             <AdminUniversalManager initialModule="faqs" lockModule notify={notify} onChanged={() => loadOverview()} />
