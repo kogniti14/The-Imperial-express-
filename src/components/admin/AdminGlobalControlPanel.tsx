@@ -69,7 +69,23 @@ const EMPTY_WIZARD = {
   publishMode: 'DRAFT' as 'DRAFT' | 'PUBLISH' | 'SCHEDULE',
 };
 
-export function AdminGlobalControlPanel({ notify }: { notify?: (m: string) => void }) {
+const FULL_TOOL_TAB_BY_CATEGORY: Record<string, { tab: string; label: string }> = {
+  EXAMINATION: { tab: 'examinations', label: 'Open Exam Manager' },
+  ANNOUNCEMENT: { tab: 'announcements', label: 'Manage All Announcements' },
+  STUDY_MATERIAL: { tab: 'resources', label: 'Upload PDF Files' },
+  SYLLABUS: { tab: 'resources', label: 'Upload PDF Files' },
+  QUESTION_PAPER: { tab: 'resources', label: 'Upload PDF Files' },
+  EMAIL_CAMPAIGN: { tab: 'email-campaigns', label: 'Open Email Composer' },
+  CMS_PAGE: { tab: 'cms', label: 'Manage All CMS Pages' },
+};
+
+export function AdminGlobalControlPanel({
+  notify,
+  onOpenTab,
+}: {
+  notify?: (m: string) => void;
+  onOpenTab?: (tab: string) => void;
+}) {
   const [subTab, setSubTab] = useState<'create' | 'dashboard' | 'schedules' | 'recycle'>('create');
   const [kpis, setKpis] = useState<any>({});
   const [activities, setActivities] = useState<any[]>([]);
@@ -314,9 +330,20 @@ export function AdminGlobalControlPanel({ notify }: { notify?: (m: string) => vo
                 <h3 className="font-serif text-lg font-bold text-imperial-950">{cat.label}</h3>
                 <p className="text-xs text-imperial-600 mt-1 leading-relaxed">{cat.description}</p>
               </div>
-              <button onClick={() => openWizard(cat)} className="btn-primary text-xs inline-flex items-center justify-center gap-1.5">
-                <Plus className="h-3.5 w-3.5" /> {cat.label}
-              </button>
+              <div className="space-y-1.5">
+                <button onClick={() => openWizard(cat)} className="btn-primary w-full text-xs inline-flex items-center justify-center gap-1.5">
+                  <Plus className="h-3.5 w-3.5" /> {cat.label}
+                </button>
+                {onOpenTab && FULL_TOOL_TAB_BY_CATEGORY[cat.key] && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTab(FULL_TOOL_TAB_BY_CATEGORY[cat.key].tab)}
+                    className="w-full text-[11px] font-semibold text-imperial-600 hover:text-gold-700 hover:underline py-0.5"
+                  >
+                    {FULL_TOOL_TAB_BY_CATEGORY[cat.key].label} →
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>

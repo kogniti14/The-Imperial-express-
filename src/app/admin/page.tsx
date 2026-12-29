@@ -136,8 +136,9 @@ export default function AdminDashboardPage() {
   useEffect(() => { loadTab(tab); }, [tab, loadTab]);
 
   const a = overview?.analytics || {};
+  const isSuperAdmin = overview?.role === 'SUPER_ADMIN';
   const navItems: NavItem[] = [
-    ...(overview?.role === 'SUPER_ADMIN'
+    ...(isSuperAdmin
       ? [
           { id: 'global-control', label: 'Global Create & Manage', icon: Plus },
           { id: 'system-control', label: 'System Control Center', icon: BarChart3 },
@@ -145,7 +146,6 @@ export default function AdminDashboardPage() {
           { id: 'master', label: 'Master Control', icon: ShieldCheck },
           { id: 'auth-settings', label: 'Auth & Security', icon: UserCog },
           { id: 'monetization', label: 'Monetization (AdSense)', icon: CreditCard },
-          { id: 'email-campaigns', label: 'Custom Email Campaigns', icon: Mail },
           { id: 'database', label: 'Complete School & Student DB', icon: Users },
           { id: 'daily-backups', label: 'Daily Reports & Backups', icon: Database },
         ]
@@ -155,7 +155,7 @@ export default function AdminDashboardPage() {
     { id: 'schools', label: 'Schools', icon: Building2, badge: a.pendingSchools || undefined },
     { id: 'branding', label: 'Dual Branding & Logos', icon: ShieldCheck },
     { id: 'users', label: 'All Users & Accounts', icon: UserCog },
-    { id: 'examinations', label: 'Examinations', icon: BookOpen },
+    ...(!isSuperAdmin ? [{ id: 'examinations', label: 'Examinations', icon: BookOpen }] : []),
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
     { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
     { id: 'admit-cards', label: 'Admit Cards', icon: IdCard },
@@ -164,10 +164,14 @@ export default function AdminDashboardPage() {
     { id: 'results', label: 'Results & Rankings', icon: Trophy },
     { id: 'certificates', label: 'Certificates', icon: FileBadge },
     { id: 'awards', label: 'Awards & Hall of Fame', icon: Award },
-    { id: 'resources', label: 'Syllabus & Papers', icon: FileText },
-    { id: 'announcements', label: 'News & Announcements', icon: Bell },
+    ...(!isSuperAdmin
+      ? [
+          { id: 'resources', label: 'Syllabus & Papers', icon: FileText },
+          { id: 'announcements', label: 'News & Announcements', icon: Bell },
+          { id: 'cms', label: 'Website CMS', icon: Globe },
+        ]
+      : []),
     { id: 'gallery', label: 'Gallery', icon: ImageIcon },
-    { id: 'cms', label: 'Website CMS', icon: Globe },
     { id: 'faqs', label: 'FAQs', icon: HelpCircle },
     { id: 'enquiries', label: 'Contact Enquiries', icon: MessageSquare, badge: a.newEnquiries || undefined },
     { id: 'tickets', label: 'Support Tickets', icon: LifeBuoy, badge: a.openTickets || undefined },
@@ -195,7 +199,7 @@ export default function AdminDashboardPage() {
 
       {/* 0.00 GLOBAL CREATE & MANAGE + SCHEDULING SYSTEM (SUPER ADMIN ONLY) */}
       {tab === 'global-control' && overview?.role === 'SUPER_ADMIN' && (
-        <AdminGlobalControlPanel notify={notify} />
+        <AdminGlobalControlPanel notify={notify} onOpenTab={setTab} />
       )}
 
       {/* 0. SYSTEM CONTROL CENTER (SUPER ADMIN ONLY) */}
