@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { requireAuth, hashPassword, writeAuditLog } from '@/lib/auth';
 import { parseSpreadsheetBuffer, buildXlsxBuffer } from '@/lib/excel';
 import { generateOrderRef, generateRegNumber, generateStudentUid, randomToken } from '@/lib/utils';
+import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
 
 export async function POST(req: Request) {
   const { session, errorResponse } = await requireAuth(['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN']);
@@ -33,6 +34,14 @@ export async function POST(req: Request) {
 
     const exam = await prisma.examination.findUnique({ where: { id: examinationId } });
     if (!exam) return NextResponse.json({ error: 'Selected examination not found.' }, { status: 404 });
+
+    const regWin = await checkExaminationRegistrationOpen(exam.id);
+    if (!regWin.isOpen && session.role !== 'SUPER_ADMIN') {
+      return NextResponse.json(
+        { error: regWin.message, code: `REGISTRATION_${regWin.state}` },
+        { status: 403 }
+      );
+    }
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const rows = await parseSpreadsheetBuffer(buffer);

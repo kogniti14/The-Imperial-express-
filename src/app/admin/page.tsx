@@ -31,6 +31,7 @@ import { AdminEmailCampaignsPanel } from '@/components/admin/AdminEmailCampaigns
 import { AdminResourcesPanel } from '@/components/admin/AdminResourcesPanel';
 import { AdminCompleteDatabasePanel } from '@/components/admin/AdminCompleteDatabasePanel';
 import { AdminDailyBackupsPanel } from '@/components/admin/AdminDailyBackupsPanel';
+import { AdminGlobalControlPanel } from '@/components/admin/AdminGlobalControlPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -112,7 +113,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control') {
         setEntityTab(t);
         return;
       }
@@ -138,6 +139,7 @@ export default function AdminDashboardPage() {
   const navItems: NavItem[] = [
     ...(overview?.role === 'SUPER_ADMIN'
       ? [
+          { id: 'global-control', label: 'Global Create & Manage', icon: Plus },
           { id: 'system-control', label: 'System Control Center', icon: BarChart3 },
           { id: 'maintenance', label: 'Maintenance Mode', icon: Settings },
           { id: 'master', label: 'Master Control', icon: ShieldCheck },
@@ -189,6 +191,11 @@ export default function AdminDashboardPage() {
         <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 shrink-0" /> {toast}
         </div>
+      )}
+
+      {/* 0.00 GLOBAL CREATE & MANAGE + SCHEDULING SYSTEM (SUPER ADMIN ONLY) */}
+      {tab === 'global-control' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminGlobalControlPanel notify={notify} />
       )}
 
       {/* 0. SYSTEM CONTROL CENTER (SUPER ADMIN ONLY) */}

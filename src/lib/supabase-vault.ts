@@ -84,6 +84,7 @@ async function collectAllTables() {
     supportTicketAttachments, supportTicketHistory, supportSessions, supportKnowledgeArticles, supportKnowledgeSuggestions,
     resourceVersions, emailCampaigns, emailCampaignRecipients,
     dailyBackupConfigs, dailyReportRuns, dailySchoolReports, dailyReportArtifacts,
+    managedActivities, activityScheduleHistory, recycleBinItems,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -141,6 +142,9 @@ async function collectAllTables() {
     prisma.dailyReportRun.findMany(),
     prisma.dailySchoolReport.findMany(),
     prisma.dailyReportArtifact.findMany(),
+    prisma.managedActivity.findMany(),
+    prisma.activityScheduleHistory.findMany(),
+    prisma.recycleBinItem.findMany(),
   ]);
 
   const tables = {
@@ -156,6 +160,7 @@ async function collectAllTables() {
     supportTicketAttachments, supportTicketHistory, supportSessions, supportKnowledgeArticles, supportKnowledgeSuggestions,
     resourceVersions, emailCampaigns, emailCampaignRecipients,
     dailyBackupConfigs, dailyReportRuns, dailySchoolReports, dailyReportArtifacts,
+    managedActivities, activityScheduleHistory, recycleBinItems,
   };
 
   const counts = {
@@ -301,8 +306,11 @@ export async function hydrateDatabaseFromSupabaseVaultIfEmpty(): Promise<boolean
     await restoreRows(prisma.dailyReportRun, t.dailyReportRuns, 'id');
     await restoreRows(prisma.dailySchoolReport, t.dailySchoolReports, 'id');
     await restoreRows(prisma.dailyReportArtifact, t.dailyReportArtifacts, 'id');
+    await restoreRows(prisma.managedActivity, t.managedActivities, 'id');
+    await restoreRows(prisma.activityScheduleHistory, t.activityScheduleHistory, 'id');
+    await restoreRows(prisma.recycleBinItem, t.recycleBinItems, 'id');
 
-    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 55 tables from private Supabase Storage!`);
+    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 58 tables from private Supabase Storage!`);
     return usersN > 0;
   } catch (err) {
     console.warn('[supabase-vault] Hydration skipped:', err instanceof Error ? err.message : err);

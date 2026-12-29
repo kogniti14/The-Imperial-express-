@@ -1453,3 +1453,99 @@ model DailyReportArtifact {
   @@index([schoolId, createdAt])
   @@index([expiresAt])
 }
+
+model ManagedActivity {
+  id                      String                    @id @default(cuid())
+  refCode                 String                    @unique
+  category                String                    // EXAMINATION | SCHOOL_REG_CAMPAIGN | STUDENT_REG_CAMPAIGN | ANNOUNCEMENT | OFFICIAL_EVENT | STUDY_MATERIAL | SYLLABUS | QUESTION_PAPER | ADMIT_CARD_SCHEDULE | RESULT_SCHEDULE | CERTIFICATE_SCHEDULE | EMAIL_CAMPAIGN | CMS_PAGE | BANNER | ACADEMIC_ACTIVITY | CUSTOM_SECTION | OTHER_ACTIVITY
+  moduleName              String                    // Examination | Announcement | Resource | CmsPage | EmailCampaign | ManagedActivity
+  linkedEntityType        String?                   // Examination | Announcement | Resource | CmsPage | EmailCampaign | GalleryItem | Faq
+  linkedEntityId          String?
+  title                   String
+  description             String?
+  academicSession         String                    @default("2026-27")
+  applicableClasses       String?                   // JSON array or comma string
+  targetAudience          String                    @default("PUBLIC") // ALL_STUDENTS | SELECTED_CLASSES | ALL_SCHOOLS | SELECTED_SCHOOLS | BOTH | PUBLIC
+  timezone                String                    @default("Asia/Kolkata")
+  startDate               DateTime?
+  endDate                 DateTime?
+  registrationOpenAt      DateTime?
+  registrationCloseAt     DateTime?
+  lateRegistrationCloseAt DateTime?
+  allowLateRegistration   Boolean                   @default(false)
+  publicationAt           DateTime?
+  unpublishAt             DateTime?
+  activityStartTime       String?
+  activityEndTime         String?
+  reportingTime           String?
+  admitCardGenDate        DateTime?
+  admitCardReleaseDate    DateTime?
+  resultPublishDate       DateTime?
+  reportCardAvailDate     DateTime?
+  venueOrLink             String?
+  attachmentUrl           String?
+  metadataJson            String?
+  status                  String                    @default("DRAFT") // DRAFT | SCHEDULED | PUBLISHED | UNPUBLISHED | DISABLED | ARCHIVED | DELETED | CANCELLED
+  enabled                 Boolean                   @default(true)
+  published               Boolean                   @default(false)
+  publishedAt             DateTime?
+  unpublishedAt           DateTime?
+  disabledAt              DateTime?
+  archivedAt              DateTime?
+  deletedAt               DateTime?
+  statusReason            String?
+  remindersEnabled        Boolean                   @default(false)
+  lastReminderSentAt      DateTime?
+  version                 Int                       @default(1)
+  createdById             String?
+  createdByName           String?
+  updatedById             String?
+  updatedByName           String?
+  publishedByName         String?
+  deletedByName           String?
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+
+  history                 ActivityScheduleHistory[]
+
+  @@index([category, status])
+  @@index([linkedEntityType, linkedEntityId])
+  @@index([status, publicationAt])
+  @@index([registrationOpenAt, registrationCloseAt])
+}
+
+model ActivityScheduleHistory {
+  id                 String          @id @default(cuid())
+  activityId         String
+  activity           ManagedActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  action             String          // CREATED | UPDATED | DATES_EXTENDED | PUBLISHED | UNPUBLISHED | SCHEDULED | ENABLED | DISABLED | ARCHIVED | RESTORED | DELETED | AUTO_PUBLISHED | AUTO_UNPUBLISHED
+  previousStatus     String?
+  newStatus          String?
+  previousDatesJson  String?
+  newDatesJson       String?
+  reason             String?
+  actorId            String?
+  actorName          String?
+  notifyAffected     Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+
+  @@index([activityId, createdAt])
+}
+
+model RecycleBinItem {
+  id             String    @id @default(cuid())
+  moduleName     String
+  entityType     String
+  entityId       String
+  recordTitle    String
+  snapshotJson   String
+  deletionReason String?
+  deletedById    String?
+  deletedByName  String?
+  deletedAt      DateTime  @default(now())
+  restoredAt     DateTime?
+  isCritical     Boolean   @default(false)
+
+  @@index([entityType, entityId])
+  @@index([restoredAt, deletedAt])
+}

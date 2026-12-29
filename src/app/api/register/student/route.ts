@@ -3,6 +3,7 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { validatePhotoDataUri } from '@/lib/student-photo';
+import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
 import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
 import { generateRegNumber, generateStudentUid, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
@@ -88,8 +89,12 @@ export async function POST(req: Request) {
       );
     }
 
-    if (new Date() > exam.registrationCloseAt) {
-      return NextResponse.json({ error: 'Registration deadline for this examination has passed.' }, { status: 400 });
+    const regWin = await checkExaminationRegistrationOpen(d.examinationId);
+    if (!regWin.isOpen) {
+      return NextResponse.json(
+        { error: regWin.message, code: `REGISTRATION_${regWin.state}` },
+        { status: 403 }
+      );
     }
 
     // Create or find student account

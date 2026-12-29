@@ -41,11 +41,16 @@ async function tickDailyScheduler() {
   if (gScheduler.__ieDailySchedulerChecking) return;
   gScheduler.__ieDailySchedulerChecking = true;
   try {
-    const [{ default: prisma }, { getOrCreateDailyBackupConfig, runDailyBackupWorkflow }] = await Promise.all([
+    const [{ default: prisma }, { getOrCreateDailyBackupConfig, runDailyBackupWorkflow }, { processScheduledActivityTransitions }] = await Promise.all([
       import('@/lib/prisma'),
       import('./runner'),
+      import('@/lib/activity-scheduler'),
     ]);
 
+    // 1. Run idempotent scheduled publication / expiry checks across ManagedActivities (Asia/Kolkata)
+    await processScheduledActivityTransitions().catch(() => {});
+
+    // 2. Check daily 9:00 PM IST backup & reporting workflow
     const config = await getOrCreateDailyBackupConfig();
     if (!config.enabled) return;
 
