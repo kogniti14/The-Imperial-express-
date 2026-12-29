@@ -298,7 +298,14 @@ export async function POST(req: Request) {
 
       // Connect directly to existing modules — zero parallel/disconnected systems!
       if (catKey === 'EXAMINATION') {
-        const examCode = String(body.referenceCode || `IE-EX-${crypto.randomBytes(2).toString('hex').toUpperCase()}`).toUpperCase();
+        const rawCode = String(body.referenceCode || `IE-EX-${crypto.randomBytes(2).toString('hex').toUpperCase()}`).trim().toUpperCase();
+        if (rawCode.length > 40) {
+          return NextResponse.json({ error: 'Exam Code must be 40 characters or fewer (e.g. IE-EX-2027).' }, { status: 400 });
+        }
+        if (title.length > 160) {
+          return NextResponse.json({ error: 'Exam Title must be 160 characters or fewer.' }, { status: 400 });
+        }
+        const examCode = rawCode;
         const fee = Math.max(0, Number(body.fee ?? 600));
         const totalMarks = Math.max(10, Number(body.totalMarks ?? 100));
         const durationMinutes = Math.max(10, Number(body.durationMinutes ?? 60));
@@ -677,7 +684,28 @@ export async function POST(req: Request) {
       const binId = String(body.binId || '');
       const item = await prisma.recycleBinItem.findUnique({ where: { id: binId } });
       if (!item) return NextResponse.json({ error: 'Item not found.' }, { status: 404 });
-      if (item.isCritical || item.entityType === 'Examination' || item.entityType === 'NotificationTemplate') {
+      if (item.entityType === 'NotificationTemplate') {
+        return NextResponse.json(
+          { error: 'System notification templates cannot be permanently deleted. Use Disable instead.' },
+          { status: 403 }
+        );
+      }
+      if (item.entityType === 'Examination') {
+        const [regs, results, certs, admits, attempts] = await Promise.all([
+          prisma.registration.count({ where: { examinationId: item.entityId } }),
+          prisma.result.count({ where: { examinationId: item.entityId } }),
+          prisma.certificate.count({ where: { examinationId: item.entityId } }),
+          prisma.admitCard.count({ where: { examinationId: item.entityId } }),
+          prisma.examAttempt.count({ where: { examinationId: item.entityId } }),
+        ]);
+        if (regs + results + certs + admits + attempts > 0) {
+          return NextResponse.json(
+            { error: 'Cannot permanently delete an examination that has student registrations, attempts, admit cards, results, or certificates. Keep it archived.' },
+            { status: 403 }
+          );
+        }
+        await prisma.examination.delete({ where: { id: item.entityId } }).catch(() => {});
+      } else if (item.isCritical) {
         return NextResponse.json(
           { error: 'Critical examination/institutional records cannot be permanently deleted. Use Archive instead.' },
           { status: 403 }

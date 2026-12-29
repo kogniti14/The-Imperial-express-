@@ -379,11 +379,19 @@ export async function POST(req: Request) {
         await prisma.examination.update({ where: { id }, data: { status: 'ARCHIVED' } });
         return NextResponse.json({ success: true });
       }
+      const examCode = String(data.code || '').toUpperCase().trim();
+      const examTitle = String(data.title || '').trim();
+      if (examCode.length > 40) {
+        return NextResponse.json({ error: 'Exam Code must be 40 characters or fewer (e.g. IE-EX-2027).' }, { status: 400 });
+      }
+      if (examTitle.length > 160) {
+        return NextResponse.json({ error: 'Exam Title must be 160 characters or fewer.' }, { status: 400 });
+      }
       const payload = {
-        code: String(data.code || '').toUpperCase().trim(),
-        slug: data.slug || slugify(String(data.title || data.code)),
-        title: String(data.title || '').trim(),
-        shortTitle: String(data.shortTitle || data.code || '').toUpperCase().trim(),
+        code: examCode,
+        slug: data.slug || slugify(examTitle || examCode),
+        title: examTitle,
+        shortTitle: String(data.shortTitle || examCode || '').toUpperCase().trim().slice(0, 40),
         description: String(data.description || ''),
         academicSession: String(data.academicSession || '2026-27'),
         subject: String(data.subject || 'Mathematics'),

@@ -241,8 +241,8 @@ export async function GET(req: NextRequest) {
           id: r.id,
           module: 'examinations',
           entityType: 'Examination',
-          title: r.title,
-          subtitle: `${r.code} • ${r.academicSession} • ${r._count.registrations} regs, ${r._count.results} results`,
+          title: r.title.length > 100 ? `${r.title.slice(0, 100)}…` : r.title,
+          subtitle: `${r.code.length > 40 ? `${r.code.slice(0, 40)}…` : r.code} • ${r.academicSession} • ${r._count.registrations} regs, ${r._count.results} results`,
           status: computeStatus({ published: r.status === 'PUBLISHED', enabled, archived, nativeStatus: r.status }),
           published: r.status === 'PUBLISHED',
           enabled,
@@ -559,7 +559,10 @@ export async function POST(req: Request) {
       } else if (modKey === 'examinations') {
         const rec = await prisma.examination.findUnique({
           where: { id },
-          select: { id: true, code: true, title: true, status: true, academicSession: true, fee: true, subject: true },
+          select: {
+            id: true, code: true, title: true, status: true, academicSession: true, fee: true, subject: true,
+            _count: { select: { registrations: true, results: true, certificates: true, admitCards: true, attempts: true } },
+          },
         });
         if (!rec) continue;
         if (action === 'EDIT') {
@@ -567,15 +570,32 @@ export async function POST(req: Request) {
           await prisma.examination.update({
             where: { id },
             data: {
-              title: String(d.title ?? rec.title).trim() || rec.title,
+              title: String(d.title ?? rec.title).trim().slice(0, 160) || rec.title,
               subject: String(d.subject ?? rec.subject),
               fee: d.fee !== undefined ? Math.max(0, Number(d.fee)) : rec.fee,
             },
           });
         } else if (action === 'DELETE') {
-          // CRITICAL: Never hard-delete an Examination! Preserve all student registrations/results/certificates.
+          const linkedCount =
+            rec._count.registrations +
+            rec._count.results +
+            rec._count.certificates +
+            rec._count.admitCards +
+            rec._count.attempts;
+          const hasLinkedData = linkedCount > 0;
+          // Always soft-archive first; allow permanent delete in Recycle Bin ONLY if linkedCount === 0!
           await prisma.recycleBinItem.create({
-            data: { moduleName: meta.label, entityType: meta.entityType, entityId: id, recordTitle: `${rec.title} (${rec.code})`, snapshotJson: JSON.stringify(rec), deletionReason: reason || 'Archived via Recycle Bin (critical record protected)', deletedById: session.userId, deletedByName: actor, isCritical: true },
+            data: {
+              moduleName: meta.label,
+              entityType: meta.entityType,
+              entityId: id,
+              recordTitle: `${rec.title.slice(0, 80)} (${rec.code.slice(0, 32)})`,
+              snapshotJson: JSON.stringify(rec),
+              deletionReason: reason || (hasLinkedData ? 'Archived via Recycle Bin (has student/exam data)' : 'Empty exam moved to Recycle Bin (safe to permanently delete)'),
+              deletedById: session.userId,
+              deletedByName: actor,
+              isCritical: hasLinkedData,
+            },
           });
           await prisma.examination.update({ where: { id }, data: { status: 'ARCHIVED' } });
           archiveMap[fk] = { reason, at: nowIso, by: actor };
