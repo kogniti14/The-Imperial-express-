@@ -74,6 +74,7 @@ export function SchoolStudentManagementPanel({
   const [single, setSingle] = useState(EMPTY_SINGLE);
   const [singleAttempted, setSingleAttempted] = useState(false);
   const [savingSingle, setSavingSingle] = useState(false);
+  const [singlePendingPayment, setSinglePendingPayment] = useState<any>(null);
 
   // Bulk registration wizard state
   const [bulkExamId, setBulkExamId] = useState('');
@@ -123,6 +124,10 @@ export function SchoolStudentManagementPanel({
     setSingleAttempted(true);
     setErr(null);
     setMsg(null);
+    if (!single.examinationId) {
+      setErr('Please select an examination to continue.');
+      return;
+    }
     if (!single.policyAccepted) {
       setErr(POLICY_VALIDATION_ERROR);
       return;
@@ -149,13 +154,10 @@ export function SchoolStudentManagementPanel({
       if (!res.ok) {
         setErr(d.error || 'Could not register student.');
       } else {
-        setMsg(
-          `Student registered! Auto-generated Student ID: ${d.student?.studentUid}` +
-            (d.registration?.regNumber ? ` • Reg No: ${d.registration.regNumber}` : '')
-        );
+        setMsg(d.message || `Student ID ${d.student?.studentUid} generated. Pending payment to complete registration.`);
+        setSinglePendingPayment(d);
         setSingle(EMPTY_SINGLE);
         setSingleAttempted(false);
-        setMode('list');
         await load();
         onChanged?.();
       }
@@ -168,6 +170,10 @@ export function SchoolStudentManagementPanel({
 
   async function runBulkPreview(e: React.FormEvent) {
     e.preventDefault();
+    if (!bulkExamId) {
+      setErr('Please select an examination to continue.');
+      return;
+    }
     if (!bulkFile) {
       setErr('Please upload an Excel (.xlsx) or CSV (.csv) file first.');
       return;
@@ -492,28 +498,61 @@ export function SchoolStudentManagementPanel({
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4 rounded-xl border border-ivory-300 bg-ivory-50 p-4">
-            <div>
-              <label className="label">Select Examination (Optional)</label>
-              <select className="input" value={single.examinationId} onChange={(e) => setSingle({ ...single, examinationId: e.target.value })}>
-                <option value="">Register student only (add exam later)</option>
-                {openExams.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.shortTitle || ex.title} ({formatCurrency(ex.fee)})
-                  </option>
-                ))}
-              </select>
+          <div className="rounded-xl border border-gold-300 bg-gold-50/40 p-4 space-y-3">
+            <div className="text-xs font-bold text-imperial-950">
+              Examination selection and successful payment are mandatory to complete student registration.
             </div>
-            {single.examinationId && (
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <label className="label">Payment Mode (School Portal)</label>
+                <label className="label">Select Examination * (Mandatory)</label>
+                <select
+                  required
+                  className={`input ${singleAttempted && !single.examinationId ? 'border-rose-400 bg-rose-50/40' : ''}`}
+                  value={single.examinationId}
+                  onChange={(e) => setSingle({ ...single, examinationId: e.target.value })}
+                >
+                  <option value="">-- Select a Live Examination --</option>
+                  {openExams.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.shortTitle || ex.title} — {formatCurrency(ex.fee)} ({(ex.eligibleClassesList || []).length > 0 ? `Classes ${ex.eligibleClassesList.join(', ')}` : 'All Classes'})
+                    </option>
+                  ))}
+                </select>
+                {!single.examinationId && (
+                  <p className="text-[11px] font-semibold text-amber-800 mt-1">
+                    {openExams.length === 0
+                      ? 'No live examinations are currently open for registration. Contact Super Admin.'
+                      : 'Please select an examination to continue.'}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="label">Payment Mode (School Portal) *</label>
                 <select className="input" value={single.paymentMode} onChange={(e) => setSingle({ ...single, paymentMode: e.target.value === 'CASH' ? 'CASH' : 'ONLINE' })}>
                   <option value="ONLINE">Online Payment (Gateway Verification)</option>
                   <option value="CASH">Cash Payment (Requires Receipt Confirmation)</option>
                 </select>
-                <p className="text-[10px] text-imperial-500 mt-1">Status stays UNPAID until payment/cash receipt is verified &amp; confirmed.</p>
+                <p className="text-[10px] text-imperial-500 mt-1">Registration stays PENDING PAYMENT until verified &amp; confirmed.</p>
               </div>
-            )}
+            </div>
+            {(() => {
+              const sel = openExams.find((ex) => ex.id === single.examinationId);
+              if (!sel) return null;
+              const classMismatch = single.currentClass && (sel.eligibleClassesList || []).length > 0 && !sel.eligibleClassesList.includes(String(single.currentClass));
+              return (
+                <div className={`rounded-lg border p-3 text-xs flex flex-wrap justify-between items-center gap-2 ${classMismatch ? 'border-rose-300 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-white text-imperial-900'}`}>
+                  <div>
+                    <div className="font-bold">{sel.title} ({sel.academicSession})</div>
+                    <div>Eligible Classes: {(sel.eligibleClassesList || []).join(', ') || 'All'} &bull; Selected Class: {single.currentClass ? `Class ${single.currentClass}` : 'Not selected yet'}</div>
+                    {classMismatch && <div className="font-bold text-rose-700 mt-0.5">Selected student class is not eligible for this examination.</div>}
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] uppercase font-bold text-imperial-500">Total Payable Fee</div>
+                    <div className="text-lg font-bold text-imperial-950">{formatCurrency(sel.fee)}</div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <PassportPhotoUploader value={single.photoDataUri} onChange={(v) => setSingle({ ...single, photoDataUri: v })} required />
@@ -528,11 +567,29 @@ export function SchoolStudentManagementPanel({
           <PolicyAcceptanceCheckbox checked={single.policyAccepted} onChange={(c) => setSingle({ ...single, policyAccepted: c })} showError={singleAttempted} />
 
           <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={savingSingle} className="btn-gold px-6 py-2.5 font-bold text-sm">
-              <ShieldCheck className="h-4 w-4" /> {savingSingle ? 'Registering & Issuing ID…' : 'Register Student (Auto-Generate ID)'}
+            <button type="submit" disabled={savingSingle || !single.examinationId} className="btn-gold px-6 py-2.5 font-bold text-sm disabled:opacity-50">
+              <ShieldCheck className="h-4 w-4" /> {savingSingle ? 'Creating Record & Order…' : 'Continue to Payment & Register Student'}
             </button>
             <button type="button" onClick={() => setMode('list')} className="btn-outline px-4 py-2.5 text-xs">Cancel</button>
           </div>
+
+          {singlePendingPayment?.paymentOrder && (
+            <div className="rounded-xl border-2 border-amber-400 bg-amber-50/70 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-bold text-imperial-950">Registration Pending Payment — Auto Student ID: <span className="font-mono text-gold-700">{singlePendingPayment.student?.studentUid}</span></div>
+                <div>Reg No: <b className="font-mono">{singlePendingPayment.registration?.regNumber}</b> &bull; Order: <b className="font-mono">{singlePendingPayment.paymentOrder.orderRef}</b> &bull; Payable: <b>{formatCurrency(singlePendingPayment.paymentOrder.amount)}</b></div>
+                <div className="text-amber-800 font-semibold">Examination registration is NOT completed until payment is verified.</div>
+              </div>
+              <div className="flex gap-2">
+                {singlePendingPayment.paymentOrder.paymentMode === 'ONLINE' && onSettlePayment && (
+                  <button type="button" onClick={() => { onSettlePayment(singlePendingPayment.paymentOrder.orderRef); setSinglePendingPayment(null); }} className="btn-gold text-xs font-bold">
+                    Pay Online Now ({formatCurrency(singlePendingPayment.paymentOrder.amount)})
+                  </button>
+                )}
+                <button type="button" onClick={() => { setSinglePendingPayment(null); setMode('list'); }} className="btn-outline text-xs">View in Table</button>
+              </div>
+            </div>
+          )}
         </form>
       )}
 
@@ -554,25 +611,28 @@ export function SchoolStudentManagementPanel({
 
             <div className="grid sm:grid-cols-3 gap-4">
               <div>
-                <label className="label">Examination (Optional)</label>
-                <select className="input" value={bulkExamId} onChange={(e) => setBulkExamId(e.target.value)}>
-                  <option value="">Register students only (no exam order yet)</option>
+                <label className="label">Select Examination * (Mandatory)</label>
+                <select required className="input" value={bulkExamId} onChange={(e) => { setBulkExamId(e.target.value); setPreviewData(null); setBulkReport(null); }}>
+                  <option value="">-- Select a Live Examination --</option>
                   {openExams.map((ex) => (
                     <option key={ex.id} value={ex.id}>
                       {ex.shortTitle || ex.title} ({formatCurrency(ex.fee)}/student)
                     </option>
                   ))}
                 </select>
+                {!bulkExamId && (
+                  <p className="text-[11px] font-semibold text-amber-800 mt-1">
+                    {openExams.length === 0 ? 'No live examinations open.' : 'Please select an examination to continue.'}
+                  </p>
+                )}
               </div>
-              {bulkExamId && (
-                <div>
-                  <label className="label">Payment Mode</label>
-                  <select className="input" value={bulkPaymentMode} onChange={(e) => setBulkPaymentMode(e.target.value === 'CASH' ? 'CASH' : 'ONLINE')}>
-                    <option value="ONLINE">Online Payment</option>
-                    <option value="CASH">Cash Payment (Receipt Required)</option>
-                  </select>
-                </div>
-              )}
+              <div>
+                <label className="label">Payment Mode *</label>
+                <select className="input" value={bulkPaymentMode} onChange={(e) => setBulkPaymentMode(e.target.value === 'CASH' ? 'CASH' : 'ONLINE')}>
+                  <option value="ONLINE">Online Payment (Gateway Verification)</option>
+                  <option value="CASH">Cash Payment (Receipt Required)</option>
+                </select>
+              </div>
               <div>
                 <label className="label">Upload Filled File (.xlsx / .csv, max 5 MB) *</label>
                 <input
@@ -589,10 +649,13 @@ export function SchoolStudentManagementPanel({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={bulkBusy || !bulkFile} className="btn-primary text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" disabled={bulkBusy || !bulkFile || !bulkExamId} className="btn-primary text-xs disabled:opacity-50">
                 <Eye className="h-4 w-4" /> {bulkBusy ? 'Validating Rows…' : 'Validate & Preview Before Import'}
               </button>
+              <span className="text-[11px] text-imperial-600 font-semibold">
+                Examination selection and successful payment are mandatory to complete student registration.
+              </span>
             </div>
           </form>
 
@@ -664,9 +727,18 @@ export function SchoolStudentManagementPanel({
                     <span className="text-rose-700">Errors/Incomplete: {previewData.summary.errors + previewData.summary.incomplete}</span>
                     <span className="text-slate-700">Duplicates Skipped: {previewData.summary.duplicates}</span>
                     {previewData.examination && (
-                      <span className="text-gold-800">Estimated Pending Fee: {formatCurrency(previewData.estimatedFee)} ({bulkPaymentMode})</span>
+                      <span className="text-gold-800">Total Payable Fee: {formatCurrency(previewData.estimatedFee)} ({previewData.summary.valid} × {formatCurrency(previewData.unitFee || previewData.examination.fee)} • {bulkPaymentMode})</span>
                     )}
                   </div>
+                  {(previewData.classBreakdown || []).length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {previewData.classBreakdown.map((b: any) => (
+                        <span key={b.classLevel} className="rounded-full bg-white border border-ivory-300 px-2.5 py-0.5 text-[10px] font-bold text-imperial-800">
+                          Class {b.classLevel}: {b.count} × {formatCurrency(b.unitFee)} = {formatCurrency(b.subtotal)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <label className="flex items-start gap-2 cursor-pointer text-imperial-800">
                     <input type="checkbox" checked={confirmBulk} onChange={(e) => setConfirmBulk(e.target.checked)} className="mt-0.5" />
                     <span>
@@ -848,6 +920,15 @@ export function SchoolStudentManagementPanel({
                               <span className="text-[9px] font-mono text-imperial-400">{s.latestRegistration.batchRef}</span>
                             )}
                           </div>
+                          {s.latestRegistration.paymentStatus !== 'PAID' && s.latestRegistration.paymentOrderRef && s.latestRegistration.paymentOrderMode === 'ONLINE' && onSettlePayment && (
+                            <button
+                              type="button"
+                              onClick={() => onSettlePayment(s.latestRegistration.paymentOrderRef)}
+                              className="text-[10px] font-bold text-gold-700 hover:underline"
+                            >
+                              Pay Now ({formatCurrency(s.latestRegistration.paymentOrderAmount)})
+                            </button>
+                          )}
                         </div>
                       ) : (
                         <span className="text-imperial-400">Not registered</span>

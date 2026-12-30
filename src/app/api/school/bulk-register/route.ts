@@ -4,7 +4,7 @@ import prisma from '@/lib/prisma';
 import { requireAuth, hashPassword, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { parseSpreadsheetBuffer, buildXlsxBuffer } from '@/lib/excel';
 import { buildMultiSheetXlsx } from '@/lib/xlsx-builder';
-import { generateOrderRef, generateRegNumber, randomToken } from '@/lib/utils';
+import { generateOrderRef, generateRegNumber, randomToken, safeJsonParse } from '@/lib/utils';
 import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
 import {
   buildPlaceholderStudentEmail,
@@ -49,7 +49,9 @@ function pickField(r: Record<string, string>, keys: string[]): string {
 async function classifyRows(
   rawRows: Array<Record<string, string>>,
   schoolId: string,
-  defaultSession: string
+  defaultSession: string,
+  eligibleClasses: string[],
+  examShortTitle: string
 ): Promise<BulkClassifiedRow[]> {
   const seenKeys = new Set<string>();
   const seenEmails = new Set<string>();
@@ -99,6 +101,12 @@ async function classifyRows(
     const normClass = normalizeClassLevel(classRaw);
     if (!classRaw) missing.push({ column: 'current_class', message: 'Class is required (3 to 12).' });
     else if (!normClass) invalid.push({ column: 'current_class', message: `Invalid class "${classRaw}". Allowed: 3 to 12.` });
+    else if (eligibleClasses.length > 0 && !eligibleClasses.includes(normClass)) {
+      invalid.push({
+        column: 'current_class',
+        message: `Class ${normClass} is not eligible for ${examShortTitle}. Eligible classes: ${eligibleClasses.join(', ')}.`,
+      });
+    }
 
     let category: BulkClassifiedRow['category'] = 'VALID';
     const errors = [...missing, ...invalid];
@@ -235,18 +243,30 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Only .xlsx and .csv files are accepted.' }, { status: 400 });
     }
 
-    let exam = null;
-    if (examinationId) {
-      exam = await prisma.examination.findUnique({ where: { id: examinationId } });
-      if (!exam) return NextResponse.json({ error: 'Selected examination not found.' }, { status: 404 });
-      const regWin = await checkExaminationRegistrationOpen(exam.id);
-      if (!regWin.isOpen && session.role !== 'SUPER_ADMIN') {
-        return NextResponse.json(
-          { error: regWin.message, code: `REGISTRATION_${regWin.state}` },
-          { status: 403 }
-        );
-      }
+    // MANDATORY EXAMINATION SELECTION & LIVE OPEN CHECK (non-negotiable!)
+    if (!examinationId) {
+      return NextResponse.json(
+        { error: 'Please select an examination to continue. Examination selection and successful payment are mandatory to complete student registration.' },
+        { status: 400 }
+      );
     }
+
+    const exam = await prisma.examination.findUnique({ where: { id: examinationId } });
+    if (!exam || exam.status !== 'PUBLISHED') {
+      return NextResponse.json({ error: 'Selected examination is not published or available for registration.' }, { status: 404 });
+    }
+    const regWin = await checkExaminationRegistrationOpen(exam.id);
+    if (!regWin.isOpen) {
+      return NextResponse.json(
+        { error: regWin.message, code: `REGISTRATION_${regWin.state}` },
+        { status: 403 }
+      );
+    }
+    const authoritativeFee = Number(exam.fee || 0);
+    if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
+      return NextResponse.json({ error: 'Applicable examination fee is not configured yet. Please contact Super Admin.' }, { status: 400 });
+    }
+    const eligibleClasses = safeJsonParse<string[]>(exam.eligibleClasses, []).map(String);
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const rawRows = await parseSpreadsheetBuffer(buffer);
@@ -260,11 +280,19 @@ export async function POST(req: Request) {
     const activeSessionRow = await prisma.academicSession.findFirst({ where: { isActive: true }, orderBy: { startDate: 'desc' } });
     const defaultSession = exam?.academicSession || activeSessionRow?.name || '2026-27';
 
-    const classified = await classifyRows(rawRows, school.id, defaultSession);
+    const classified = await classifyRows(rawRows, school.id, defaultSession, eligibleClasses, exam.shortTitle || exam.title);
     const validRows = classified.filter((r) => r.category === 'VALID');
     const errorRows = classified.filter((r) => r.category === 'ERROR');
     const incompleteRows = classified.filter((r) => r.category === 'INCOMPLETE');
     const duplicateRows = classified.filter((r) => r.category === 'DUPLICATE');
+
+    const classCounts = new Map<string, number>();
+    for (const r of validRows) {
+      classCounts.set(r.currentClass, (classCounts.get(r.currentClass) || 0) + 1);
+    }
+    const classBreakdown = Array.from(classCounts.entries())
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([classLevel, count]) => ({ classLevel, count, unitFee: authoritativeFee, subtotal: count * authoritativeFee }));
 
     const summary = {
       total: classified.length,
@@ -280,8 +308,17 @@ export async function POST(req: Request) {
         success: true,
         mode: 'preview',
         summary,
-        estimatedFee: exam ? validRows.length * exam.fee : 0,
-        examination: exam ? { id: exam.id, shortTitle: exam.shortTitle, title: exam.title, fee: exam.fee } : null,
+        estimatedFee: validRows.length * authoritativeFee,
+        unitFee: authoritativeFee,
+        classBreakdown,
+        examination: {
+          id: exam.id,
+          shortTitle: exam.shortTitle,
+          title: exam.title,
+          fee: authoritativeFee,
+          academicSession: exam.academicSession,
+          eligibleClassesList: eligibleClasses,
+        },
         rows: classified,
       });
     }
@@ -360,28 +397,25 @@ export async function POST(req: Request) {
           parentConsentGiven: true,
         });
 
-        let regNumber: string | null = null;
-        if (exam) {
-          const reg = await prisma.registration.create({
-            data: {
-              regNumber: generateRegNumber(exam.code, row.currentClass),
-              studentId: student.id,
-              examinationId: exam.id,
-              schoolId: school.id,
-              classLevel: row.currentClass,
-              section: row.section || 'A',
-              academicSession: exam.academicSession,
-              mode: 'SCHOOL_BULK',
-              batchRef,
-              baseFee: exam.fee,
-              discountAmount: 0,
-              finalFee: exam.fee,
-              status: 'PENDING_PAYMENT',
-              paymentStatus: 'UNPAID',
-            },
-          });
-          regNumber = reg.regNumber;
-        }
+        const reg = await prisma.registration.create({
+          data: {
+            regNumber: generateRegNumber(exam.code, row.currentClass),
+            studentId: student.id,
+            examinationId: exam.id,
+            schoolId: school.id,
+            classLevel: row.currentClass,
+            section: row.section || 'A',
+            academicSession: exam.academicSession,
+            mode: 'SCHOOL_BULK',
+            batchRef,
+            baseFee: authoritativeFee,
+            discountAmount: 0,
+            finalFee: authoritativeFee,
+            status: 'PENDING_PAYMENT',
+            paymentStatus: 'UNPAID',
+          },
+        });
+        const regNumber = reg.regNumber;
 
         created.push({
           rowNumber: row.rowNumber,
@@ -391,7 +425,7 @@ export async function POST(req: Request) {
           section: student.section || 'A',
           parentMobile: student.parentMobile,
           regNumber,
-          paymentStatus: exam ? 'UNPAID' : 'NOT_REGISTERED',
+          paymentStatus: 'UNPAID',
         });
       } catch (rowErr) {
         failed.push({
@@ -404,9 +438,9 @@ export async function POST(req: Request) {
       }
     }
 
-    // Never auto-mark bulk uploads as PAID! Always create pending consolidated payment order when exam selected.
+    // Never auto-mark bulk uploads as PAID! Always create pending consolidated payment order.
     let paymentOrder = null;
-    if (exam && created.length > 0) {
+    if (created.length > 0) {
       paymentOrder = await prisma.payment.create({
         data: {
           orderRef: generateOrderRef(),
@@ -415,7 +449,7 @@ export async function POST(req: Request) {
           batchRef,
           payerName: school.schoolName,
           payerEmail: school.schoolEmail,
-          amount: created.length * exam.fee,
+          amount: created.length * authoritativeFee,
           currency: 'INR',
           gateway: paymentMode === 'CASH' ? 'CASH' : process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
           paymentMode,

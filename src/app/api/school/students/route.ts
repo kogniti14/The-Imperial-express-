@@ -21,7 +21,7 @@ import {
 } from '@/lib/student-id';
 import { validatePhotoDataUri } from '@/lib/student-photo';
 import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
-import { generateOrderRef, generateRegNumber } from '@/lib/utils';
+import { generateOrderRef, generateRegNumber, safeJsonParse } from '@/lib/utils';
 import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 
 export const dynamic = 'force-dynamic';
@@ -86,6 +86,11 @@ export async function GET(req: Request) {
             examination: {
               select: { id: true, code: true, shortTitle: true, title: true, examDate: true, admitCardsPublished: true },
             },
+            payments: {
+              select: { id: true, orderRef: true, amount: true, paymentMode: true, status: true, cashReceiptNumber: true },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
             admitCard: { select: { id: true, published: true } },
             result: { select: { id: true, published: true } },
           },
@@ -117,12 +122,19 @@ export async function GET(req: Request) {
     }),
   ]);
 
-  const now = new Date();
-  const openExams = exams.filter((ex) => {
-    if (ex.registrationOpenAt && now < ex.registrationOpenAt) return false;
-    if (ex.registrationCloseAt && now > ex.registrationCloseAt) return false;
-    return true;
-  });
+  // Return ONLY genuinely live, published, open examinations from central Examination Management
+  const openExams = [];
+  for (const ex of exams) {
+    const win = await checkExaminationRegistrationOpen(ex.id);
+    if (win.isOpen) {
+      openExams.push({
+        ...ex,
+        eligibleClassesList: safeJsonParse<string[]>(ex.eligibleClasses, []).map(String),
+        registrationState: win.state,
+        effectiveFee: ex.fee,
+      });
+    }
+  }
 
   // Never dump base64 photoUrl inline; expose lightweight metadata flags instead
   const rows = students.map(({ photoUrl, ...s }) => {
@@ -149,6 +161,11 @@ export async function GET(req: Request) {
             examinationTitle: latestReg.examination.shortTitle || latestReg.examination.title,
             admitCardId: latestReg.admitCard?.published ? latestReg.admitCard.id : null,
             resultId: latestReg.result?.published ? latestReg.result.id : null,
+            paymentOrderRef: latestReg.payments?.[0]?.orderRef || null,
+            paymentOrderStatus: latestReg.payments?.[0]?.status || null,
+            paymentOrderMode: latestReg.payments?.[0]?.paymentMode || null,
+            paymentOrderAmount: latestReg.payments?.[0]?.amount ?? latestReg.finalFee,
+            cashReceiptNumber: latestReg.payments?.[0]?.cashReceiptNumber || null,
           }
         : null,
       regCount: s.registrations.length,
@@ -258,17 +275,36 @@ export async function POST(req: Request) {
       );
     }
 
-    // Optional examination validation
-    let exam = null;
-    if (examinationId) {
-      exam = await prisma.examination.findUnique({ where: { id: examinationId } });
-      if (!exam || exam.status !== 'PUBLISHED') {
-        return NextResponse.json({ error: 'Selected examination is not available.' }, { status: 404 });
-      }
-      const regWin = await checkExaminationRegistrationOpen(exam.id);
-      if (!regWin.isOpen && session.role !== 'SUPER_ADMIN') {
-        return NextResponse.json({ error: regWin.message, code: `REGISTRATION_${regWin.state}` }, { status: 403 });
-      }
+    // MANDATORY EXAMINATION SELECTION & LIVE ELIGIBILITY CHECK (non-negotiable!)
+    if (!examinationId) {
+      return NextResponse.json(
+        { error: 'Please select an examination to continue. Examination selection and successful payment are mandatory to complete student registration.' },
+        { status: 400 }
+      );
+    }
+
+    const exam = await prisma.examination.findUnique({ where: { id: examinationId } });
+    if (!exam || exam.status !== 'PUBLISHED') {
+      return NextResponse.json({ error: 'Selected examination is not published or available for registration.' }, { status: 404 });
+    }
+    const regWin = await checkExaminationRegistrationOpen(exam.id);
+    if (!regWin.isOpen) {
+      return NextResponse.json({ error: regWin.message, code: `REGISTRATION_${regWin.state}` }, { status: 403 });
+    }
+    const eligibleList = safeJsonParse<string[]>(exam.eligibleClasses, []).map(String);
+    if (eligibleList.length > 0 && !eligibleList.includes(String(currentClass))) {
+      return NextResponse.json(
+        {
+          error: `Class ${currentClass} is not eligible for ${exam.shortTitle || exam.title}. Eligible classes: ${eligibleList.join(', ')}.`,
+          code: 'CLASS_NOT_ELIGIBLE',
+        },
+        { status: 400 }
+      );
+    }
+    // Authoritative fee snapshot fetched strictly from backend DB (NEVER trusts frontend fee!)
+    const authoritativeFee = Number(exam.fee || 0);
+    if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
+      return NextResponse.json({ error: 'Applicable examination fee is not configured yet. Please contact Super Admin.' }, { status: 400 });
     }
 
     const activeSessionRow = await prisma.academicSession.findFirst({ where: { isActive: true }, orderBy: { startDate: 'desc' } });
@@ -351,43 +387,39 @@ export async function POST(req: Request) {
       },
     });
 
-    let registration = null;
-    let paymentOrder = null;
-    if (exam) {
-      registration = await prisma.registration.create({
-        data: {
-          regNumber: generateRegNumber(exam.code, currentClass),
-          studentId: student.id,
-          examinationId: exam.id,
-          schoolId: school.id,
-          classLevel: currentClass,
-          section,
-          academicSession: exam.academicSession,
-          mode: 'SCHOOL_BULK',
-          baseFee: exam.fee,
-          discountAmount: 0,
-          finalFee: exam.fee,
-          status: 'PENDING_PAYMENT',
-          paymentStatus: 'UNPAID',
-        },
-      });
-      paymentOrder = await prisma.payment.create({
-        data: {
-          orderRef: generateOrderRef(),
-          registrationId: registration.id,
-          schoolId: school.id,
-          schoolCode: school.schoolCode,
-          payerName: school.schoolName,
-          payerEmail: school.schoolEmail,
-          amount: exam.fee,
-          currency: 'INR',
-          gateway: paymentMode === 'CASH' ? 'CASH' : process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
-          paymentMode,
-          registrationSource: 'SCHOOL_BULK',
-          status: 'CREATED',
-        },
-      });
-    }
+    const registration = await prisma.registration.create({
+      data: {
+        regNumber: generateRegNumber(exam.code, currentClass),
+        studentId: student.id,
+        examinationId: exam.id,
+        schoolId: school.id,
+        classLevel: currentClass,
+        section,
+        academicSession: exam.academicSession,
+        mode: 'SCHOOL_SINGLE',
+        baseFee: authoritativeFee,
+        discountAmount: 0,
+        finalFee: authoritativeFee,
+        status: 'PENDING_PAYMENT',
+        paymentStatus: 'UNPAID',
+      },
+    });
+    const paymentOrder = await prisma.payment.create({
+      data: {
+        orderRef: generateOrderRef(),
+        registrationId: registration.id,
+        schoolId: school.id,
+        schoolCode: school.schoolCode,
+        payerName: school.schoolName,
+        payerEmail: school.schoolEmail,
+        amount: authoritativeFee,
+        currency: 'INR',
+        gateway: paymentMode === 'CASH' ? 'CASH' : process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
+        paymentMode,
+        registrationSource: 'SCHOOL_BULK',
+        status: 'CREATED',
+      },
+    });
 
     await writeAuditLog({
       userId: session.userId,
@@ -422,9 +454,9 @@ export async function POST(req: Request) {
         schoolName: school.schoolName,
         schoolCode: school.schoolCode,
       },
-      registration: registration ? { id: registration.id, regNumber: registration.regNumber, status: registration.status, paymentStatus: registration.paymentStatus } : null,
-      paymentOrder: paymentOrder ? { id: paymentOrder.id, orderRef: paymentOrder.orderRef, amount: paymentOrder.amount, paymentMode: paymentOrder.paymentMode, status: paymentOrder.status } : null,
-      message: `Student registered successfully! Auto-generated Student ID: ${student.studentUid}`,
+      registration: { id: registration.id, regNumber: registration.regNumber, status: registration.status, paymentStatus: registration.paymentStatus, examinationTitle: exam.shortTitle || exam.title, finalFee: registration.finalFee },
+      paymentOrder: { id: paymentOrder.id, orderRef: paymentOrder.orderRef, amount: paymentOrder.amount, paymentMode: paymentOrder.paymentMode, status: paymentOrder.status },
+      message: `Student ID ${student.studentUid} generated! Examination registration (${registration.regNumber}) is PENDING PAYMENT of ₹${authoritativeFee}. Complete & verify payment to confirm registration.`,
     });
   } catch (err) {
     console.error('School single student registration error:', err);
