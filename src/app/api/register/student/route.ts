@@ -192,10 +192,30 @@ export async function POST(req: Request) {
       });
     } else {
       const updates: Record<string, any> = {};
-      if (matchedSchool && student.schoolId !== matchedSchool.id) {
+      // Preserve existing verified school mapping — never silently unlink!
+      if (!student.schoolId && matchedSchool) {
         updates.schoolId = matchedSchool.id;
         updates.schoolName = matchedSchool.schoolName;
       }
+      // Update ONLY missing or newly provided fields — NEVER overwrite valid data with empty values!
+      if (!student.fullName && d.fullName.trim()) updates.fullName = d.fullName.trim();
+      if (!student.dateOfBirth && d.dateOfBirth) {
+        const pd = new Date(d.dateOfBirth);
+        if (!Number.isNaN(pd.getTime())) updates.dateOfBirth = pd;
+      }
+      if (!student.gender && d.gender) updates.gender = d.gender;
+      if (!student.parentName && d.parentName.trim()) updates.parentName = d.parentName.trim();
+      if (!student.parentMobile && d.parentMobile) updates.parentMobile = d.parentMobile.replace(/\D/g, '').slice(-10);
+      if (d.currentClass && d.currentClass !== student.currentClass) updates.currentClass = d.currentClass;
+      if (d.section && (!student.section || student.section === 'A')) updates.section = d.section;
+      if (!student.schoolName && d.schoolName.trim()) updates.schoolName = d.schoolName.trim();
+      if (!student.board && d.board) updates.board = d.board;
+      if (!student.schoolAddress && d.schoolAddress.trim()) updates.schoolAddress = d.schoolAddress.trim();
+      if (!student.city && d.city.trim()) updates.city = d.city.trim();
+      if (!student.district && (d.district?.trim() || d.city.trim())) updates.district = d.district?.trim() || d.city.trim();
+      if (!student.state && d.state) updates.state = d.state;
+      if (!student.pinCode && d.pinCode) updates.pinCode = d.pinCode;
+      if (!student.parentConsentGiven && d.parentConsent) updates.parentConsentGiven = true;
       if (!student.photoUrl && d.photoDataUri) {
         const photoCheck = validatePhotoDataUri(d.photoDataUri);
         if (photoCheck.valid) {
@@ -212,6 +232,24 @@ export async function POST(req: Request) {
           data: updates,
         });
       }
+    }
+
+    // Activate eligible Student Portal access safely (never override RESTRICTED/SUSPENDED/DISABLED!)
+    if (
+      user.role === 'STUDENT' &&
+      !['RESTRICTED', 'SUSPENDED', 'DISABLED'].includes(user.dashboardAccessStatus || 'ACTIVE') &&
+      (user.profileStatus !== 'COMPLETED' || user.dashboardAccessStatus !== 'ACTIVE')
+    ) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          profileStatus: 'COMPLETED',
+          dashboardAccessStatus: 'ACTIVE',
+          verificationStatus: 'NOT_REQUIRED',
+          profileCompletedAt: user.profileCompletedAt || new Date(),
+        },
+        include: { studentProfile: true },
+      });
     }
 
     // Prevent duplicate registration for same student + exam + session
@@ -367,14 +405,19 @@ export async function POST(req: Request) {
       },
     });
 
-    // Establish student session if user isn't logged in yet
-    if (!currentSession) {
+    // Establish or refresh student session cookie with COMPLETED + ACTIVE status!
+    if (!currentSession || currentSession.profileStatus !== 'COMPLETED' || currentSession.dashboardAccessStatus !== 'ACTIVE') {
       const token = await signSessionToken({
         userId: user.id,
         email: user.email,
         name: user.name,
         role: 'STUDENT',
+        schoolId: student.schoolId || null,
         studentId: student.id,
+        profileStatus: 'COMPLETED',
+        dashboardAccessStatus: 'ACTIVE',
+        verificationStatus: 'NOT_REQUIRED',
+        sessionVersion: user.sessionVersion,
       });
       attachSessionCookie(res, token);
     }

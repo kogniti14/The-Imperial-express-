@@ -79,7 +79,7 @@ function StudentRegisterInner() {
     fullName: '',
     photoDataUri: '',
     dateOfBirth: '',
-    gender: 'Male',
+    gender: '',
     parentName: '',
     parentMobile: '',
     email: '',
@@ -100,6 +100,15 @@ function StudentRegisterInner() {
     examinationId: initialExamId,
     couponCode: '',
   });
+  const [prefillInfo, setPrefillInfo] = useState<{
+    authenticated: boolean;
+    studentUid: string | null;
+    prefilledCount: number;
+    schoolLocked: boolean;
+    hasExistingPassword: boolean;
+    existingRegNumber: string | null;
+  } | null>(null);
+  const [prefillLoading, setPrefillLoading] = useState(true);
 
   const [couponState, setCouponState] = useState<{ valid?: boolean; code?: string; discountAmount: number; message?: string } | null>(null);
   const [schoolQuery, setSchoolQuery] = useState('');
@@ -117,10 +126,60 @@ function StudentRegisterInner() {
         const list = d.examinations || [];
         setExams(list);
         if (!initialExamId && list[0]) {
-          setForm((f) => ({ ...f, examinationId: list[0].id }));
+          setForm((f) => (f.examinationId ? f : { ...f, examinationId: list[0].id }));
         }
       })
       .finally(() => setLoadingExams(false));
+  }, [initialExamId]);
+
+  // Automatic DB prefill for logged-in students (never asks for already-saved data!)
+  useEffect(() => {
+    fetch('/api/student/registration-prefill', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { authenticated: false }))
+      .then((json) => {
+        if (!json?.authenticated || !json?.data) return;
+        const p = json.data;
+        setPrefillInfo({
+          authenticated: true,
+          studentUid: p.studentUid || null,
+          prefilledCount: Number(json.prefilledCount || 0),
+          schoolLocked: Boolean(p.schoolLocked),
+          hasExistingPassword: Boolean(p.hasExistingPassword),
+          existingRegNumber: p.existingRegistration?.regNumber || null,
+        });
+        setForm((prev) => ({
+          ...prev,
+          fullName: p.fullName || prev.fullName,
+          photoDataUri: p.photoDataUri || prev.photoDataUri,
+          dateOfBirth: p.dateOfBirth || prev.dateOfBirth,
+          gender: p.gender || prev.gender,
+          parentName: p.parentName || prev.parentName,
+          parentMobile: p.parentMobile || prev.parentMobile,
+          email: p.email || prev.email,
+          parentConsent: Boolean(p.parentConsent),
+          currentClass: p.currentClass || prev.currentClass,
+          section: p.section || prev.section,
+          academicSession: p.academicSession || prev.academicSession,
+          schoolId: p.schoolId || prev.schoolId,
+          schoolCode: p.schoolCode || prev.schoolCode,
+          schoolName: p.schoolName || prev.schoolName,
+          board: p.board || prev.board,
+          schoolAddress: p.schoolAddress || prev.schoolAddress,
+          city: p.city || prev.city,
+          district: p.district || prev.district,
+          state: p.state || prev.state,
+          pinCode: p.pinCode || prev.pinCode,
+          examinationId: initialExamId || p.examinationId || prev.examinationId,
+        }));
+        if (p.guardianRelationship) setGuardianRelationship(p.guardianRelationship);
+        if (p.promotionalPermission) setPromotionalPermission(Boolean(p.promotionalPermission));
+        if (p.policyAccepted) setPolicyAccepted(true);
+        if (p.schoolName) {
+          setSchoolQuery(p.schoolCode ? `${p.schoolName} (${p.schoolCode})` : p.schoolName);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setPrefillLoading(false));
   }, [initialExamId]);
 
   useEffect(() => {
@@ -191,6 +250,10 @@ function StudentRegisterInner() {
     setError(null);
     setStepAttempted((a) => ({ ...a, [step]: true }));
     const stepMissing = allRequirements.filter((r) => r.step === step && !r.valid);
+    if (step === 0 && !form.gender) {
+      setError('Please select the student gender.');
+      return false;
+    }
     if (step === 0 && form.password && form.password.length < 6) {
       setError('Password must be at least 6 characters.');
       scrollToFieldById('stu-password');
@@ -298,6 +361,21 @@ function StudentRegisterInner() {
             ))}
           </div>
 
+          {prefillInfo?.authenticated && !prefillLoading && (
+            <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 flex items-start gap-3 text-xs text-emerald-900">
+              <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-sm text-emerald-950">
+                  Welcome back{form.fullName ? `, ${form.fullName}` : ''}! Your existing details have been automatically loaded.
+                </div>
+                <p className="mt-0.5">
+                  {prefillInfo.studentUid && <>Student ID: <b className="font-mono">{prefillInfo.studentUid}</b> • </>}
+                  <b>{prefillInfo.prefilledCount}/13</b> saved requirements were automatically prefilled from your account. Please complete only any missing or unchecked fields.
+                </p>
+              </div>
+            </div>
+          )}
+
           {step < 4 && (
             <FormCompletionBar
               title="Student Registration Completion"
@@ -355,7 +433,7 @@ function StudentRegisterInner() {
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">Date of Birth is required.</p>
                     )}
                   </div>
-                  <div><label className="label">Gender *</label><select className="input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}><option>Male</option><option>Female</option><option>Other</option><option>Prefer not to say</option></select></div>
+                  <div><label className="label">Gender *</label><select className="input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}><option value="">Select Gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="Prefer not to say">Prefer not to say</option></select></div>
                   <div>
                     <label htmlFor="stu-parentName" className="label">Parent / Guardian Name *</label>
                     <input
@@ -418,10 +496,12 @@ function StudentRegisterInner() {
                       <p className="mt-1.5 text-[11px] font-semibold text-rose-700">Please upload the student&apos;s passport-size photograph.</p>
                     )}
                   </div>
-                  <div className="sm:col-span-2">
-                    <label htmlFor="stu-password" className="label">Create Student Dashboard Password (Optional)</label>
-                    <input id="stu-password" type="password" className="input" placeholder="Min 6 chars (leave blank for default IE@last6digits)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-                  </div>
+                  {!prefillInfo?.hasExistingPassword && (
+                    <div className="sm:col-span-2">
+                      <label htmlFor="stu-password" className="label">Create Student Dashboard Password (Optional)</label>
+                      <input id="stu-password" type="password" className="input" placeholder="Min 6 chars (leave blank for default IE@last6digits)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                    </div>
+                  )}
                 </div>
                 <label
                   id="stu-guardianConsent"
@@ -450,7 +530,7 @@ function StudentRegisterInner() {
                     <label className="text-xs font-bold uppercase tracking-wider text-imperial-900">
                       Search Registered School (by School Code or Name)
                     </label>
-                    {form.schoolId && (
+                    {form.schoolId && !prefillInfo?.schoolLocked && (
                       <button
                         type="button"
                         onClick={() => {
@@ -790,8 +870,8 @@ function StudentRegisterInner() {
                 </div>
                 <div>
                   <span className="badge-emerald mb-2">PAYMENT VERIFIED &amp; REGISTRATION CONFIRMED</span>
-                  <h2 className="font-serif text-3xl font-bold text-imperial-950">Welcome, {confirmed.studentName}!</h2>
-                  <p className="text-sm text-imperial-600 mt-1">Your official enrolment receipt and student dashboard access are ready.</p>
+                  <h2 className="font-serif text-3xl font-bold text-imperial-950">Student Registration Successfully Completed!</h2>
+                  <p className="text-sm text-imperial-600 mt-1">Your registration details have been saved successfully. Welcome to THE IMPERIAL EXPRESS Student Portal.</p>
                 </div>
 
                 <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-left rounded-xl bg-ivory-100 border border-gold-300 p-5 text-sm">
