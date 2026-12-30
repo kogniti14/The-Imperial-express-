@@ -6,7 +6,8 @@ import { validatePhotoDataUri } from '@/lib/student-photo';
 import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
 import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
-import { generateRegNumber, generateStudentUid, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
+import { generateRegNumber, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
+import { generateUniqueStudentUid } from '@/lib/student-id';
 
 const schema = z.object({
   // Step 1: Personal
@@ -156,12 +157,7 @@ export async function POST(req: Request) {
       }
 
       // Guaranteed-unique automatic Student ID
-      let studentUid = generateStudentUid();
-      for (let i = 0; i < 10; i++) {
-        const exists = await prisma.studentProfile.findUnique({ where: { studentUid } });
-        if (!exists) break;
-        studentUid = generateStudentUid();
-      }
+      const studentUid = await generateUniqueStudentUid();
       const now = new Date();
       student = await prisma.studentProfile.create({
         data: {

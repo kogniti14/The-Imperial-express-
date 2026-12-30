@@ -1,13 +1,168 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAuth, hashPassword, writeAuditLog } from '@/lib/auth';
+import { requireAuth, hashPassword, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { parseSpreadsheetBuffer, buildXlsxBuffer } from '@/lib/excel';
-import { generateOrderRef, generateRegNumber, generateStudentUid, randomToken } from '@/lib/utils';
+import { buildMultiSheetXlsx } from '@/lib/xlsx-builder';
+import { generateOrderRef, generateRegNumber, randomToken } from '@/lib/utils';
 import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
+import {
+  buildPlaceholderStudentEmail,
+  createStudentProfileWithAutoId,
+  findDuplicateStudent,
+  generateUniqueStudentUid,
+  isValidIndianMobile10,
+  normalizeClassLevel,
+  normalizeGender,
+  normalizeIndianMobile,
+  normalizeStudentName,
+  parseStrictDob,
+} from '@/lib/student-id';
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_ROWS_PER_BATCH = 500;
+
+export interface BulkClassifiedRow {
+  rowNumber: number;
+  category: 'VALID' | 'ERROR' | 'DUPLICATE' | 'INCOMPLETE';
+  fullName: string;
+  dateOfBirth: string;
+  gender: string;
+  parentName: string;
+  parentMobile: string;
+  email: string;
+  currentClass: string;
+  section: string;
+  academicSession: string;
+  residentialAddress: string;
+  errors: Array<{ column: string; message: string }>;
+  existingStudentUid?: string;
+}
+
+function pickField(r: Record<string, string>, keys: string[]): string {
+  for (const k of keys) {
+    if (r[k] !== undefined && String(r[k]).trim() !== '') return String(r[k]).trim();
+  }
+  return '';
+}
+
+async function classifyRows(
+  rawRows: Array<Record<string, string>>,
+  schoolId: string,
+  defaultSession: string
+): Promise<BulkClassifiedRow[]> {
+  const seenKeys = new Set<string>();
+  const seenEmails = new Set<string>();
+  const classified: BulkClassifiedRow[] = [];
+
+  for (let i = 0; i < rawRows.length; i++) {
+    const r = rawRows[i];
+    const rowNumber = i + 2; // Excel row index (1-based header row = 1)
+    // STRICT RULE: Explicitly ignore any manual student_id / student_uid column!
+    const fullName = pickField(r, ['full_name', 'student_name', 'name']);
+    const dobRaw = pickField(r, ['date_of_birth', 'dob', 'birth_date']);
+    const genderRaw = pickField(r, ['gender', 'sex']);
+    const parentName = pickField(r, ['parent_name', 'guardian_name', 'parent_guardian_name', 'father_name']);
+    const mobileRaw = pickField(r, ['parent_mobile', 'mobile', 'phone', 'guardian_mobile', 'parent_phone']);
+    const emailRaw = pickField(r, ['email', 'student_email', 'parent_email']).toLowerCase();
+    const classRaw = pickField(r, ['current_class', 'class', 'grade']);
+    const section = pickField(r, ['section']) || 'A';
+    const academicSession = pickField(r, ['academic_session', 'session']) || defaultSession;
+    const residentialAddress = pickField(r, ['residential_address', 'address']);
+
+    const missing: Array<{ column: string; message: string }> = [];
+    const invalid: Array<{ column: string; message: string }> = [];
+
+    if (!fullName) missing.push({ column: 'full_name', message: 'Student Full Name is required.' });
+    else if (fullName.length < 2) invalid.push({ column: 'full_name', message: 'Must be at least 2 characters.' });
+
+    const parsedDob = parseStrictDob(dobRaw);
+    if (!dobRaw) missing.push({ column: 'date_of_birth', message: 'Date of Birth is required (YYYY-MM-DD).' });
+    else if (!parsedDob) invalid.push({ column: 'date_of_birth', message: `Invalid date "${dobRaw}". Use YYYY-MM-DD.` });
+
+    const normGender = normalizeGender(genderRaw);
+    if (!genderRaw) missing.push({ column: 'gender', message: 'Gender is required (Male/Female/Other).' });
+    else if (!normGender) invalid.push({ column: 'gender', message: `Invalid gender "${genderRaw}". Use Male, Female, or Other.` });
+
+    if (!parentName) missing.push({ column: 'parent_name', message: 'Parent / Guardian Name is required.' });
+
+    const normMobile = normalizeIndianMobile(mobileRaw);
+    if (!mobileRaw) missing.push({ column: 'parent_mobile', message: 'Parent Mobile Number is required.' });
+    else if (!isValidIndianMobile10(mobileRaw)) {
+      invalid.push({ column: 'parent_mobile', message: `Invalid 10-digit Indian mobile "${mobileRaw}".` });
+    }
+
+    if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+      invalid.push({ column: 'email', message: `Invalid email format "${emailRaw}".` });
+    }
+
+    const normClass = normalizeClassLevel(classRaw);
+    if (!classRaw) missing.push({ column: 'current_class', message: 'Class is required (3 to 12).' });
+    else if (!normClass) invalid.push({ column: 'current_class', message: `Invalid class "${classRaw}". Allowed: 3 to 12.` });
+
+    let category: BulkClassifiedRow['category'] = 'VALID';
+    const errors = [...missing, ...invalid];
+    let existingStudentUid: string | undefined;
+
+    if (missing.length > 0) {
+      category = 'INCOMPLETE';
+    } else if (invalid.length > 0) {
+      category = 'ERROR';
+    } else {
+      // Check in-file duplicates first
+      const key = `${normalizeStudentName(fullName)}|${normMobile}`;
+      if (seenKeys.has(key) || (emailRaw && seenEmails.has(emailRaw))) {
+        category = 'DUPLICATE';
+        errors.push({
+          column: seenKeys.has(key) ? 'full_name' : 'email',
+          message: 'Duplicate row inside uploaded spreadsheet.',
+        });
+      } else {
+        seenKeys.add(key);
+        if (emailRaw) seenEmails.add(emailRaw);
+
+        // Check existing database duplicates
+        const dbDup = await findDuplicateStudent({
+          schoolId,
+          fullName,
+          parentMobile: normMobile,
+          email: emailRaw || null,
+        });
+        if (dbDup) {
+          category = 'DUPLICATE';
+          existingStudentUid = dbDup.student.studentUid;
+          errors.push({ column: 'full_name', message: dbDup.reason });
+        }
+      }
+    }
+
+    classified.push({
+      rowNumber,
+      category,
+      fullName,
+      dateOfBirth: parsedDob ? parsedDob.toISOString().slice(0, 10) : dobRaw,
+      gender: normGender || genderRaw,
+      parentName,
+      parentMobile: normMobile || mobileRaw,
+      email: emailRaw,
+      currentClass: normClass || classRaw,
+      section: section.slice(0, 10),
+      academicSession,
+      residentialAddress: residentialAddress.slice(0, 300),
+      errors,
+      existingStudentUid,
+    });
+  }
+
+  return classified;
+}
 
 export async function POST(req: Request) {
   const { session, errorResponse } = await requireAuth(['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN']);
   if (errorResponse) return errorResponse;
+
+  const ip = getClientIp(req);
+  const ua = getUserAgent(req);
 
   const bulkSetting = await prisma.systemSetting.findUnique({ where: { key: 'allow_school_bulk_registration' } });
   if (bulkSetting?.value === 'false') {
@@ -24,133 +179,234 @@ export async function POST(req: Request) {
   }
 
   try {
-    const formData = await req.formData();
-    const file = formData.get('file') as File | null;
-    const examinationId = String(formData.get('examinationId') || '');
+    const contentType = req.headers.get('content-type') || '';
 
-    if (!file || !examinationId) {
-      return NextResponse.json({ error: 'Select an examination and upload a CSV/XLSX student sheet.' }, { status: 400 });
+    // Support downloading structured Excel Import Report from JSON payload
+    if (contentType.includes('application/json')) {
+      const body = await req.json();
+      if (body.action === 'export_report') {
+        const createdRows = Array.isArray(body.created) ? body.created : [];
+        const errorRows = Array.isArray(body.errors) ? body.errors : [];
+        const dupRows = Array.isArray(body.duplicates) ? body.duplicates : [];
+        const batchRef = String(body.batchRef || 'IMPORT-REPORT').replace(/[^A-Za-z0-9-_]/g, '');
+
+        const buf = await buildMultiSheetXlsx([
+          {
+            name: 'Registered Students',
+            headers: ['Row', 'Student ID (Auto-Generated)', 'Full Name', 'Class', 'Section', 'Parent Mobile', 'Reg Number', 'Payment Status'],
+            rows: createdRows.map((c: any) => [c.rowNumber || '', c.studentUid, c.fullName, c.currentClass, c.section, c.parentMobile || '', c.regNumber || '—', c.paymentStatus || 'NOT_REGISTERED']),
+          },
+          {
+            name: 'Errors & Incomplete',
+            headers: ['Row', 'Category', 'Full Name', 'Parent Mobile', 'Error Column & Reason'],
+            rows: errorRows.map((e: any) => [e.rowNumber || '', e.category || 'ERROR', e.fullName || '', e.parentMobile || '', (e.errors || []).map((x: any) => `${x.column}: ${x.message}`).join(' | ') || e.reason || '']),
+          },
+          {
+            name: 'Duplicates',
+            headers: ['Row', 'Full Name', 'Parent Mobile', 'Existing Student ID', 'Reason'],
+            rows: dupRows.map((d: any) => [d.rowNumber || '', d.fullName || '', d.parentMobile || '', d.existingStudentUid || 'In-file duplicate', (d.errors || []).map((x: any) => x.message).join(' | ') || d.reason || '']),
+          },
+        ]);
+
+        return new NextResponse(new Uint8Array(buf), {
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': `attachment; filename="Bulk-Import-Report-${batchRef}.xlsx"`,
+          },
+        });
+      }
+      return NextResponse.json({ error: 'Unsupported JSON action.' }, { status: 400 });
     }
 
-    const exam = await prisma.examination.findUnique({ where: { id: examinationId } });
-    if (!exam) return NextResponse.json({ error: 'Selected examination not found.' }, { status: 404 });
+    const formData = await req.formData();
+    const file = formData.get('file') as File | null;
+    const examinationId = String(formData.get('examinationId') || '').trim();
+    const paymentMode: 'ONLINE' | 'CASH' = String(formData.get('paymentMode') || 'ONLINE') === 'CASH' ? 'CASH' : 'ONLINE';
+    const mode = String(formData.get('mode') || 'commit').toLowerCase(); // 'preview' | 'commit'
 
-    const regWin = await checkExaminationRegistrationOpen(exam.id);
-    if (!regWin.isOpen && session.role !== 'SUPER_ADMIN') {
-      return NextResponse.json(
-        { error: regWin.message, code: `REGISTRATION_${regWin.state}` },
-        { status: 403 }
-      );
+    if (!file) {
+      return NextResponse.json({ error: 'Upload an Excel (.xlsx) or CSV (.csv) student spreadsheet.' }, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ error: 'Uploaded file exceeds the 5 MB limit.' }, { status: 400 });
+    }
+    const lowerName = (file.name || '').toLowerCase();
+    if (!/\.(xlsx|csv|xls)$/.test(lowerName)) {
+      return NextResponse.json({ error: 'Only .xlsx and .csv files are accepted.' }, { status: 400 });
+    }
+
+    let exam = null;
+    if (examinationId) {
+      exam = await prisma.examination.findUnique({ where: { id: examinationId } });
+      if (!exam) return NextResponse.json({ error: 'Selected examination not found.' }, { status: 404 });
+      const regWin = await checkExaminationRegistrationOpen(exam.id);
+      if (!regWin.isOpen && session.role !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: regWin.message, code: `REGISTRATION_${regWin.state}` },
+          { status: 403 }
+        );
+      }
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const rows = await parseSpreadsheetBuffer(buffer);
-    if (rows.length === 0) {
+    const rawRows = await parseSpreadsheetBuffer(buffer);
+    if (rawRows.length === 0) {
       return NextResponse.json({ error: 'The uploaded spreadsheet contains no student rows.' }, { status: 400 });
     }
-    if (rows.length > 500) {
-      return NextResponse.json({ error: 'Maximum 500 students per bulk upload batch.' }, { status: 400 });
+    if (rawRows.length > MAX_ROWS_PER_BATCH) {
+      return NextResponse.json({ error: `Maximum ${MAX_ROWS_PER_BATCH} students per bulk upload batch.` }, { status: 400 });
     }
 
+    const activeSessionRow = await prisma.academicSession.findFirst({ where: { isActive: true }, orderBy: { startDate: 'desc' } });
+    const defaultSession = exam?.academicSession || activeSessionRow?.name || '2026-27';
+
+    const classified = await classifyRows(rawRows, school.id, defaultSession);
+    const validRows = classified.filter((r) => r.category === 'VALID');
+    const errorRows = classified.filter((r) => r.category === 'ERROR');
+    const incompleteRows = classified.filter((r) => r.category === 'INCOMPLETE');
+    const duplicateRows = classified.filter((r) => r.category === 'DUPLICATE');
+
+    const summary = {
+      total: classified.length,
+      valid: validRows.length,
+      errors: errorRows.length,
+      incomplete: incompleteRows.length,
+      duplicates: duplicateRows.length,
+    };
+
+    // DRY-RUN PREVIEW (writes zero database records!)
+    if (mode === 'preview') {
+      return NextResponse.json({
+        success: true,
+        mode: 'preview',
+        summary,
+        estimatedFee: exam ? validRows.length * exam.fee : 0,
+        examination: exam ? { id: exam.id, shortTitle: exam.shortTitle, title: exam.title, fee: exam.fee } : null,
+        rows: classified,
+      });
+    }
+
+    // COMMIT: Process ONLY valid non-duplicate rows with central automatic Student IDs!
     const batchRef = `BATCH-${school.schoolCode.slice(-5)}-${randomToken(5)}`;
-    const defaultPwHash = await hashPassword('Student@123');
-    const created: Array<{ name: string; regNumber: string; classLevel: string }> = [];
-    const skipped: Array<{ row: number; reason: string }> = [];
+    const created: Array<{
+      rowNumber: number;
+      studentUid: string;
+      fullName: string;
+      currentClass: string;
+      section: string;
+      parentMobile: string;
+      regNumber: string | null;
+      paymentStatus: string;
+    }> = [];
+    const failed: Array<{ rowNumber: number; fullName: string; parentMobile: string; reason: string; raw: BulkClassifiedRow }> = [];
 
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      const fullName = r.full_name || r.name || r.student_name || '';
-      const email = (r.email || r.student_email || '').toLowerCase();
-      const parentName = r.parent_name || r.guardian_name || 'Parent/Guardian';
-      const parentMobile = (r.parent_mobile || r.mobile || '').replace(/\D/g, '').slice(-10);
-      const classLevel = (r.current_class || r.class || '').replace(/[^0-9]/g, '');
-      const section = r.section || 'A';
-      const gender = r.gender || 'Prefer not to say';
-      const dob = r.date_of_birth || r.dob || '';
+    for (const row of validRows) {
+      try {
+        const parsedDob = parseStrictDob(row.dateOfBirth);
+        const randomPassword = crypto.randomBytes(32).toString('hex');
+        const preUid = await generateUniqueStudentUid();
+        const accountEmail = row.email || buildPlaceholderStudentEmail(preUid);
 
-      if (!fullName || !email || !classLevel) {
-        skipped.push({ row: i + 2, reason: 'Missing required full_name, email, or current_class.' });
-        continue;
-      }
+        let user = row.email ? await prisma.user.findUnique({ where: { email: row.email }, include: { studentProfile: true } }) : null;
+        if (!user) {
+          user = await prisma.user.create({
+            data: {
+              email: accountEmail,
+              mobile: row.parentMobile,
+              passwordHash: await hashPassword(randomPassword),
+              name: row.fullName,
+              role: 'STUDENT',
+              isActive: true,
+              emailVerified: false,
+              profileStatus: 'IN_PROGRESS',
+              dashboardAccessStatus: 'PENDING',
+              verificationStatus: 'NOT_REQUIRED',
+              selectedAccountType: 'STUDENT',
+              accessStatusReason: `Imported via school bulk batch ${batchRef}. Student portal activation requires profile completion & photo upload.`,
+            },
+            include: { studentProfile: true },
+          });
+        }
 
-      let user = await prisma.user.findUnique({ where: { email }, include: { studentProfile: true } });
-      if (!user) {
-        user = await prisma.user.create({
-          data: {
-            email,
-            mobile: parentMobile || null,
-            passwordHash: defaultPwHash,
-            name: fullName,
-            role: 'STUDENT',
-          },
-          include: { studentProfile: true },
-        });
-      }
+        if (user.studentProfile) {
+          failed.push({
+            rowNumber: row.rowNumber,
+            fullName: row.fullName,
+            parentMobile: row.parentMobile,
+            reason: `Account already linked to ${user.studentProfile.studentUid}.`,
+            raw: row,
+          });
+          continue;
+        }
 
-      let student = user.studentProfile;
-      if (!student) {
-        student = await prisma.studentProfile.create({
-          data: {
-            userId: user.id,
-            studentUid: generateStudentUid(),
-            schoolId: school.id,
-            fullName,
-            dateOfBirth: dob ? new Date(dob) : null,
-            gender,
-            parentName,
-            parentMobile: parentMobile || school.schoolContactNumber,
-            currentClass: classLevel,
-            section,
-            academicSession: exam.academicSession,
-            schoolName: school.schoolName,
-            board: school.schoolBoard,
-            schoolAddress: school.schoolAddress,
-            city: school.city,
-            district: school.district,
-            state: school.state,
-            pinCode: school.pinCode,
-            parentConsentGiven: true,
-          },
-        });
-      }
-
-      const dup = await prisma.registration.findFirst({
-        where: {
-          studentId: student.id,
-          examinationId: exam.id,
-          academicSession: exam.academicSession,
-        },
-      });
-      if (dup) {
-        skipped.push({ row: i + 2, reason: `${fullName} already registered (${dup.regNumber}).` });
-        continue;
-      }
-
-      const reg = await prisma.registration.create({
-        data: {
-          regNumber: generateRegNumber(exam.code, classLevel),
-          studentId: student.id,
-          examinationId: exam.id,
+        const student = await createStudentProfileWithAutoId({
+          userId: user.id,
           schoolId: school.id,
-          classLevel,
-          section,
-          academicSession: exam.academicSession,
-          mode: 'SCHOOL_BULK',
-          batchRef,
-          baseFee: exam.fee,
-          discountAmount: 0,
-          finalFee: exam.fee,
-          status: 'PENDING_PAYMENT',
-          paymentStatus: 'UNPAID',
-        },
-      });
+          fullName: row.fullName,
+          dateOfBirth: parsedDob,
+          gender: row.gender,
+          parentName: row.parentName,
+          parentMobile: row.parentMobile,
+          currentClass: row.currentClass,
+          section: row.section || 'A',
+          academicSession: row.academicSession || defaultSession,
+          schoolName: school.schoolName,
+          board: school.schoolBoard,
+          schoolAddress: row.residentialAddress || school.schoolAddress,
+          city: school.city,
+          district: school.district,
+          state: school.state,
+          pinCode: school.pinCode,
+          parentConsentGiven: true,
+        });
 
-      created.push({ name: fullName, regNumber: reg.regNumber, classLevel });
+        let regNumber: string | null = null;
+        if (exam) {
+          const reg = await prisma.registration.create({
+            data: {
+              regNumber: generateRegNumber(exam.code, row.currentClass),
+              studentId: student.id,
+              examinationId: exam.id,
+              schoolId: school.id,
+              classLevel: row.currentClass,
+              section: row.section || 'A',
+              academicSession: exam.academicSession,
+              mode: 'SCHOOL_BULK',
+              batchRef,
+              baseFee: exam.fee,
+              discountAmount: 0,
+              finalFee: exam.fee,
+              status: 'PENDING_PAYMENT',
+              paymentStatus: 'UNPAID',
+            },
+          });
+          regNumber = reg.regNumber;
+        }
+
+        created.push({
+          rowNumber: row.rowNumber,
+          studentUid: student.studentUid,
+          fullName: student.fullName,
+          currentClass: student.currentClass,
+          section: student.section || 'A',
+          parentMobile: student.parentMobile,
+          regNumber,
+          paymentStatus: exam ? 'UNPAID' : 'NOT_REGISTERED',
+        });
+      } catch (rowErr) {
+        failed.push({
+          rowNumber: row.rowNumber,
+          fullName: row.fullName,
+          parentMobile: row.parentMobile,
+          reason: rowErr instanceof Error ? rowErr.message.split('\n')[0] : 'Database write error',
+          raw: row,
+        });
+      }
     }
 
+    // Never auto-mark bulk uploads as PAID! Always create pending consolidated payment order when exam selected.
     let paymentOrder = null;
-    if (created.length > 0) {
-      const totalAmount = created.length * exam.fee;
+    if (exam && created.length > 0) {
       paymentOrder = await prisma.payment.create({
         data: {
           orderRef: generateOrderRef(),
@@ -159,10 +415,10 @@ export async function POST(req: Request) {
           batchRef,
           payerName: school.schoolName,
           payerEmail: school.schoolEmail,
-          amount: totalAmount,
+          amount: created.length * exam.fee,
           currency: 'INR',
-          gateway: process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
-          paymentMode: 'ONLINE',
+          gateway: paymentMode === 'CASH' ? 'CASH' : process.env.RAZORPAY_KEY_ID ? 'RAZORPAY' : 'SANDBOX',
+          paymentMode,
           registrationSource: 'SCHOOL_BULK',
           status: 'CREATED',
         },
@@ -173,16 +429,42 @@ export async function POST(req: Request) {
       userId: session.userId,
       action: 'SCHOOL_BULK_REGISTRATION',
       entity: 'Registration',
-      details: { batchRef, schoolCode: school.schoolCode, createdCount: created.length, skippedCount: skipped.length },
+      details: {
+        batchRef,
+        schoolId: school.id,
+        schoolCode: school.schoolCode,
+        fileName: file.name,
+        total: classified.length,
+        createdCount: created.length,
+        failedCount: failed.length,
+        duplicateCount: duplicateRows.length,
+        invalidCount: errorRows.length + incompleteRows.length,
+        examinationId: exam?.id || null,
+        paymentMode: exam ? paymentMode : null,
+      },
+      status: 'SUCCESS',
+      ipAddress: ip,
+      userAgent: ua,
     });
 
     return NextResponse.json({
       success: true,
+      mode: 'commit',
       batchRef,
       createdCount: created.length,
-      skippedCount: skipped.length,
+      skippedCount: duplicateRows.length + errorRows.length + incompleteRows.length + failed.length,
+      summary: {
+        total: classified.length,
+        created: created.length,
+        failed: failed.length,
+        duplicates: duplicateRows.length,
+        errors: errorRows.length,
+        incomplete: incompleteRows.length,
+      },
       created,
-      skipped,
+      failed,
+      duplicates: duplicateRows,
+      invalid: [...errorRows, ...incompleteRows],
       paymentOrder,
     });
   } catch (err) {
@@ -191,9 +473,20 @@ export async function POST(req: Request) {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const { session, errorResponse } = await requireAuth(['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN']);
   if (errorResponse) return errorResponse;
+
+  const sp = new URL(req.url).searchParams;
+  if (sp.get('view') === 'batches' && ['SUPER_ADMIN', 'ADMIN'].includes(session.role)) {
+    const logs = await prisma.auditLog.findMany({
+      where: { action: 'SCHOOL_BULK_REGISTRATION' },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return NextResponse.json({ batches: logs });
+  }
+
   const school = session.schoolId
     ? await prisma.school.findUnique({ where: { id: session.schoolId } })
     : await prisma.school.findFirst({ where: { userId: session.userId } });
@@ -204,14 +497,30 @@ export async function GET() {
 
   const students = await prisma.studentProfile.findMany({
     where: { schoolId: school.id },
-    include: { user: { select: { email: true } } },
+    include: {
+      user: { select: { email: true, profileStatus: true, dashboardAccessStatus: true } },
+      registrations: { select: { regNumber: true, mode: true, batchRef: true, status: true, paymentStatus: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+    },
     orderBy: [{ currentClass: 'asc' }, { fullName: 'asc' }],
   });
 
   const buf = await buildXlsxBuffer(
     'School Students',
-    ['Student UID', 'Full Name', 'Email', 'Class', 'Section', 'Parent Name', 'Parent Mobile'],
-    students.map((s) => [s.studentUid, s.fullName, s.user.email, s.currentClass, s.section, s.parentName, s.parentMobile])
+    ['Student ID', 'Full Name', 'Email', 'Class', 'Section', 'Parent Name', 'Parent Mobile', 'Session', 'Profile Status', 'Latest Reg No', 'Mode', 'Payment Status'],
+    students.map((s) => [
+      s.studentUid,
+      s.fullName,
+      s.user.email.endsWith('@student.theimperialexpress.com') ? '' : s.user.email,
+      s.currentClass,
+      s.section,
+      s.parentName,
+      s.parentMobile,
+      s.academicSession,
+      s.user.profileStatus,
+      s.registrations[0]?.regNumber || '',
+      s.registrations[0]?.mode || '',
+      s.registrations[0]?.paymentStatus || 'UNPAID',
+    ])
   );
   return new NextResponse(new Uint8Array(buf), {
     headers: {

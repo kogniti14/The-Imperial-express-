@@ -12,6 +12,7 @@ import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
 import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 import { SchoolDailyReportsPanel } from '@/components/school/SchoolDailyReportsPanel';
+import { SchoolStudentManagementPanel } from '@/components/school/SchoolStudentManagementPanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -211,35 +212,11 @@ export default function SchoolDashboardPage() {
       )}
 
       {tab === 'bulk' && (
-        <div className="space-y-6 max-w-3xl">
-          <form onSubmit={handleBulkUpload} className="card space-y-5">
-            <div className="flex flex-wrap justify-between items-center gap-3">
-              <h2 className="font-serif text-2xl font-bold text-imperial-950">Upload Student Roster (XLSX / CSV)</h2>
-              <a href="/api/school/bulk-template" className="btn-outline py-1.5 px-3 text-xs"><Download className="h-4 w-4" /> Excel Template</a>
-            </div>
-            <div>
-              <label className="label">Select Examination</label>
-              <select className="input" value={bulkExamId} onChange={(e) => setBulkExamId(e.target.value)}>
-                {examinations.map((ex: any) => <option key={ex.id} value={ex.id}>{ex.shortTitle} – {ex.title} ({formatCurrency(ex.fee)}/student)</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label">Upload Filled Excel / CSV File</label>
-              <input required type="file" accept=".xlsx,.xls,.csv" onChange={(e) => setBulkFile(e.target.files?.[0] || null)} className="input" />
-            </div>
-            <button type="submit" disabled={uploading} className="btn-gold"><Upload className="h-4 w-4" /> {uploading ? 'Processing Spreadsheet…' : 'Register Students in Bulk'}</button>
-          </form>
-
-          {bulkResult?.paymentOrder && (
-            <div className="card border-2 border-gold-400 bg-gold-50/40 space-y-3">
-              <h3 className="font-serif text-xl font-bold text-imperial-950">Batch Created: {bulkResult.batchRef}</h3>
-              <div className="text-sm">Registered: <b>{bulkResult.createdCount}</b> • Skipped: <b>{bulkResult.skippedCount}</b> • Total Payable: <b>{formatCurrency(bulkResult.paymentOrder.amount)}</b></div>
-              <button onClick={() => settleBatchPayment(bulkResult.paymentOrder.orderRef)} className="btn-primary text-xs">
-                Verify &amp; Pay Consolidated Batch ({formatCurrency(bulkResult.paymentOrder.amount)})
-              </button>
-            </div>
-          )}
-        </div>
+        <SchoolStudentManagementPanel
+          initialMode="bulk"
+          onChanged={load}
+          onSettlePayment={settleBatchPayment}
+        />
       )}
 
       {tab === 'teachers' && (
@@ -318,19 +295,11 @@ export default function SchoolDashboardPage() {
       )}
 
       {tab === 'students' && (
-        <div className="space-y-4">
-          <div className="flex justify-end"><a href="/api/school/bulk-register" className="btn-outline text-xs"><Download className="h-4 w-4" /> Export Student List (.xlsx)</a></div>
-          <div className="card overflow-x-auto p-0">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Student UID</th><th className="px-4 py-3">Name</th><th className="px-4 py-3">Class</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Parent Mobile</th></tr></thead>
-              <tbody className="divide-y divide-ivory-200">
-                {students.map((s: any) => (
-                  <tr key={s.id}><td className="px-4 py-3 font-mono text-xs">{s.studentUid}</td><td className="px-4 py-3 font-semibold">{s.fullName}</td><td className="px-4 py-3">Class {s.currentClass}-{s.section}</td><td className="px-4 py-3 text-xs">{s.user.email}</td><td className="px-4 py-3 text-xs">{s.parentMobile}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <SchoolStudentManagementPanel
+          initialMode="list"
+          onChanged={load}
+          onSettlePayment={settleBatchPayment}
+        />
       )}
 
       {tab === 'profile' && (

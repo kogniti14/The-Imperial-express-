@@ -13,6 +13,7 @@ import {
   type UserRole,
 } from '@/lib/auth';
 import { validatePhotoDataUri } from '@/lib/student-photo';
+import { generateUniqueStudentUid } from '@/lib/student-id';
 import {
   decodeBinaryDataUri,
   isValidUdiseCode,
@@ -342,7 +343,7 @@ export async function POST(req: Request) {
       }
 
       const normMobile = normalizeMobile(parentMobileRaw);
-      const studentUid = dbUser.studentProfile?.studentUid || `IE-STU-${year}-${crypto.randomInt(100000, 999999)}`;
+      const studentUid = dbUser.studentProfile?.studentUid || (await generateUniqueStudentUid());
       const parsedDob = dobRaw ? new Date(dobRaw) : null;
 
       const savedProfile = dbUser.studentProfile

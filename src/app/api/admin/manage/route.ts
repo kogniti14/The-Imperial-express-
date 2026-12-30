@@ -29,8 +29,9 @@ export async function GET(req: Request) {
       case 'students': {
         const list = await prisma.studentProfile.findMany({
           include: {
-            user: { select: { email: true, mobile: true, isActive: true } },
+            user: { select: { email: true, mobile: true, isActive: true, profileStatus: true } },
             school: { select: { schoolName: true, schoolCode: true } },
+            registrations: { select: { mode: true, batchRef: true, paymentStatus: true }, orderBy: { createdAt: 'desc' }, take: 1 },
             _count: { select: { registrations: true, results: true } },
           },
           orderBy: { createdAt: 'desc' },
