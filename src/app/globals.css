@@ -113,8 +113,28 @@
 }
 
 .marquee-container:hover .marquee-track,
-.marquee-container:hover .marquee-track-slow {
+.marquee-container:hover .marquee-track-slow,
+.marquee-container:hover .partner-marquee-track {
   animation-play-state: paused;
+}
+
+.partner-marquee-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  animation: marqueeScroll 30s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track,
+  .marquee-track-slow,
+  .partner-marquee-track {
+    animation: none !important;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: auto;
+  }
 }
 
 /* Custom subtle scrollbars */

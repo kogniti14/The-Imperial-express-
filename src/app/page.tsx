@@ -12,6 +12,7 @@ import { FaqAccordion } from '@/components/FaqAccordion';
 import { formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { getSiteConfig } from '@/lib/site-config';
 import { AdSenseSlot } from '@/components/AdSenseSlot';
+import { PartnersMarquee } from '@/components/PartnersMarquee';
 import { OFFICIAL_FAQS, HOMEPAGE_FEATURED_FAQ_IDS, getFaqPlainText } from '@/lib/official-faqs';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +25,7 @@ export default async function HomePage() {
   let faqs: any[] = [];
   let resources: any[] = [];
   let latestResults: any[] = [];
+  let industryPartners: any[] = [];
   let studentCount = 0;
   let schoolCount = 0;
   let certCount = 0;
@@ -38,6 +40,7 @@ export default async function HomePage() {
       faqs,
       resources,
       latestResults,
+      industryPartners,
       studentCount,
       schoolCount,
       certCount,
@@ -53,6 +56,11 @@ export default async function HomePage() {
         include: { student: { select: { fullName: true, schoolName: true } }, examination: { select: { shortTitle: true } } },
         orderBy: [{ percentage: 'desc' }],
         take: 5,
+      }),
+      prisma.industryPartner.findMany({
+        where: { status: 'PUBLISHED', enabled: true, showOnHomepage: true },
+        select: { id: true, name: true, category: true, logoVersion: true, websiteUrl: true, description: true },
+        orderBy: [{ displayOrder: 'asc' }, { publishedAt: 'desc' }, { createdAt: 'asc' }],
       }),
       prisma.studentProfile.count(),
       prisma.school.count({ where: { status: 'APPROVED' } }),
@@ -573,6 +581,18 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* 13B. OUR INDUSTRY PARTNERS & COLLABORATORS (DYNAMIC — SUPER ADMIN CONTROLLED) */}
+      <PartnersMarquee
+        partners={industryPartners.map((p) => ({
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          logoUrl: `/api/partners/${p.id}/logo?v=${p.logoVersion}`,
+          websiteUrl: p.websiteUrl,
+          description: p.description,
+        }))}
+      />
 
       {/* 14. FAQ */}
       <section className="py-16">

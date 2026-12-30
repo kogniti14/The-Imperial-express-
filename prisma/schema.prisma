@@ -1549,3 +1549,31 @@ model RecycleBinItem {
   @@index([entityType, entityId])
   @@index([restoredAt, deletedAt])
 }
+
+model IndustryPartner {
+  id             String    @id @default(cuid())
+  partnerCode    String    @unique
+  name           String
+  category       String    @default("INDUSTRY_PARTNER") // INDUSTRY_PARTNER | INSTITUTIONAL_PARTNER | STRATEGIC_PARTNER | KNOWLEDGE_PARTNER | ACADEMIC_COLLABORATOR | TECHNOLOGY_PARTNER | SUPPORTING_ORGANISATION | OTHER_COLLABORATOR
+  logoData       String    // Validated persistent base64 data URI
+  logoDarkData   String?   // Optional dark-mode variant
+  logoMimeType   String    @default("image/png")
+  logoVersion    Int       @default(1)
+  websiteUrl     String?
+  description    String?
+  displayOrder   Int       @default(0)
+  status         String    @default("DRAFT") // DRAFT | PUBLISHED | UNPUBLISHED | ARCHIVED
+  enabled        Boolean   @default(true)
+  showOnHomepage Boolean   @default(true)
+  createdById    String?
+  createdByName  String?
+  updatedById    String?
+  updatedByName  String?
+  publishedAt    DateTime?
+  archivedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, enabled, showOnHomepage, displayOrder])
+  @@index([category])
+}

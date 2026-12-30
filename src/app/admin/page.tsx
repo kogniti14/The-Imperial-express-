@@ -34,6 +34,7 @@ import { AdminDailyBackupsPanel } from '@/components/admin/AdminDailyBackupsPane
 import { AdminGlobalControlPanel } from '@/components/admin/AdminGlobalControlPanel';
 import { AdminGlobalSearch } from '@/components/admin/AdminGlobalSearch';
 import { AdminUniversalManager } from '@/components/admin/AdminUniversalManager';
+import { AdminPartnersPanel } from '@/components/admin/AdminPartnersPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -115,7 +116,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control' || t === 'partners') {
         setEntityTab(t);
         return;
       }
@@ -174,6 +175,7 @@ export default function AdminDashboardPage() {
         ]
       : []),
     { id: 'gallery', label: 'Gallery', icon: ImageIcon },
+    ...(isSuperAdmin ? [{ id: 'partners', label: 'Partners & Collaborators', icon: Building2 }] : []),
     { id: 'faqs', label: 'FAQs', icon: HelpCircle },
     { id: 'enquiries', label: 'Contact Enquiries', icon: MessageSquare, badge: a.newEnquiries || undefined },
     { id: 'tickets', label: 'Support Tickets', icon: LifeBuoy, badge: a.openTickets || undefined },
@@ -221,6 +223,11 @@ export default function AdminDashboardPage() {
       {/* 0.02 DAILY 9 PM IST REPORTS & DATA BACKUP MANAGEMENT (SUPER ADMIN ONLY) */}
       {tab === 'daily-backups' && overview?.role === 'SUPER_ADMIN' && (
         <AdminDailyBackupsPanel notify={notify} />
+      )}
+
+      {/* 0.03 INDUSTRY PARTNERS & COLLABORATORS MANAGEMENT (SUPER ADMIN ONLY) */}
+      {tab === 'partners' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminPartnersPanel notify={notify} />
       )}
 
       {/* 0.1 WEBSITE MAINTENANCE MODE (SUPER ADMIN ONLY) */}

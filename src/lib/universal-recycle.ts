@@ -243,6 +243,27 @@ export async function restoreUniversalRecycleItem(item: {
       });
       delete archiveMap[flagKey('questions', item.entityId)];
       delete disabledMap[flagKey('questions', item.entityId)];
+    } else if (item.entityType === 'IndustryPartner') {
+      await prisma.industryPartner.upsert({
+        where: { id: item.entityId },
+        update: { status: 'DRAFT', enabled: false },
+        create: {
+          id: item.entityId,
+          partnerCode: snap.partnerCode || `IE-PRT-${Date.now().toString(36).toUpperCase()}`,
+          name: snap.name || 'Restored Partner',
+          category: snap.category || 'INDUSTRY_PARTNER',
+          logoData: snap.logoData || '',
+          logoDarkData: snap.logoDarkData || null,
+          logoMimeType: snap.logoMimeType || 'image/png',
+          logoVersion: Number(snap.logoVersion || 1),
+          websiteUrl: snap.websiteUrl || null,
+          description: snap.description || null,
+          displayOrder: Number(snap.displayOrder || 0),
+          status: 'DRAFT',
+          enabled: false,
+          showOnHomepage: Boolean(snap.showOnHomepage ?? true),
+        },
+      });
     } else {
       return { ok: false, error: `Unsupported entity type: ${item.entityType}` };
     }
