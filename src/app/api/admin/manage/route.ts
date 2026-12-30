@@ -282,7 +282,13 @@ export async function POST(req: Request) {
       if (action === 'approve') {
         await prisma.user.update({
           where: { id: school.userId },
-          data: { profileStatus: 'COMPLETED', profileCompletedAt: new Date() },
+          data: {
+            profileStatus: 'COMPLETED',
+            dashboardAccessStatus: 'ACTIVE',
+            verificationStatus: 'VERIFIED',
+            accessStatusReason: null,
+            profileCompletedAt: new Date(),
+          },
         }).catch(() => {});
         await sendEmailNotification({
           to: school.schoolEmail,

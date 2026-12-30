@@ -169,6 +169,8 @@ export async function completeGoogleSignIn(params: {
         authProvider: 'GOOGLE',
         avatarUrl: profile.picture,
         profileStatus: 'NOT_STARTED',
+        dashboardAccessStatus: 'PENDING',
+        verificationStatus: portalHint === 'SCHOOL' ? 'PENDING' : 'NOT_REQUIRED',
         selectedAccountType: portalHint,
         lastLoginAt: new Date(),
         lastActivityAt: new Date(),
@@ -202,6 +204,14 @@ export async function completeGoogleSignIn(params: {
 
   const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role);
   const effectiveProfileStatus = isStaff ? 'COMPLETED' : ((user.profileStatus || 'COMPLETED') as ProfileStatus);
+  const effectiveAccessStatus = isStaff
+    ? 'ACTIVE'
+    : effectiveProfileStatus !== 'COMPLETED'
+    ? 'PENDING'
+    : user.role === 'SCHOOL_COORDINATOR' && user.school && user.school.status !== 'APPROVED'
+    ? 'PENDING'
+    : ((user.dashboardAccessStatus || 'ACTIVE') as import('@/lib/auth').DashboardAccessStatus);
+  const effectiveVerificationStatus = (user.verificationStatus || 'NOT_REQUIRED') as import('@/lib/auth').VerificationStatus;
 
   const token = await signSessionToken(
     {
@@ -212,6 +222,8 @@ export async function completeGoogleSignIn(params: {
       schoolId: user.school?.id || null,
       studentId: user.studentProfile?.id || null,
       profileStatus: effectiveProfileStatus,
+      dashboardAccessStatus: effectiveAccessStatus,
+      verificationStatus: effectiveVerificationStatus,
       sessionVersion: user.sessionVersion,
     },
     SESSION_TTL_JWT
@@ -224,19 +236,13 @@ export async function completeGoogleSignIn(params: {
     action: 'LOGIN',
     entity: 'User',
     entityId: user.id,
-    details: { method, role: user.role, isNewAccount, profileStatus: effectiveProfileStatus },
+    details: { method, role: user.role, isNewAccount, profileStatus: effectiveProfileStatus, dashboardAccessStatus: effectiveAccessStatus },
     status: 'SUCCESS',
     ipAddress: ip,
     userAgent: ua,
   });
 
-  const redirectTo = isStaff
-    ? getRoleRedirect(user.role, 'COMPLETED')
-    : effectiveProfileStatus !== 'COMPLETED'
-    ? '/complete-profile'
-    : user.role === 'SCHOOL_COORDINATOR' && user.school?.status !== 'APPROVED'
-    ? '/complete-profile'
-    : getRoleRedirect(user.role, effectiveProfileStatus);
+  const redirectTo = getRoleRedirect(user.role, effectiveProfileStatus, effectiveAccessStatus);
 
   return {
     ok: true,

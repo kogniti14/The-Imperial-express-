@@ -242,6 +242,12 @@ export async function POST(req: Request) {
     const remember = Boolean(parsed.data.rememberMe);
     const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role);
     const effectiveProfileStatus = isStaff ? 'COMPLETED' : ((user.profileStatus || 'COMPLETED') as ProfileStatus);
+    const effectiveAccessStatus = isStaff
+      ? 'ACTIVE'
+      : user.role === 'SCHOOL_COORDINATOR' && user.school && user.school.status !== 'APPROVED'
+      ? 'PENDING'
+      : ((user.dashboardAccessStatus || 'ACTIVE') as import('@/lib/auth').DashboardAccessStatus);
+    const effectiveVerificationStatus = (user.verificationStatus || 'NOT_REQUIRED') as import('@/lib/auth').VerificationStatus;
 
     const token = await signSessionToken(
       {
@@ -252,6 +258,8 @@ export async function POST(req: Request) {
         schoolId: user.school?.id || null,
         studentId: user.studentProfile?.id || null,
         profileStatus: effectiveProfileStatus,
+        dashboardAccessStatus: effectiveAccessStatus,
+        verificationStatus: effectiveVerificationStatus,
         sessionVersion: user.sessionVersion,
       },
       SESSION_TTL_JWT
@@ -270,19 +278,23 @@ export async function POST(req: Request) {
       userAgent: ua,
     });
 
-    const baseRedirect = getRoleRedirect(user.role, effectiveProfileStatus);
+    const baseRedirect = getRoleRedirect(user.role, effectiveProfileStatus, effectiveAccessStatus);
     const redirectTo = user.mustChangePassword ? '/change-password' : baseRedirect;
 
     const res = NextResponse.json({
       success: true,
       mustChangePassword: Boolean(user.mustChangePassword),
       profileStatus: effectiveProfileStatus,
+      dashboardAccessStatus: effectiveAccessStatus,
+      verificationStatus: effectiveVerificationStatus,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
         profileStatus: effectiveProfileStatus,
+        dashboardAccessStatus: effectiveAccessStatus,
+        verificationStatus: effectiveVerificationStatus,
         schoolId: user.school?.id || null,
         studentId: user.studentProfile?.id || null,
       },

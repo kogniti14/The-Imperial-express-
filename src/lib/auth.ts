@@ -82,7 +82,27 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<UserRole, string[]> = {
   PARENT: ['registrations', 'payments', 'admit-cards', 'results', 'certificates'],
 };
 
-export type ProfileStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'PENDING_VERIFICATION' | 'COMPLETED';
+export type ProfileStatus =
+  | 'NOT_STARTED'
+  | 'IN_PROGRESS'
+  | 'INCOMPLETE'
+  | 'REQUIRES_CORRECTION'
+  | 'PENDING_VERIFICATION'
+  | 'COMPLETED';
+
+export type DashboardAccessStatus =
+  | 'PENDING'
+  | 'ACTIVE'
+  | 'RESTRICTED'
+  | 'SUSPENDED'
+  | 'DISABLED';
+
+export type VerificationStatus =
+  | 'NOT_REQUIRED'
+  | 'PENDING'
+  | 'UNDER_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED';
 
 export interface SessionPayload {
   userId: string;
@@ -92,6 +112,8 @@ export interface SessionPayload {
   schoolId?: string | null;
   studentId?: string | null;
   profileStatus?: ProfileStatus;
+  dashboardAccessStatus?: DashboardAccessStatus;
+  verificationStatus?: VerificationStatus;
   sessionVersion?: number;
   impersonated?: boolean;
   impersonatorId?: string | null;
@@ -136,6 +158,8 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       schoolId: payload.schoolId ? String(payload.schoolId) : null,
       studentId: payload.studentId ? String(payload.studentId) : null,
       profileStatus: payload.profileStatus ? (String(payload.profileStatus) as ProfileStatus) : 'COMPLETED',
+      dashboardAccessStatus: payload.dashboardAccessStatus ? (String(payload.dashboardAccessStatus) as DashboardAccessStatus) : 'ACTIVE',
+      verificationStatus: payload.verificationStatus ? (String(payload.verificationStatus) as VerificationStatus) : 'NOT_REQUIRED',
       sessionVersion: payload.sessionVersion !== undefined ? Number(payload.sessionVersion) : 1,
       impersonated: Boolean(payload.impersonated),
       impersonatorId: payload.impersonatorId ? String(payload.impersonatorId) : null,
@@ -203,18 +227,45 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
   }
   // Enforce immediate Super Admin discipline block / account deactivation & sessionVersion revocation
   // Retry once & self-heal from encrypted Firebase Vault before ever rejecting/clearing a valid cookie!
-  let dbUser: { isActive: boolean; role: string; lastActivityAt: Date | null; sessionVersion: number; profileStatus: string } | null = null;
+  let dbUser: {
+    isActive: boolean;
+    role: string;
+    lastActivityAt: Date | null;
+    sessionVersion: number;
+    profileStatus: string;
+    dashboardAccessStatus: string;
+    verificationStatus: string;
+    accessStatusReason: string | null;
+  } | null = null;
   try {
     dbUser = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true, profileStatus: true },
+      select: {
+        isActive: true,
+        role: true,
+        lastActivityAt: true,
+        sessionVersion: true,
+        profileStatus: true,
+        dashboardAccessStatus: true,
+        verificationStatus: true,
+        accessStatusReason: true,
+      },
     });
     if (!dbUser) {
       const hydrated = await ensureDatabaseHydratedFromVault();
       if (hydrated) {
         dbUser = await prisma.user.findUnique({
           where: { id: session.userId },
-          select: { isActive: true, role: true, lastActivityAt: true, sessionVersion: true, profileStatus: true },
+          select: {
+            isActive: true,
+            role: true,
+            lastActivityAt: true,
+            sessionVersion: true,
+            profileStatus: true,
+            dashboardAccessStatus: true,
+            verificationStatus: true,
+            accessStatusReason: true,
+          },
         });
       }
     }
@@ -286,6 +337,8 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
       ...session,
       role: dbUser.role as UserRole,
       profileStatus: (dbUser.profileStatus || 'COMPLETED') as ProfileStatus,
+      dashboardAccessStatus: (dbUser.dashboardAccessStatus || 'ACTIVE') as DashboardAccessStatus,
+      verificationStatus: (dbUser.verificationStatus || 'NOT_REQUIRED') as VerificationStatus,
     },
     errorResponse: null,
   };
@@ -293,26 +346,47 @@ export async function requireAuth(allowedRoles?: UserRole[]): Promise<
 
 /**
  * Blocks access to dashboard/platform APIs when a non-staff user has not completed
- * their mandatory first-time profile. Always verifies live DB `profileStatus`.
+ * their mandatory profile OR their dashboard access is Pending/Restricted/Suspended/Disabled.
+ * Always verifies live DB status.
  */
 export async function requireCompletedProfile(allowedRoles?: UserRole[]) {
   const auth = await requireAuth(allowedRoles);
   if (auth.errorResponse) return auth;
   const s = auth.session;
   const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(s.role);
-  if (!isStaff && s.profileStatus && s.profileStatus !== 'COMPLETED') {
-    return {
-      session: null,
-      errorResponse: NextResponse.json(
-        {
-          error: 'Please complete your profile before accessing the dashboard.',
-          code: 'PROFILE_INCOMPLETE',
-          profileStatus: s.profileStatus,
-          redirectTo: '/complete-profile',
-        },
-        { status: 403 }
-      ),
-    };
+  if (!isStaff) {
+    if (s.dashboardAccessStatus && ['RESTRICTED', 'SUSPENDED', 'DISABLED'].includes(s.dashboardAccessStatus)) {
+      return {
+        session: null,
+        errorResponse: NextResponse.json(
+          {
+            error: `Your dashboard access is currently ${s.dashboardAccessStatus}. Contact info@theimperialexpress.com.`,
+            code: 'ACCESS_RESTRICTED',
+            dashboardAccessStatus: s.dashboardAccessStatus,
+            redirectTo: '/complete-profile',
+          },
+          { status: 403 }
+        ),
+      };
+    }
+    if ((s.profileStatus && s.profileStatus !== 'COMPLETED') || s.dashboardAccessStatus === 'PENDING') {
+      return {
+        session: null,
+        errorResponse: NextResponse.json(
+          {
+            error:
+              s.dashboardAccessStatus === 'PENDING'
+                ? 'Your account is pending verification. Dashboard access will unlock automatically once approved.'
+                : 'Please complete your profile before accessing the dashboard.',
+            code: s.dashboardAccessStatus === 'PENDING' ? 'PENDING_VERIFICATION' : 'PROFILE_INCOMPLETE',
+            profileStatus: s.profileStatus,
+            dashboardAccessStatus: s.dashboardAccessStatus,
+            redirectTo: '/complete-profile',
+          },
+          { status: 403 }
+        ),
+      };
+    }
   }
   return auth;
 }

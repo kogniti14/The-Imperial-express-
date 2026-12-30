@@ -32,9 +32,12 @@ model User {
   mfaEnabled         Boolean   @default(false)
   mfaSecret          String?   // RFC 6238 TOTP secret (server-side only, never exposed)
   avatarUrl          String?
-  profileStatus       String    @default("COMPLETED") // NOT_STARTED | IN_PROGRESS | PENDING_VERIFICATION | COMPLETED
-  profileCompletedAt  DateTime?
-  selectedAccountType String?   // STUDENT | SCHOOL (chosen on first-time Google Sign-Up)
+  profileStatus         String    @default("COMPLETED") // NOT_STARTED | IN_PROGRESS | INCOMPLETE | REQUIRES_CORRECTION | PENDING_VERIFICATION | COMPLETED
+  dashboardAccessStatus String    @default("ACTIVE") // PENDING | ACTIVE | RESTRICTED | SUSPENDED | DISABLED
+  verificationStatus    String    @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING | UNDER_REVIEW | VERIFIED | REJECTED
+  accessStatusReason    String?
+  profileCompletedAt    DateTime?
+  selectedAccountType   String?   // STUDENT | SCHOOL (chosen on first-time Google Sign-Up)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

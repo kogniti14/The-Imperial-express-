@@ -275,6 +275,12 @@ export async function POST(req: Request) {
 
     const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role);
     const effectiveProfileStatus = isStaff ? 'COMPLETED' : ((user.profileStatus || 'COMPLETED') as ProfileStatus);
+    const effectiveAccessStatus = isStaff
+      ? 'ACTIVE'
+      : user.role === 'SCHOOL_COORDINATOR' && user.school && user.school.status !== 'APPROVED'
+      ? 'PENDING'
+      : ((user.dashboardAccessStatus || 'ACTIVE') as import('@/lib/auth').DashboardAccessStatus);
+    const effectiveVerificationStatus = (user.verificationStatus || 'NOT_REQUIRED') as import('@/lib/auth').VerificationStatus;
 
     const token = await signSessionToken(
       {
@@ -285,6 +291,8 @@ export async function POST(req: Request) {
         schoolId: user.school?.id || null,
         studentId: user.studentProfile?.id || null,
         profileStatus: effectiveProfileStatus,
+        dashboardAccessStatus: effectiveAccessStatus,
+        verificationStatus: effectiveVerificationStatus,
         sessionVersion: user.sessionVersion,
       },
       SESSION_TTL_JWT
@@ -304,23 +312,24 @@ export async function POST(req: Request) {
     });
 
     const redirectTo =
-      !isStaff && effectiveProfileStatus !== 'COMPLETED'
-        ? '/complete-profile'
-        : user.role === 'SCHOOL_COORDINATOR' && user.school?.status !== 'APPROVED'
+      !isStaff && (effectiveProfileStatus !== 'COMPLETED' || effectiveAccessStatus !== 'ACTIVE')
         ? '/complete-profile'
         : user.mustChangePassword
         ? '/change-password'
-        : getRoleRedirect(user.role, effectiveProfileStatus);
+        : getRoleRedirect(user.role, effectiveProfileStatus, effectiveAccessStatus);
 
     const res = NextResponse.json({
       success: true,
       profileStatus: effectiveProfileStatus,
+      dashboardAccessStatus: effectiveAccessStatus,
+      verificationStatus: effectiveVerificationStatus,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
         profileStatus: effectiveProfileStatus,
+        dashboardAccessStatus: effectiveAccessStatus,
       },
       redirectTo,
     });

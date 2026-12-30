@@ -52,17 +52,18 @@ function isMaintenanceExempt(pathname: string): boolean {
   return false;
 }
 
-async function getSessionInfo(request: NextRequest): Promise<{ role: string | null; profileStatus: string }> {
+async function getSessionInfo(request: NextRequest): Promise<{ role: string | null; profileStatus: string; dashboardAccessStatus: string }> {
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return { role: null, profileStatus: 'COMPLETED' };
+  if (!token) return { role: null, profileStatus: 'COMPLETED', dashboardAccessStatus: 'ACTIVE' };
   try {
     const { payload } = await jwtVerify(token, getSecret());
     return {
       role: payload.role ? String(payload.role) : null,
       profileStatus: payload.profileStatus ? String(payload.profileStatus) : 'COMPLETED',
+      dashboardAccessStatus: payload.dashboardAccessStatus ? String(payload.dashboardAccessStatus) : 'ACTIVE',
     };
   } catch {
-    return { role: null, profileStatus: 'COMPLETED' };
+    return { role: null, profileStatus: 'COMPLETED', dashboardAccessStatus: 'ACTIVE' };
   }
 }
 
@@ -138,6 +139,7 @@ export async function middleware(request: NextRequest) {
   const ieSession = await getSessionInfo(request);
   const role = ieSession.role || (sb.user ? sb.appMetadataRole || 'STUDENT' : null);
   const profileStatus = ieSession.profileStatus || 'COMPLETED';
+  const dashboardAccessStatus = ieSession.dashboardAccessStatus || 'ACTIVE';
   const isSuperAdmin = role === 'SUPER_ADMIN';
   const isStaff = Boolean(role && ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role));
 
@@ -170,8 +172,8 @@ export async function middleware(request: NextRequest) {
     return applySupabaseCookies(NextResponse.redirect(url), sb.supabaseCookies);
   }
 
-  // Strictly block dashboard/exam direct URL access until mandatory profile is COMPLETED!
-  if ((isStudentRoute || isSchoolRoute || isExamRunner) && !isStaff && profileStatus !== 'COMPLETED') {
+  // Strictly block dashboard/exam direct URL access until profile is COMPLETED AND dashboard access is ACTIVE!
+  if ((isStudentRoute || isSchoolRoute || isExamRunner) && !isStaff && (profileStatus !== 'COMPLETED' || dashboardAccessStatus !== 'ACTIVE')) {
     return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/complete-profile')), sb.supabaseCookies);
   }
 

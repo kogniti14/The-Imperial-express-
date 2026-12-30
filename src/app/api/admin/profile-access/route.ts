@@ -1,0 +1,270 @@
+import { NextRequest, NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
+import { getClientIp, getUserAgent, requireSuperAdmin, writeAuditLog } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+export async function GET(req: NextRequest) {
+  const auth = await requireSuperAdmin();
+  if (auth.errorResponse) return auth.errorResponse;
+
+  const sp = req.nextUrl.searchParams;
+  const view = sp.get('view');
+  const targetUserId = sp.get('userId');
+
+  if (view === 'history' && targetUserId) {
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        OR: [{ targetUserId }, { entity: 'User', entityId: targetUserId }],
+      },
+      include: { user: { select: { name: true, email: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 80,
+    });
+    return NextResponse.json({ history: logs });
+  }
+
+  const q = (sp.get('q') || '').trim().toLowerCase();
+  const roleFilter = (sp.get('role') || '').trim().toUpperCase();
+  const profileFilter = (sp.get('profileStatus') || '').trim().toUpperCase();
+  const accessFilter = (sp.get('dashboardAccessStatus') || '').trim().toUpperCase();
+  const verifyFilter = (sp.get('verificationStatus') || '').trim().toUpperCase();
+
+  const users = await prisma.user.findMany({
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      mobile: true,
+      role: true,
+      isActive: true,
+      authProvider: true,
+      profileStatus: true,
+      dashboardAccessStatus: true,
+      verificationStatus: true,
+      accessStatusReason: true,
+      profileCompletedAt: true,
+      lastLoginAt: true,
+      createdAt: true,
+      studentProfile: {
+        select: {
+          id: true,
+          studentUid: true,
+          fullName: true,
+          currentClass: true,
+          schoolName: true,
+          parentMobile: true,
+          city: true,
+          state: true,
+        },
+      },
+      school: {
+        select: {
+          id: true,
+          schoolCode: true,
+          schoolName: true,
+          udiseCode: true,
+          status: true,
+          logoStatus: true,
+          city: true,
+          state: true,
+        },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+  });
+
+  const summary = {
+    total: users.length,
+    completed: users.filter((u) => u.profileStatus === 'COMPLETED').length,
+    incomplete: users.filter((u) => u.profileStatus !== 'COMPLETED').length,
+    pendingVerification: users.filter((u) => u.verificationStatus === 'PENDING' || u.school?.status === 'PENDING').length,
+    activeAccess: users.filter((u) => u.isActive && u.dashboardAccessStatus === 'ACTIVE').length,
+    restrictedOrSuspended: users.filter((u) => !u.isActive || ['RESTRICTED', 'SUSPENDED', 'DISABLED'].includes(u.dashboardAccessStatus)).length,
+  };
+
+  let filtered = users;
+  if (q) {
+    filtered = filtered.filter((u) =>
+      [
+        u.name,
+        u.email,
+        u.mobile,
+        u.studentProfile?.studentUid,
+        u.studentProfile?.fullName,
+        u.school?.schoolCode,
+        u.school?.schoolName,
+        u.school?.udiseCode,
+      ].some((v) => String(v || '').toLowerCase().includes(q))
+    );
+  }
+  if (roleFilter) filtered = filtered.filter((u) => u.role === roleFilter);
+  if (profileFilter) filtered = filtered.filter((u) => u.profileStatus === profileFilter);
+  if (accessFilter) filtered = filtered.filter((u) => u.dashboardAccessStatus === accessFilter);
+  if (verifyFilter) filtered = filtered.filter((u) => u.verificationStatus === verifyFilter);
+
+  return NextResponse.json({ summary, users: filtered });
+}
+
+export async function POST(req: Request) {
+  const auth = await requireSuperAdmin();
+  if (auth.errorResponse) return auth.errorResponse;
+  const session = auth.session;
+  const ip = getClientIp(req);
+  const ua = getUserAgent(req);
+
+  try {
+    const body = await req.json();
+    const userId = String(body.userId || '');
+    const action = String(body.action || '').toUpperCase();
+    const reason = String(body.reason || '').trim().slice(0, 400) || null;
+
+    if (!userId) return NextResponse.json({ error: 'User ID is required.' }, { status: 400 });
+
+    const target = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { school: true, studentProfile: true },
+    });
+    if (!target) return NextResponse.json({ error: 'User account not found.' }, { status: 404 });
+
+    // Prevent Super Admin from accidentally locking themselves out
+    if (target.id === session.userId && ['RESTRICT_ACCESS', 'SUSPEND_ACCESS', 'DISABLE_ACCESS'].includes(action)) {
+      return NextResponse.json({ error: 'You cannot restrict or disable your own Super Admin account.' }, { status: 400 });
+    }
+
+    const prev = {
+      profileStatus: target.profileStatus,
+      dashboardAccessStatus: target.dashboardAccessStatus,
+      verificationStatus: target.verificationStatus,
+      isActive: target.isActive,
+    };
+
+    if (action === 'REQUEST_CORRECTION') {
+      if (!reason) return NextResponse.json({ error: 'Provide a clear reason describing what needs correction.' }, { status: 400 });
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          profileStatus: 'REQUIRES_CORRECTION',
+          dashboardAccessStatus: 'RESTRICTED',
+          accessStatusReason: reason,
+        },
+      });
+    } else if (action === 'ACTIVATE_ACCESS') {
+      if (target.role === 'SCHOOL_COORDINATOR' && target.school && target.school.status !== 'APPROVED') {
+        return NextResponse.json(
+          { error: 'School account must be approved first before activating School Dashboard access. Use Approve School instead.' },
+          { status: 400 }
+        );
+      }
+      if (target.profileStatus !== 'COMPLETED') {
+        return NextResponse.json(
+          { error: 'User must complete their mandatory profile before activating dashboard access.' },
+          { status: 400 }
+        );
+      }
+      await prisma.user.update({
+        where: { id: userId },
+        data: { isActive: true, dashboardAccessStatus: 'ACTIVE', accessStatusReason: null },
+      });
+    } else if (action === 'RESTRICT_ACCESS') {
+      await prisma.user.update({
+        where: { id: userId },
+        data: { dashboardAccessStatus: 'RESTRICTED', accessStatusReason: reason || 'Restricted by Super Admin.' },
+      });
+    } else if (action === 'SUSPEND_ACCESS') {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          dashboardAccessStatus: 'SUSPENDED',
+          accessStatusReason: reason || 'Suspended by Super Admin.',
+          sessionVersion: { increment: 1 },
+        },
+      });
+    } else if (action === 'DISABLE_ACCESS') {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          isActive: false,
+          dashboardAccessStatus: 'DISABLED',
+          accessStatusReason: reason || 'Disabled by Super Admin.',
+          sessionVersion: { increment: 1 },
+        },
+      });
+    } else if (action === 'APPROVE_SCHOOL') {
+      if (!target.school) return NextResponse.json({ error: 'No school record linked to this user.' }, { status: 400 });
+      const now = new Date();
+      await prisma.school.update({
+        where: { id: target.school.id },
+        data: { status: 'APPROVED', verifiedAt: now, verifiedById: session.userId, verifiedByName: session.name || session.email, remarks: reason },
+      });
+      await prisma.schoolVerificationHistory.create({
+        data: {
+          schoolId: target.school.id,
+          previousStatus: target.school.status,
+          newStatus: 'APPROVED',
+          remarks: reason || 'Approved via Profile & Access Management',
+          actorId: session.userId,
+          actorName: session.name || session.email,
+        },
+      });
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          isActive: true,
+          profileStatus: 'COMPLETED',
+          dashboardAccessStatus: 'ACTIVE',
+          verificationStatus: 'VERIFIED',
+          accessStatusReason: null,
+          profileCompletedAt: target.profileCompletedAt || now,
+        },
+      });
+    } else if (action === 'REJECT_SCHOOL') {
+      if (!target.school) return NextResponse.json({ error: 'No school record linked to this user.' }, { status: 400 });
+      await prisma.school.update({
+        where: { id: target.school.id },
+        data: { status: 'REJECTED', remarks: reason || 'Rejected by Super Admin' },
+      });
+      await prisma.schoolVerificationHistory.create({
+        data: {
+          schoolId: target.school.id,
+          previousStatus: target.school.status,
+          newStatus: 'REJECTED',
+          remarks: reason || 'Rejected via Profile & Access Management',
+          actorId: session.userId,
+          actorName: session.name || session.email,
+        },
+      });
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          dashboardAccessStatus: 'RESTRICTED',
+          verificationStatus: 'REJECTED',
+          accessStatusReason: reason || 'School verification rejected by Super Admin.',
+        },
+      });
+    } else {
+      return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });
+    }
+
+    await writeAuditLog({
+      userId: session.userId,
+      targetUserId: target.id,
+      targetEmail: target.email,
+      action: `PROFILE_ACCESS_${action}`,
+      entity: 'User',
+      entityId: target.id,
+      previousValues: prev,
+      details: { reason },
+      status: 'SUCCESS',
+      ipAddress: ip,
+      userAgent: ua,
+    });
+
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error('[admin/profile-access] Error:', err);
+    return NextResponse.json({ error: 'Could not update user profile/access status.' }, { status: 500 });
+  }
+}

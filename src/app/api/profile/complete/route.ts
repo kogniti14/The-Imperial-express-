@@ -55,6 +55,9 @@ export async function GET() {
       role: true,
       authProvider: true,
       profileStatus: true,
+      dashboardAccessStatus: true,
+      verificationStatus: true,
+      accessStatusReason: true,
       profileCompletedAt: true,
       selectedAccountType: true,
       studentProfile: {
@@ -120,8 +123,12 @@ export async function GET() {
     policyVersion: CURRENT_POLICY_VERSION,
   });
 
-  // If Super Admin approved a school while the user was waiting on /complete-profile, refresh their JWT cookie seamlessly!
-  if (session.profileStatus !== user.profileStatus && user.profileStatus === 'COMPLETED') {
+  // If Super Admin approved a school or activated dashboard access while waiting on /complete-profile, refresh JWT seamlessly!
+  if (
+    (session.profileStatus !== user.profileStatus || session.dashboardAccessStatus !== user.dashboardAccessStatus) &&
+    user.profileStatus === 'COMPLETED' &&
+    user.dashboardAccessStatus === 'ACTIVE'
+  ) {
     const refreshed = await signSessionToken(
       {
         ...session,
@@ -130,6 +137,8 @@ export async function GET() {
         schoolId: user.school?.id || null,
         studentId: user.studentProfile?.id || null,
         profileStatus: 'COMPLETED',
+        dashboardAccessStatus: 'ACTIVE',
+        verificationStatus: (user.verificationStatus || 'NOT_REQUIRED') as import('@/lib/auth').VerificationStatus,
       },
       SESSION_TTL_JWT
     );
@@ -315,6 +324,9 @@ export async function POST(req: Request) {
           role: 'STUDENT',
           selectedAccountType: 'STUDENT',
           profileStatus: 'COMPLETED',
+          dashboardAccessStatus: 'ACTIVE',
+          verificationStatus: 'NOT_REQUIRED',
+          accessStatusReason: null,
           profileCompletedAt: new Date(),
         },
       });
@@ -366,6 +378,8 @@ export async function POST(req: Request) {
           schoolId: validSchoolId,
           studentId: savedProfile.id,
           profileStatus: 'COMPLETED',
+          dashboardAccessStatus: 'ACTIVE',
+          verificationStatus: 'NOT_REQUIRED',
           sessionVersion: dbUser.sessionVersion,
         },
         SESSION_TTL_JWT
@@ -374,6 +388,9 @@ export async function POST(req: Request) {
       const res = NextResponse.json({
         success: true,
         profileStatus: 'COMPLETED',
+        dashboardAccessStatus: 'ACTIVE',
+        verificationStatus: 'NOT_REQUIRED',
+        message: 'Your Student Profile Has Been Successfully Completed! Welcome to THE IMPERIAL EXPRESS Student Portal.',
         studentUid: savedProfile.studentUid,
         redirectTo: '/student',
       });
@@ -587,7 +604,10 @@ export async function POST(req: Request) {
         mobile: normalizeMobile(coordinatorContact),
         role: 'SCHOOL_COORDINATOR',
         selectedAccountType: 'SCHOOL',
-        profileStatus: 'PENDING_VERIFICATION',
+        profileStatus: 'COMPLETED',
+        dashboardAccessStatus: 'PENDING',
+        verificationStatus: 'PENDING',
+        accessStatusReason: 'School profile submitted. Waiting for Super Admin document & UDISE verification.',
         profileCompletedAt: new Date(),
       },
     });
@@ -633,7 +653,9 @@ export async function POST(req: Request) {
         role: 'SCHOOL_COORDINATOR' as UserRole,
         schoolId: savedSchool.id,
         studentId: null,
-        profileStatus: 'PENDING_VERIFICATION',
+        profileStatus: 'COMPLETED',
+        dashboardAccessStatus: 'PENDING',
+        verificationStatus: 'PENDING',
         sessionVersion: dbUser.sessionVersion,
       },
       SESSION_TTL_JWT
@@ -641,7 +663,9 @@ export async function POST(req: Request) {
 
     const res = NextResponse.json({
       success: true,
-      profileStatus: 'PENDING_VERIFICATION',
+      profileStatus: 'COMPLETED',
+      dashboardAccessStatus: 'PENDING',
+      verificationStatus: 'PENDING',
       schoolCode: savedSchool.schoolCode,
       redirectTo: '/complete-profile',
     });

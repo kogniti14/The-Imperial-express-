@@ -35,6 +35,7 @@ import { AdminGlobalControlPanel } from '@/components/admin/AdminGlobalControlPa
 import { AdminGlobalSearch } from '@/components/admin/AdminGlobalSearch';
 import { AdminUniversalManager } from '@/components/admin/AdminUniversalManager';
 import { AdminPartnersPanel } from '@/components/admin/AdminPartnersPanel';
+import { AdminProfileAccessPanel } from '@/components/admin/AdminProfileAccessPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -116,7 +117,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control' || t === 'partners') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control' || t === 'partners' || t === 'profile-access') {
         setEntityTab(t);
         return;
       }
@@ -158,6 +159,7 @@ export default function AdminDashboardPage() {
     { id: 'schools', label: 'Schools', icon: Building2, badge: a.pendingSchools || undefined },
     { id: 'branding', label: 'Dual Branding & Logos', icon: ShieldCheck },
     { id: 'users', label: 'All Users & Accounts', icon: UserCog },
+    ...(isSuperAdmin ? [{ id: 'profile-access', label: 'Profile & Access Control', icon: ShieldCheck }] : []),
     ...(!isSuperAdmin ? [{ id: 'examinations', label: 'Examinations', icon: BookOpen }] : []),
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
     { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
@@ -228,6 +230,11 @@ export default function AdminDashboardPage() {
       {/* 0.03 INDUSTRY PARTNERS & COLLABORATORS MANAGEMENT (SUPER ADMIN ONLY) */}
       {tab === 'partners' && overview?.role === 'SUPER_ADMIN' && (
         <AdminPartnersPanel notify={notify} />
+      )}
+
+      {/* 0.04 USER PROFILE COMPLETION & DASHBOARD ACCESS MANAGEMENT (SUPER ADMIN ONLY) */}
+      {tab === 'profile-access' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminProfileAccessPanel notify={notify} />
       )}
 
       {/* 0.1 WEBSITE MAINTENANCE MODE (SUPER ADMIN ONLY) */}

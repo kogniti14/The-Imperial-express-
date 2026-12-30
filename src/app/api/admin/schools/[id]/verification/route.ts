@@ -109,7 +109,22 @@ export async function POST(
       if (nextStatus === 'APPROVED') {
         await prisma.user.update({
           where: { id: school.userId },
-          data: { profileStatus: 'COMPLETED', profileCompletedAt: now },
+          data: {
+            profileStatus: 'COMPLETED',
+            dashboardAccessStatus: 'ACTIVE',
+            verificationStatus: 'VERIFIED',
+            accessStatusReason: null,
+            profileCompletedAt: now,
+          },
+        }).catch(() => {});
+      } else if (nextStatus === 'REJECTED') {
+        await prisma.user.update({
+          where: { id: school.userId },
+          data: {
+            dashboardAccessStatus: 'RESTRICTED',
+            verificationStatus: 'REJECTED',
+            accessStatusReason: remarks || 'School verification rejected by Super Admin.',
+          },
         }).catch(() => {});
       }
 

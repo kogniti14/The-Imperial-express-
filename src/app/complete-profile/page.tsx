@@ -111,13 +111,13 @@ export default function CompleteProfilePage() {
         if (!d?.user) return;
         const u = d.user;
         setUser(u);
-        if (u.profileStatus === 'COMPLETED') {
+        if (u.profileStatus === 'COMPLETED' && (u.dashboardAccessStatus || 'ACTIVE') === 'ACTIVE') {
           if (['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(u.role)) {
-            router.replace('/admin');
+            window.location.assign('/admin');
           } else if (u.role === 'SCHOOL_COORDINATOR') {
-            router.replace('/school');
+            window.location.assign('/school');
           } else {
-            router.replace('/student');
+            window.location.assign('/student');
           }
           return;
         }
@@ -126,11 +126,42 @@ export default function CompleteProfilePage() {
         setSt((prev) => ({
           ...prev,
           fullName: u.studentProfile?.fullName || u.name || '',
+          dateOfBirth: u.studentProfile?.dateOfBirth ? new Date(u.studentProfile.dateOfBirth).toISOString().slice(0, 10) : '',
+          gender: u.studentProfile?.gender || '',
+          currentClass: u.studentProfile?.currentClass || '',
+          section: u.studentProfile?.section || 'A',
+          parentName: u.studentProfile?.parentName || '',
           parentMobile: u.studentProfile?.parentMobile || u.mobile || '',
+          schoolId: u.studentProfile?.schoolId || '',
+          schoolName: u.studentProfile?.schoolName || '',
+          board: u.studentProfile?.board || 'CBSE',
+          city: u.studentProfile?.city || '',
+          district: u.studentProfile?.district || '',
+          state: u.studentProfile?.state || '',
+          pinCode: u.studentProfile?.pinCode || '',
+          photoDataUri: u.studentProfile?.photoUrl || '',
+          guardianConsent: Boolean(u.studentProfile?.parentConsentGiven),
         }));
         setSc((prev) => ({
           ...prev,
+          schoolName: u.school?.schoolName || '',
+          udiseCode: u.school?.udiseCode || '',
+          registrationCode: u.school?.registrationCode || '',
+          schoolCategory: u.school?.schoolCategory || '',
+          managementType: u.school?.managementType || '',
+          schoolBoard: u.school?.schoolBoard || 'CBSE',
+          affiliationNumber: u.school?.affiliationNumber || '',
+          yearEstablished: u.school?.yearEstablished ? String(u.school.yearEstablished) : '',
+          schoolAddress: u.school?.schoolAddress || '',
+          state: u.school?.state || '',
+          district: u.school?.district || '',
+          block: u.school?.block || '',
+          city: u.school?.city || '',
+          pinCode: u.school?.pinCode || '',
           schoolEmail: u.school?.schoolEmail || u.email || '',
+          schoolContactNumber: u.school?.schoolContactNumber || '',
+          principalName: u.school?.principalName || '',
+          principalContact: u.school?.principalContact || '',
           coordinatorName: u.school?.coordinatorName || u.name || '',
           coordinatorEmail: u.school?.coordinatorEmail || u.email || '',
           coordinatorContact: u.school?.coordinatorContact || u.mobile || '',
@@ -197,11 +228,14 @@ export default function CompleteProfilePage() {
       if (!res.ok) {
         setError(data.error || 'Could not complete your profile.');
       } else {
-        setSuccessMsg(`Profile completed! Student ID: ${data.studentUid}. Redirecting to your Student Dashboard…`);
+        setSuccessMsg(
+          data.message ||
+            'Your Student Profile Has Been Successfully Completed! Welcome to THE IMPERIAL EXPRESS Student Portal.'
+        );
+        // Full browser navigation ensures the refreshed HttpOnly ie_session cookie is sent immediately with zero stale RSC redirect!
         setTimeout(() => {
-          router.push(data.redirectTo || '/student');
-          router.refresh();
-        }, 1200);
+          window.location.assign(data.redirectTo || '/student');
+        }, 900);
       }
     } catch {
       setError('Network error while saving your profile. Your entered information is preserved.');
@@ -235,7 +269,13 @@ export default function CompleteProfilePage() {
         setError(data.error || 'Could not submit school profile.');
       } else {
         setSuccessMsg(`School profile submitted (${data.schoolCode}). Pending Super Admin verification.`);
-        setUser((prev: any) => ({ ...prev, profileStatus: 'PENDING_VERIFICATION', school: { ...prev?.school, schoolCode: data.schoolCode } }));
+        setUser((prev: any) => ({
+          ...prev,
+          profileStatus: 'COMPLETED',
+          dashboardAccessStatus: 'PENDING',
+          verificationStatus: 'PENDING',
+          school: { ...prev?.school, schoolCode: data.schoolCode },
+        }));
       }
     } catch {
       setError('Network error while submitting school profile. Your entered information is preserved.');
@@ -252,7 +292,10 @@ export default function CompleteProfilePage() {
     );
   }
 
-  if (user?.profileStatus === 'PENDING_VERIFICATION') {
+  if (
+    user?.profileStatus === 'PENDING_VERIFICATION' ||
+    (user?.profileStatus === 'COMPLETED' && user?.dashboardAccessStatus === 'PENDING')
+  ) {
     return (
       <PublicLayout>
         <section className="py-16 bg-ivory-100">
@@ -261,7 +304,36 @@ export default function CompleteProfilePage() {
               <Clock className="h-12 w-12 text-amber-600 mx-auto" />
               <h1 className="font-serif text-2xl font-bold text-imperial-950">School Profile Pending Verification</h1>
               <p className="text-sm text-imperial-700">
-                Thank you! Your institutional profile{user?.school?.schoolCode ? ` (School ID: ${user.school.schoolCode})` : ''} has been submitted successfully. Access to the School Dashboard will unlock after Super Admin verification.
+                Thank you! Your institutional profile{user?.school?.schoolCode ? ` (School ID: ${user.school.schoolCode})` : ''} has been submitted successfully.
+                Access to the School Dashboard will unlock automatically after Super Admin document &amp; UDISE verification.
+              </p>
+              <div className="inline-flex flex-wrap justify-center gap-2 text-[11px] font-bold">
+                <span className="badge-emerald">Profile: Completed</span>
+                <span className="badge-amber">Verification: {user?.verificationStatus || 'Pending'}</span>
+                <span className="badge-navy">Dashboard Access: Pending Approval</span>
+              </div>
+              <div>
+                <button onClick={handleLogout} className="btn-outline inline-flex items-center gap-2 mx-auto mt-2">
+                  <LogOut className="h-4 w-4" /> Sign Out
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </PublicLayout>
+    );
+  }
+
+  if (user?.dashboardAccessStatus && ['RESTRICTED', 'SUSPENDED', 'DISABLED'].includes(user.dashboardAccessStatus) && user?.profileStatus !== 'REQUIRES_CORRECTION') {
+    return (
+      <PublicLayout>
+        <section className="py-16 bg-ivory-100">
+          <div className="container-page max-w-xl">
+            <div className="card p-8 text-center space-y-4 border-rose-300 bg-rose-50/40">
+              <Lock className="h-12 w-12 text-rose-600 mx-auto" />
+              <h1 className="font-serif text-2xl font-bold text-imperial-950">Dashboard Access {user.dashboardAccessStatus}</h1>
+              <p className="text-sm text-imperial-700">
+                {user.accessStatusReason || 'Your dashboard access has been restricted by the Super Admin. Contact info@theimperialexpress.com for assistance.'}
               </p>
               <button onClick={handleLogout} className="btn-outline inline-flex items-center gap-2 mx-auto">
                 <LogOut className="h-4 w-4" /> Sign Out
