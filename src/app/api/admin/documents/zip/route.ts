@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { generateAdmitCardPdf, generateResultCardPdf } from '@/lib/pdf';
+import { buildVerifyUrl } from '@/lib/public-url';
 import { resolveSnapshotOrCurrentBranding } from '@/lib/school-branding';
 import { buildZipBuffer } from '@/lib/zip-builder';
 import { formatDate, safeJsonParse } from '@/lib/utils';
@@ -20,7 +21,7 @@ export async function GET(req: Request) {
   const type = url.searchParams.get('type') || 'admit-cards';
   const examinationId = url.searchParams.get('examinationId') || undefined;
   const schoolId = url.searchParams.get('schoolId') || undefined;
-  const appUrl = process.env.APP_URL || new URL(req.url).origin;
+  // Canonical public HTTPS base URL enforced inside buildVerifyUrl()
 
   const files: Array<{ name: string; data: Buffer }> = [];
 
@@ -71,7 +72,7 @@ export async function GET(req: Request) {
         seatNumber: ac.seatNumber || 'A-01',
         academicSession: ac.registration.academicSession,
         instructions: ['Carry a printed copy of this Admit Card with School ID.', 'Report 30 minutes prior to exam start.'],
-        verifyUrl: `${appUrl}/verify/${ac.qrCodeToken}`,
+        verifyUrl: buildVerifyUrl(ac.qrCodeToken, 'admit-card', req),
         studentPhotoDataUri: ac.student.photoUrl,
         studentPhotoStatus: ac.student.photoStatus,
       });
@@ -138,7 +139,7 @@ export async function GET(req: Request) {
         nationalRank: r.nationalRank,
         academicSession: r.examination.academicSession,
         publishedDate: r.publishedAt ? formatDate(r.publishedAt) : 'Draft / Unpublished',
-        verifyUrl: `${appUrl}/verify/${r.rollNumber}`,
+        verifyUrl: buildVerifyUrl(r.rollNumber, 'report-card', req),
       });
       files.push({ name: `ReportCard-${r.rollNumber}.pdf`, data: Buffer.from(pdfBytes) });
     }

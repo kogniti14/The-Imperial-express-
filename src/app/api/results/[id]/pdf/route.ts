@@ -6,6 +6,7 @@ import {
   SCHOOL_LOGO_PENDING_MESSAGE,
 } from '@/lib/school-branding';
 import { generateResultCardPdf } from '@/lib/pdf';
+import { buildVerifyUrl } from '@/lib/public-url';
 import { formatDate, safeJsonParse } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -72,7 +73,7 @@ export async function GET(
       );
     }
 
-    const appUrl = process.env.APP_URL || new URL(req.url).origin;
+    const verifyUrl = buildVerifyUrl(result.rollNumber, 'report-card', req);
     const pdfBytes = await generateResultCardPdf({
       studentUid: result.student.studentUid,
       studentName: result.student.fullName,
@@ -104,7 +105,7 @@ export async function GET(
       studentPhotoDataUri: result.student.photoUrl,
       schoolLogoDataUri: branding.logoData,
       isSnapshotBranding: branding.isSnapshot,
-      verifyUrl: `${appUrl}/verify/${encodeURIComponent(result.rollNumber)}`,
+      verifyUrl,
     });
 
     return new NextResponse(Buffer.from(pdfBytes), {

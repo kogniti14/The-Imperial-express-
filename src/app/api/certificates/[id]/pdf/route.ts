@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { generateCertificatePdf } from '@/lib/pdf';
+import { buildVerifyUrl } from '@/lib/public-url';
 import {
   resolveSnapshotOrCurrentBranding,
   SCHOOL_LOGO_PENDING_MESSAGE,
@@ -73,7 +74,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       data: { downloadCount: { increment: 1 } },
     });
 
-    const appUrl = process.env.APP_URL || new URL(req.url).origin;
+    const verifyUrl = buildVerifyUrl(cert.verificationCode, 'certificate', req);
     const pdfBytes = await generateCertificatePdf({
       certificateNumber: cert.certificateNumber,
       verificationCode: cert.verificationCode,
@@ -93,7 +94,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       signatoryTitle: cert.template?.signatoryTitle || 'Controller of Examinations',
       secondSignName: cert.template?.secondSignName || 'Prof. Meenakshi Nair',
       secondSignRole: cert.template?.secondSignRole || 'Chairperson, Academic Council',
-      verifyUrl: `${appUrl}/verify/${cert.verificationCode}`,
+      verifyUrl,
     });
 
     return new NextResponse(Buffer.from(pdfBytes), {

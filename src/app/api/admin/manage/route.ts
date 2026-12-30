@@ -5,6 +5,7 @@ import { generateCertificateNumber, generateVerificationCode, slugify } from '@/
 import crypto from 'crypto';
 import { sendEmailNotification } from '@/lib/notifications';
 import { recalculateRanksForExamination } from '@/lib/ranking';
+import { buildVerifyUrl, getPublicBaseUrl } from '@/lib/public-url';
 import { getSiteConfig, SITE_CONTENT_DEFAULTS } from '@/lib/site-config';
 import {
   assertDualBrandingReadyForIssuance,
@@ -278,7 +279,7 @@ export async function POST(req: Request) {
         include: { user: { select: { name: true, email: true } } },
       });
 
-      const appUrl = process.env.APP_URL || new URL(req.url).origin;
+      const appUrl = getPublicBaseUrl(req);
       if (action === 'approve') {
         await prisma.user.update({
           where: { id: school.userId },
@@ -704,7 +705,7 @@ export async function POST(req: Request) {
         await sendEmailNotification({
           to: teacher.email,
           subject: `Teacher Appreciation Certificate Issued – ${certNo} | THE IMPERIAL EXPRESS`,
-          message: `Dear ${teacher.fullName},\n\nThank you for your exemplary cooperation and mentorship with THE IMPERIAL EXPRESS.\n\nYour official Teacher Appreciation Certificate has been issued by the Super Admin:\nCertificate Number: ${certNo}\nVerification ID   : ${verifyCode}\n\nVerify online at: ${(process.env.APP_URL || 'http://localhost:3000')}/verify/${verifyCode}\n\nWarm regards,\nSuper Admin – THE IMPERIAL EXPRESS`,
+          message: `Dear ${teacher.fullName},\n\nThank you for your exemplary cooperation and mentorship with THE IMPERIAL EXPRESS.\n\nYour official Teacher Appreciation Certificate has been issued by the Super Admin:\nCertificate Number: ${certNo}\nVerification ID   : ${verifyCode}\n\nVerify online at: ${buildVerifyUrl(verifyCode, 'certificate', req)}\n\nWarm regards,\nSuper Admin – THE IMPERIAL EXPRESS`,
         });
 
         await writeAuditLog({

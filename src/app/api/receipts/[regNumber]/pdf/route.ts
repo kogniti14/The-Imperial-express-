@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { generateReceiptPdf } from '@/lib/pdf';
+import { buildVerifyUrl } from '@/lib/public-url';
 import { resolveSchoolBrandingForSchoolId } from '@/lib/school-branding';
 import { formatDate, formatDateTime } from '@/lib/utils';
 
@@ -43,7 +44,7 @@ export async function GET(
     const branding = effectiveSchoolId ? await resolveSchoolBrandingForSchoolId(effectiveSchoolId) : null;
 
     const payment = registration.payments[0];
-    const appUrl = process.env.APP_URL || new URL(req.url).origin;
+    const verifyUrl = buildVerifyUrl(registration.regNumber, 'registration', req);
 
     const pdfBytes = await generateReceiptPdf({
       regNumber: registration.regNumber,
@@ -68,7 +69,7 @@ export async function GET(
       paymentMethod: payment?.method || payment?.gateway || 'ONLINE',
       paymentStatus: registration.paymentStatus,
       paidAt: formatDateTime(payment?.verifiedAt || registration.createdAt),
-      verifyUrl: `${appUrl}/verify/${registration.regNumber}`,
+      verifyUrl,
     });
 
     return new NextResponse(Buffer.from(pdfBytes), {

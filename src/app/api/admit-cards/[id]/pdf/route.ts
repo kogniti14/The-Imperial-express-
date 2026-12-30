@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { generateAdmitCardPdf } from '@/lib/pdf';
+import { buildVerifyUrl } from '@/lib/public-url';
 import {
   resolveSnapshotOrCurrentBranding,
   SCHOOL_LOGO_PENDING_MESSAGE,
@@ -78,7 +79,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       data: { downloadedCount: { increment: 1 } },
     });
 
-    const appUrl = process.env.APP_URL || new URL(req.url).origin;
+    const verifyUrl = buildVerifyUrl(admit.qrCodeToken, 'admit-card', req);
     const pdfBytes = await generateAdmitCardPdf({
       rollNumber: admit.rollNumber,
       regNumber: admit.registration.regNumber,
@@ -107,7 +108,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
         'For OMR mode, use only a blue or black ballpoint pen and darken bubbles completely.',
         'For online mode, stay in full-screen exam view; answers auto-save and auto-submit on timeout.',
       ],
-      verifyUrl: `${appUrl}/verify/${admit.qrCodeToken}`,
+      verifyUrl,
       studentPhotoDataUri: admit.student.photoUrl,
       studentPhotoStatus: admit.student.photoStatus,
     });

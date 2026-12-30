@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { assertDualBrandingReadyForIssuance } from '@/lib/school-branding';
 import { generateStudentProfilePdf } from '@/lib/pdf';
+import { buildVerifyUrl } from '@/lib/public-url';
 import { formatDate } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -59,7 +60,7 @@ export async function GET(
       );
     }
 
-    const appUrl = process.env.APP_URL || new URL(req.url).origin;
+    const verifyUrl = buildVerifyUrl(student.studentUid, 'student', req);
     const pdfBytes = await generateStudentProfilePdf({
       studentUid: student.studentUid,
       studentName: student.fullName,
@@ -92,7 +93,7 @@ export async function GET(
         verifyCode: c.verificationCode,
         issueDate: formatDate(c.issueDate),
       })),
-      verifyUrl: `${appUrl}/verify/${encodeURIComponent(student.studentUid)}`,
+      verifyUrl,
     });
 
     return new NextResponse(Buffer.from(pdfBytes), {
