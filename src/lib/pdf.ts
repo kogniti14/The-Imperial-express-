@@ -4,6 +4,17 @@ import fs from 'fs';
 import path from 'path';
 import { decodePhotoDataUri } from './student-photo';
 import { decodeBinaryDataUri } from './school-validation';
+import { DEFAULT_COLLABORATION_ATTRIBUTION, normalizeAttribution } from './collaboration-branding';
+import prisma from './prisma';
+
+async function getPdfAttributionLabel(): Promise<string> {
+  try {
+    const row = await prisma.systemSetting.findUnique({ where: { key: 'dual_branding_attribution' } });
+    return normalizeAttribution(row?.value);
+  } catch {
+    return DEFAULT_COLLABORATION_ATTRIBUTION;
+  }
+}
 
 async function embedOfficialLogo(doc: PDFDocument, variant: 'full' | 'emblem' = 'emblem'): Promise<PDFImage | null> {
   try {
@@ -172,11 +183,10 @@ export async function generateReceiptPdf(data: {
   page.drawText('OFFICIAL REGISTRATION & FEE RECEIPT', { x: titleX, y: 747, size: 10.5, font: sansBold, color: GOLD });
 
   if (schoolLogo) {
+    const attr = await getPdfAttributionLabel();
     page.drawRectangle({ x: 496, y: 752, width: 54, height: 54, color: WHITE, borderColor: GOLD, borderWidth: 1 });
     drawImageFit(page, schoolLogo, 496, 752, 54, 54, 4);
-    if (data.schoolCode) {
-      page.drawText(sanitizePdfText(data.schoolCode), { x: 496, y: 740, size: 6.5, font: sansBold, color: GOLD_LIGHT });
-    }
+    page.drawText(sanitizePdfText(`${attr} | ${data.schoolCode || data.schoolName}`).slice(0, 46), { x: 104, y: 734, size: 7, font: sansBold, color: GOLD_LIGHT });
   } else {
     page.drawRectangle({ x: 430, y: 752, width: 125, height: 48, color: rgb(0.08, 0.16, 0.31), borderColor: GOLD, borderWidth: 1 });
     page.drawText('STATUS', { x: 444, y: 782, size: 8, font: sans, color: GOLD_LIGHT });
@@ -333,12 +343,13 @@ export async function generateAdmitCardPdf(data: {
   drawCenteredText(page, `ADMIT CARD / HALL TICKET  -  SESSION ${data.academicSession}`, 758, sansBold, 10, WHITE);
   drawCenteredText(page, data.examTitle.toUpperCase(), 739, sansBold, 9.5, GOLD);
   if (schoolLogo) {
+    const attr = await getPdfAttributionLabel();
     drawCenteredText(
       page,
-      `In Association with: ${data.schoolName}${data.isSnapshotBranding ? ' (Archived Seal)' : ''}`,
+      `${attr}: ${data.schoolName}${data.isSnapshotBranding ? ' (Archived Seal)' : ''}`,
       724,
-      sans,
-      7.2,
+      sansBold,
+      7,
       GOLD_LIGHT
     );
   }
@@ -490,22 +501,26 @@ export async function generateCertificatePdf(data: {
   const schoolLogo = await embedSchoolLogo(doc, data.schoolLogoDataUri);
 
   if (schoolLogo) {
+    const attr = await getPdfAttributionLabel();
     // Side-by-side prestigious dual branding centered at top
-    const boxSize = 72;
-    const leftX = 330;
-    const rightX = 440;
+    const boxSize = 70;
+    const leftX = 310;
+    const rightX = 462;
     const logoY = 456;
 
     page.drawRectangle({ x: leftX, y: logoY, width: boxSize, height: boxSize, color: WHITE, borderColor: GOLD, borderWidth: 1.4 });
     if (certEmblem) drawImageFit(page, certEmblem, leftX, logoY, boxSize, boxSize, 6);
 
-    // Gold vertical separator between Council Logo and School Logo
-    page.drawLine({ start: { x: 420.94, y: logoY + 4 }, end: { x: 420.94, y: logoY + boxSize - 4 }, thickness: 1.4, color: GOLD });
+    // Collaboration attribution centered between BOTH logos
+    drawCenteredText(page, attr.replace(/ WITH$/, ''), logoY + 38, sansBold, 6.2, GOLD);
+    if (attr.endsWith(' WITH')) {
+      drawCenteredText(page, 'WITH', logoY + 28, sansBold, 6.2, GOLD);
+    }
 
     page.drawRectangle({ x: rightX, y: logoY, width: boxSize, height: boxSize, color: WHITE, borderColor: GOLD, borderWidth: 1.4 });
     drawImageFit(page, schoolLogo, rightX, logoY, boxSize, boxSize, 6);
 
-    drawCenteredText(page, 'THE IMPERIAL EXPRESS  ×  ' + data.schoolName.toUpperCase(), 438, serifBold, 14, NAVY);
+    drawCenteredText(page, `THE IMPERIAL EXPRESS  ${attr}  ${data.schoolName.toUpperCase()}`, 438, serifBold, 11.5, NAVY);
     drawCenteredText(
       page,
       `NATIONAL OLYMPIAD & SCHOLASTIC ASSESSMENT COUNCIL${data.schoolCode ? `  |  SCHOOL CODE: ${data.schoolCode}` : ''}`,
@@ -629,14 +644,17 @@ export async function generateStudentIdCardPdf(data: {
     drawImageFit(page, schoolLogo, 394, 223, 46, 46, 3);
   }
 
-  drawCenteredText(page, 'THE IMPERIAL EXPRESS', 255, serifBold, 14.5, GOLD_LIGHT);
-  drawCenteredText(page, 'OFFICIAL STUDENT IDENTITY CARD', 241, sansBold, 8, WHITE);
+  const idAttr = schoolLogo ? await getPdfAttributionLabel() : '';
+  drawCenteredText(page, 'THE IMPERIAL EXPRESS', 257, serifBold, 14, GOLD_LIGHT);
+  drawCenteredText(page, 'OFFICIAL STUDENT IDENTITY CARD', 244, sansBold, 7.6, WHITE);
   drawCenteredText(
     page,
-    `${data.schoolName.slice(0, 44)}${data.schoolCode ? ` (${data.schoolCode})` : ''}`,
-    224,
+    schoolLogo
+      ? `${idAttr}: ${data.schoolName.slice(0, 34)}${data.schoolCode ? ` (${data.schoolCode})` : ''}`
+      : `${data.schoolName.slice(0, 44)}${data.schoolCode ? ` (${data.schoolCode})` : ''}`,
+    229,
     sansBold,
-    7.2,
+    6.4,
     GOLD
   );
 
@@ -768,12 +786,13 @@ export async function generateResultCardPdf(data: {
   drawCenteredText(page, `OFFICIAL RESULT CARD / MARK SHEET  -  SESSION ${data.academicSession}`, 758, sansBold, 10, WHITE);
   drawCenteredText(page, data.examTitle.toUpperCase(), 739, sansBold, 9.5, GOLD);
   if (schoolLogo) {
+    const attr = await getPdfAttributionLabel();
     drawCenteredText(
       page,
-      `${data.schoolName}${data.schoolCode ? ` (${data.schoolCode})` : ''}${data.isSnapshotBranding ? ' - Sealed Seal' : ''}`,
+      `${attr}: ${data.schoolName}${data.schoolCode ? ` (${data.schoolCode})` : ''}${data.isSnapshotBranding ? ' - Sealed Seal' : ''}`,
       724,
-      sans,
-      7.2,
+      sansBold,
+      7,
       GOLD_LIGHT
     );
   }
@@ -930,14 +949,17 @@ export async function generateStudentProfilePdf(data: {
     page.drawRectangle({ x: 499, y: 740, width: 52, height: 52, color: WHITE, borderColor: GOLD, borderWidth: 1 });
     drawImageFit(page, schoolLogo, 499, 740, 52, 52, 3);
   }
+  const profAttr = schoolLogo ? await getPdfAttributionLabel() : '';
   drawCenteredText(page, 'THE IMPERIAL EXPRESS', 778, serifBold, 20, GOLD_LIGHT);
   drawCenteredText(page, 'OFFICIAL STUDENT PROFILE DOSSIER', 756, sansBold, 10.5, WHITE);
   drawCenteredText(
     page,
-    `${data.schoolName}${data.schoolCode ? ` (${data.schoolCode})` : ''}  |  Session ${data.academicSession}`,
+    schoolLogo
+      ? `${profAttr}: ${data.schoolName}${data.schoolCode ? ` (${data.schoolCode})` : ''}`
+      : `${data.schoolName}${data.schoolCode ? ` (${data.schoolCode})` : ''}  |  Session ${data.academicSession}`,
     736,
-    sans,
-    8.5,
+    sansBold,
+    7.5,
     GOLD
   );
 

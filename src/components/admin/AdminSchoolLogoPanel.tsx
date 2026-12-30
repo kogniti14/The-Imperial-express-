@@ -6,6 +6,7 @@ import {
   Building2, AlertTriangle, RefreshCw, Upload,
 } from 'lucide-react';
 import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
+import { ALLOWED_COLLABORATION_ATTRIBUTIONS, DEFAULT_COLLABORATION_ATTRIBUTION } from '@/lib/collaboration-branding';
 
 export function AdminSchoolLogoPanel({
   notify,
@@ -28,6 +29,31 @@ export function AdminSchoolLogoPanel({
   const [autoApprove, setAutoApprove] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attribution, setAttribution] = useState<string>(DEFAULT_COLLABORATION_ATTRIBUTION);
+  const [savingAttr, setSavingAttr] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/admin/branding/attribution', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.attribution) setAttribution(d.attribution); })
+      .catch(() => {});
+  }, []);
+
+  async function saveAttribution() {
+    setSavingAttr(true);
+    try {
+      const r = await fetch('/api/admin/branding/attribution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attribution }),
+      });
+      const d = await r.json();
+      if (r.ok) notify(`Official collaboration attribution updated to "${d.attribution}".`);
+      else setError(d.error || 'Could not save attribution wording.');
+    } finally {
+      setSavingAttr(false);
+    }
+  }
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -100,6 +126,39 @@ export function AdminSchoolLogoPanel({
 
   return (
     <div className="space-y-5 text-xs">
+      {/* Global Collaboration Attribution Control */}
+      <div className="card p-4 border-gold-300 bg-ivory-100/70 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-gold-700">Official Dual-Branding Standard</div>
+            <h3 className="font-serif text-base font-bold text-imperial-950">Collaboration Attribution Wording (All PDFs &amp; Website Headers)</h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select className="input py-1.5 text-xs w-auto" value={attribution} onChange={(e) => setAttribution(e.target.value)}>
+              {ALLOWED_COLLABORATION_ATTRIBUTIONS.map((lbl) => (
+                <option key={lbl} value={lbl}>{lbl}</option>
+              ))}
+            </select>
+            <button type="button" disabled={savingAttr} onClick={saveAttribution} className="btn-gold py-1.5 px-4 text-xs">
+              {savingAttr ? 'Saving…' : 'Save Wording'}
+            </button>
+          </div>
+        </div>
+        <div className="rounded-xl border border-ivory-300 bg-white p-3 flex flex-wrap items-center justify-center gap-3">
+          <div className="h-9 w-9 rounded-lg border border-gold-300 p-1 flex items-center justify-center">
+            <img src="/images/imperial-express-emblem.png" alt="THE IMPERIAL EXPRESS" className="h-full w-full object-contain" />
+          </div>
+          <div className="text-center px-2">
+            <div className="h-px bg-gold-400/70 mb-1" />
+            <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-imperial-800">{attribution}</div>
+            <div className="h-px bg-gold-400/70 mt-1" />
+          </div>
+          <div className="h-9 px-3 rounded-lg border border-dashed border-imperial-300 flex items-center justify-center text-[10px] font-bold text-imperial-500">
+            APPROVED SCHOOL / PARTNER LOGO
+          </div>
+        </div>
+      </div>
+
       {/* Header */}
       <div className="rounded-2xl bg-gradient-to-r from-imperial-950 via-imperial-900 to-imperial-950 p-5 text-white border border-gold-500/30">
         <div className="flex flex-wrap items-center justify-between gap-4">
