@@ -282,7 +282,8 @@ export async function POST(req: Request) {
               ...(photoCheck.valid
                 ? {
                     photoUrl: photoDataUri,
-                    photoStatus: 'PENDING',
+                    photoStatus: 'VERIFIED',
+                    photoRemarks: 'Automatically verified upon valid image upload',
                     photoUploadedAt: new Date(),
                     photoUpdatedAt: new Date(),
                   }
@@ -310,7 +311,8 @@ export async function POST(req: Request) {
               dateOfBirth: parsedDob && !Number.isNaN(parsedDob.getTime()) ? parsedDob : null,
               parentConsentGiven: true,
               photoUrl: photoDataUri,
-              photoStatus: 'PENDING',
+              photoStatus: 'VERIFIED',
+              photoRemarks: 'Automatically verified upon valid image upload',
               photoUploadedAt: new Date(),
               photoUpdatedAt: new Date(),
             },

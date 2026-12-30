@@ -313,6 +313,50 @@ async function runStartupHooks() {
       update: {},
       create: { key: 'contact_phone', value: '+91 9217106881', group: 'GENERAL', description: 'Official helpline telephone' },
     });
+
+    // Safely auto-verify existing uploaded student photographs that are still PENDING
+    // (never touches REJECTED photos or rows without a valid photoUrl).
+    const pendingWithPhoto = await prisma.studentProfile.findMany({
+      where: {
+        photoStatus: 'PENDING',
+        photoUrl: { not: null },
+      },
+      select: { id: true, photoUrl: true },
+    });
+    let autoVerifiedCount = 0;
+    for (const sp of pendingWithPhoto) {
+      const raw = typeof sp.photoUrl === 'string' ? sp.photoUrl.trim() : '';
+      if (!raw) continue;
+      const isValidLegacyUrl = /^https?:\/\//i.test(raw);
+      const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(raw);
+      let isValidImage = isValidLegacyUrl;
+      if (match) {
+        const declared = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+        if (buf.length >= 32 && buf.length <= 2 * 1024 * 1024) {
+          const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+          const isPng =
+            buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+            buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+          const isWebp = buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+          isValidImage = (declared === 'image/jpeg' && isJpeg) || (declared === 'image/png' && isPng) || (declared === 'image/webp' && isWebp);
+        }
+      }
+      if (isValidImage) {
+        await prisma.studentProfile.update({
+          where: { id: sp.id },
+          data: {
+            photoStatus: 'VERIFIED',
+            photoRemarks: 'Automatically verified (valid uploaded image)',
+            photoUpdatedAt: new Date(),
+          },
+        });
+        autoVerifiedCount += 1;
+      }
+    }
+    if (autoVerifiedCount > 0) {
+      console.log(`[prepare-hostinger] Auto-verified ${autoVerifiedCount} existing PENDING student photograph(s).`);
+    }
   } catch (err) {
     console.warn('[prepare-hostinger] Startup hook note:', err instanceof Error ? err.message : err);
   } finally {

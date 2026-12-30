@@ -184,7 +184,8 @@ export async function POST(req: Request) {
           state: d.state,
           pinCode: d.pinCode,
           photoUrl: d.photoDataUri!.trim(),
-          photoStatus: 'PENDING',
+          photoStatus: 'VERIFIED',
+          photoRemarks: 'Automatically verified upon valid image upload',
           photoUploadedAt: now,
           photoUpdatedAt: now,
           parentConsentGiven: true,
@@ -221,7 +222,8 @@ export async function POST(req: Request) {
         if (photoCheck.valid) {
           const now = new Date();
           updates.photoUrl = d.photoDataUri.trim();
-          updates.photoStatus = 'PENDING';
+          updates.photoStatus = 'VERIFIED';
+          updates.photoRemarks = 'Automatically verified upon valid image upload';
           updates.photoUploadedAt = now;
           updates.photoUpdatedAt = now;
         }

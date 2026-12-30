@@ -177,7 +177,14 @@ export async function POST(
       ? (['VERIFIED', 'PENDING', 'REJECTED'].includes(String(body.photoStatus || '').toUpperCase())
           ? String(body.photoStatus).toUpperCase()
           : 'VERIFIED')
-      : 'PENDING';
+      : 'VERIFIED';
+
+    const autoRemarks =
+      typeof body.remarks === 'string' && body.remarks.trim()
+        ? body.remarks.trim().slice(0, 240)
+        : !isAdmin
+        ? 'Automatically verified upon valid image upload'
+        : null;
 
     const updated = await prisma.studentProfile.update({
       where: { id: student.id },
@@ -186,7 +193,7 @@ export async function POST(
         photoStatus: nextStatus,
         photoUploadedAt: student.photoUrl ? undefined : now,
         photoUpdatedAt: now,
-        photoRemarks: typeof body.remarks === 'string' ? body.remarks.trim().slice(0, 240) : null,
+        photoRemarks: autoRemarks,
       },
       select: {
         id: true,
@@ -215,7 +222,7 @@ export async function POST(
       photoUrl: `/api/students/${encodeURIComponent(student.studentUid)}/photo?v=${now.getTime()}`,
       message: isAdmin
         ? `Photograph updated & marked ${nextStatus}. Reflects automatically across all modules!`
-        : 'Passport photograph uploaded successfully and submitted for verification.',
+        : 'Passport photograph uploaded and automatically verified across all modules!',
     });
   } catch (err) {
     console.error('Student photo POST error:', err);
