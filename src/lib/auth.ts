@@ -354,6 +354,7 @@ export async function requireCompletedProfile(allowedRoles?: UserRole[]) {
   if (auth.errorResponse) return auth;
   const s = auth.session;
   const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(s.role);
+  const roleCompletePath = s.role === 'SCHOOL_COORDINATOR' ? '/school/complete-profile' : '/student/complete-profile';
   if (!isStaff) {
     if (s.dashboardAccessStatus && ['RESTRICTED', 'SUSPENDED', 'DISABLED'].includes(s.dashboardAccessStatus)) {
       return {
@@ -363,7 +364,7 @@ export async function requireCompletedProfile(allowedRoles?: UserRole[]) {
             error: `Your dashboard access is currently ${s.dashboardAccessStatus}. Contact info@theimperialexpress.com.`,
             code: 'ACCESS_RESTRICTED',
             dashboardAccessStatus: s.dashboardAccessStatus,
-            redirectTo: '/complete-profile',
+            redirectTo: roleCompletePath,
           },
           { status: 403 }
         ),
@@ -381,7 +382,7 @@ export async function requireCompletedProfile(allowedRoles?: UserRole[]) {
             code: s.dashboardAccessStatus === 'PENDING' ? 'PENDING_VERIFICATION' : 'PROFILE_INCOMPLETE',
             profileStatus: s.profileStatus,
             dashboardAccessStatus: s.dashboardAccessStatus,
-            redirectTo: '/complete-profile',
+            redirectTo: roleCompletePath,
           },
           { status: 403 }
         ),

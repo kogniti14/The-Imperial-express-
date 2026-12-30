@@ -54,14 +54,26 @@ export function validateStrongPassword(password: string): { ok: boolean; error?:
   return { ok: true };
 }
 
+export function getProfileCompletionPath(role: string): string {
+  if (['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) return '/admin';
+  if (role === 'SCHOOL_COORDINATOR') return '/school/complete-profile';
+  return '/student/complete-profile';
+}
+
+export function getLockedAccountType(role: string): 'STUDENT' | 'SCHOOL' | 'STAFF' {
+  if (['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) return 'STAFF';
+  if (role === 'SCHOOL_COORDINATOR') return 'SCHOOL';
+  return 'STUDENT';
+}
+
 export function getRoleRedirect(
   role: string,
   profileStatus?: string | null,
   dashboardAccessStatus?: string | null
 ): string {
   if (['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) return '/admin';
-  if (profileStatus && profileStatus !== 'COMPLETED') return '/complete-profile';
-  if (dashboardAccessStatus && dashboardAccessStatus !== 'ACTIVE') return '/complete-profile';
+  if (profileStatus && profileStatus !== 'COMPLETED') return getProfileCompletionPath(role);
+  if (dashboardAccessStatus && dashboardAccessStatus !== 'ACTIVE') return getProfileCompletionPath(role);
   if (role === 'SCHOOL_COORDINATOR') return '/school';
   return '/student';
 }

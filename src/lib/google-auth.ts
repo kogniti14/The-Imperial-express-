@@ -127,6 +127,49 @@ export async function completeGoogleSignIn(params: {
       }
     }
 
+    // Strict portal-to-role isolation: NEVER allow cross-role login or role switching via Google OAuth!
+    const isExistingStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role);
+    if (!isExistingStaff) {
+      if (portalHint === 'SCHOOL' && user.role !== 'SCHOOL_COORDINATOR') {
+        await writeAuditLog({
+          userId: user.id,
+          targetUserId: user.id,
+          targetEmail: user.email,
+          action: 'LOGIN_BLOCKED',
+          entity: 'User',
+          entityId: user.id,
+          details: { method, reason: 'WRONG_PORTAL_STUDENT_ON_SCHOOL', storedRole: user.role },
+          status: 'BLOCKED',
+          ipAddress: ip,
+          userAgent: ua,
+        });
+        return {
+          ok: false,
+          status: 403,
+          error: 'This Google account is registered as a Student Account. Please sign in through Student Login.',
+        };
+      }
+      if (portalHint === 'STUDENT' && user.role === 'SCHOOL_COORDINATOR') {
+        await writeAuditLog({
+          userId: user.id,
+          targetUserId: user.id,
+          targetEmail: user.email,
+          action: 'LOGIN_BLOCKED',
+          entity: 'User',
+          entityId: user.id,
+          details: { method, reason: 'WRONG_PORTAL_SCHOOL_ON_STUDENT', storedRole: user.role },
+          status: 'BLOCKED',
+          ipAddress: ip,
+          userAgent: ua,
+        });
+        return {
+          ok: false,
+          status: 403,
+          error: 'This Google account is registered as a School Account. Please sign in through School Login.',
+        };
+      }
+    }
+
     // Securely link Google ID while preserving existing role, IDs, records, and profileStatus!
     await prisma.user.update({
       where: { id: user.id },

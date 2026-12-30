@@ -7,7 +7,12 @@ import {
   getUserAgent,
   signSessionToken,
   attachSessionCookie,
+  SESSION_TTL_JWT,
+  SESSION_TTL_SECONDS,
   writeAuditLog,
+  type ProfileStatus,
+  type DashboardAccessStatus,
+  type VerificationStatus,
   type UserRole,
 } from '@/lib/auth';
 import {
@@ -80,8 +85,16 @@ export async function POST(req: Request) {
       if (!user.isActive) {
         return NextResponse.json({ error: 'Your account has been blocked by the Super Admin. Contact info@theimperialexpress.com.' }, { status: 403 });
       }
-      if (user.role === 'SCHOOL_COORDINATOR' && user.school?.status !== 'APPROVED') {
-        return NextResponse.json({ error: 'Your school account is pending Super Admin verification & approval.' }, { status: 403 });
+      if (user.role === 'SCHOOL_COORDINATOR' && user.school && ['REJECTED', 'SUSPENDED'].includes(user.school.status)) {
+        return NextResponse.json(
+          {
+            error:
+              user.school.status === 'REJECTED'
+                ? 'Your school registration was rejected by the Super Admin. Contact info@theimperialexpress.com.'
+                : 'Your school account has been suspended by the Super Admin. Contact info@theimperialexpress.com.',
+          },
+          { status: 403 }
+        );
       }
 
       // Generate SEPARATE single-use OTPs for SMS & Email
@@ -266,6 +279,15 @@ export async function POST(req: Request) {
       data: { mobileVerified: true, lastLoginAt: new Date(), lastActivityAt: new Date(), failedLoginCount: 0, lockedUntil: null },
     });
 
+    const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(challenge.user.role);
+    const effectiveProfileStatus = isStaff ? 'COMPLETED' : ((challenge.user.profileStatus || 'COMPLETED') as ProfileStatus);
+    const effectiveAccessStatus = isStaff
+      ? 'ACTIVE'
+      : challenge.user.role === 'SCHOOL_COORDINATOR' && challenge.user.school && challenge.user.school.status !== 'APPROVED'
+      ? 'PENDING'
+      : ((challenge.user.dashboardAccessStatus || 'ACTIVE') as DashboardAccessStatus);
+    const effectiveVerificationStatus = (challenge.user.verificationStatus || 'NOT_REQUIRED') as VerificationStatus;
+
     const token = await signSessionToken(
       {
         userId: challenge.user.id,
@@ -274,9 +296,12 @@ export async function POST(req: Request) {
         role: challenge.user.role as UserRole,
         schoolId: challenge.user.school?.id || null,
         studentId: challenge.user.studentProfile?.id || null,
+        profileStatus: effectiveProfileStatus,
+        dashboardAccessStatus: effectiveAccessStatus,
+        verificationStatus: effectiveVerificationStatus,
         sessionVersion: challenge.user.sessionVersion,
       },
-      '7d'
+      SESSION_TTL_JWT
     );
 
     await writeAuditLog({
@@ -294,9 +319,9 @@ export async function POST(req: Request) {
 
     const res = NextResponse.json({
       success: true,
-      redirectTo: getRoleRedirect(challenge.user.role),
+      redirectTo: getRoleRedirect(challenge.user.role, effectiveProfileStatus, effectiveAccessStatus),
     });
-    return attachSessionCookie(res, token);
+    return attachSessionCookie(res, token, SESSION_TTL_SECONDS);
   } catch (err) {
     console.error('Mobile OTP error:', err);
     return NextResponse.json({ error: 'Unable to process mobile OTP login.' }, { status: 500 });

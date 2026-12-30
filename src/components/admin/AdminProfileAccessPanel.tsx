@@ -25,7 +25,7 @@ const BADGE_MAP: Record<string, string> = {
 
 export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => void }) {
   const [users, setUsers] = useState<any[]>([]);
-  const [summary, setSummary] = useState({ total: 0, completed: 0, incomplete: 0, pendingVerification: 0, activeAccess: 0, restrictedOrSuspended: 0 });
+  const [summary, setSummary] = useState({ total: 0, completed: 0, incomplete: 0, pendingVerification: 0, activeAccess: 0, restrictedOrSuspended: 0, roleMismatch: 0 });
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -91,6 +91,31 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
     }
   }
 
+  async function runChangeRole(u: any) {
+    const nextRole = u.role === 'SCHOOL_COORDINATOR' ? 'STUDENT' : 'SCHOOL_COORDINATOR';
+    const label = nextRole === 'SCHOOL_COORDINATOR' ? 'School Coordinator' : 'Student';
+    const reason = window.prompt(
+      `Change role for ${u.email} from ${u.role} to ${nextRole} (${label})?\n\nEnter mandatory audit reason:`,
+      u.roleMismatch ? 'Fixing mismatched account role mapping' : ''
+    );
+    if (!reason || !reason.trim()) return;
+    setErr(null);
+    setMsg(null);
+    const r = await fetch('/api/admin/profile-access', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: u.id, action: 'CHANGE_ROLE', nextRole, reason: reason.trim() }),
+    });
+    const d = await r.json();
+    if (!r.ok) setErr(d.error || 'Role update failed.');
+    else {
+      const text = `Account role updated to ${nextRole}. User will re-authenticate into the correct portal.`;
+      setMsg(text);
+      notify?.(text);
+      await load();
+    }
+  }
+
   async function openHistory(u: any) {
     setHistoryUser(u);
     setHistoryLogs([]);
@@ -116,7 +141,7 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-center">
         {[
           ['Total Accounts', summary.total, 'text-imperial-950'],
           ['Profile Completed', summary.completed, 'text-emerald-700'],
@@ -124,6 +149,7 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
           ['Pending Verification', summary.pendingVerification, 'text-amber-800'],
           ['Active Dashboards', summary.activeAccess, 'text-emerald-700'],
           ['Restricted / Suspended', summary.restrictedOrSuspended, 'text-rose-700'],
+          ['Role Mismatch Flags', summary.roleMismatch || 0, summary.roleMismatch > 0 ? 'text-amber-700' : 'text-slate-500'],
         ].map(([label, val, cls]) => (
           <div key={String(label)} className="card p-3">
             <div className="text-[10px] font-bold uppercase text-imperial-500">{label}</div>
@@ -194,7 +220,16 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
                   {u.school?.schoolCode && <div className="font-mono text-[10px] font-bold text-emerald-700">{u.school.schoolCode} {u.school.udiseCode ? `• UDISE ${u.school.udiseCode}` : ''}</div>}
                   {u.accessStatusReason && <div className="text-[10px] text-rose-700 mt-0.5">{u.accessStatusReason}</div>}
                 </td>
-                <td className="p-3"><span className="badge-navy text-[10px]">{u.role}</span></td>
+                <td className="p-3">
+                  <div className="flex flex-col items-start gap-1">
+                    <span className="badge-navy text-[10px]">{u.role}</span>
+                    {u.roleMismatch && (
+                      <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-300 px-1.5 py-0.5 text-[9px] font-bold">
+                        Role Mismatch
+                      </span>
+                    )}
+                  </div>
+                </td>
                 <td className="p-3"><span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${BADGE_MAP[u.profileStatus] || 'bg-slate-100'}`}>{u.profileStatus}</span></td>
                 <td className="p-3"><span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${BADGE_MAP[u.dashboardAccessStatus] || 'bg-slate-100'}`}>{u.dashboardAccessStatus}</span></td>
                 <td className="p-3"><span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${BADGE_MAP[u.verificationStatus] || 'bg-slate-100'}`}>{u.verificationStatus}</span></td>
@@ -206,6 +241,11 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
                       <button type="button" onClick={() => runAction(u.id, 'APPROVE_SCHOOL', `Approve ${u.school.schoolName}`)} className="text-emerald-700 hover:underline">Approve School</button>
                       <button type="button" onClick={() => runAction(u.id, 'REJECT_SCHOOL', `Reject ${u.school.schoolName}`, true)} className="text-rose-700 hover:underline">Reject</button>
                     </>
+                  )}
+                  {!['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(u.role) && (
+                    <button type="button" onClick={() => runChangeRole(u)} className="text-indigo-700 hover:underline">
+                      Fix Role
+                    </button>
                   )}
                   {u.role !== 'SUPER_ADMIN' && (
                     <>

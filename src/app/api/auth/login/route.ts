@@ -174,16 +174,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid email/mobile or password.' }, { status: 401 });
     }
 
-    // Strictly block unapproved school accounts on ALL portals
-    if (user.role === 'SCHOOL_COORDINATOR' && user.school?.status !== 'APPROVED') {
+    // Strictly block rejected/suspended school accounts on ALL portals.
+    // Pending/incomplete schools may sign in ONLY to their read-only /school/complete-profile verification screen (never /school dashboard).
+    if (user.role === 'SCHOOL_COORDINATOR' && user.school && ['REJECTED', 'SUSPENDED'].includes(user.school.status)) {
       await writeAuditLog({
         userId: user.id,
         targetUserId: user.id,
         targetEmail: user.email,
         action: 'LOGIN_BLOCKED',
         entity: 'School',
-        entityId: user.school?.id || user.id,
-        details: { reason: `SCHOOL_STATUS_${user.school?.status || 'UNKNOWN'}` },
+        entityId: user.school.id,
+        details: { reason: `SCHOOL_STATUS_${user.school.status}` },
         status: 'BLOCKED',
         ipAddress: ip,
         userAgent: ua,
@@ -191,17 +192,18 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            user.school?.status === 'REJECTED'
+            user.school.status === 'REJECTED'
               ? 'Your school registration was rejected by the Super Admin. Please contact info@theimperialexpress.com.'
-              : user.school?.status === 'SUSPENDED'
-              ? 'Your school account has been suspended by the Super Admin. Please contact info@theimperialexpress.com.'
-              : 'Your school account is pending Super Admin verification & approval. Access will be unlocked after approval and confirmation email.',
+              : 'Your school account has been suspended by the Super Admin. Please contact info@theimperialexpress.com.',
         },
         { status: 403 }
       );
     }
+    if (parsed.data.portal === 'student' && user.role === 'SCHOOL_COORDINATOR') {
+      return NextResponse.json({ error: 'This is a School Account. Please use the School Login portal.' }, { status: 403 });
+    }
     if (parsed.data.portal === 'school' && !['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN'].includes(user.role)) {
-      return NextResponse.json({ error: 'Please use the Student or Admin login portal for this account.' }, { status: 403 });
+      return NextResponse.json({ error: 'This is a Student or Staff Account. Please use the Student or Admin login portal.' }, { status: 403 });
     }
     if (parsed.data.portal === 'admin' && !['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role)) {
       return NextResponse.json({ error: 'Administrator credentials are required for this portal.' }, { status: 403 });

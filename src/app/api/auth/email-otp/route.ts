@@ -234,8 +234,22 @@ export async function POST(req: Request) {
       }
     }
 
+    if (user.role === 'SCHOOL_COORDINATOR' && user.school && ['REJECTED', 'SUSPENDED'].includes(user.school.status)) {
+      return NextResponse.json(
+        {
+          error:
+            user.school.status === 'REJECTED'
+              ? 'Your school registration was rejected by the Super Admin. Contact info@theimperialexpress.com.'
+              : 'Your school account has been suspended by the Super Admin. Contact info@theimperialexpress.com.',
+        },
+        { status: 403 }
+      );
+    }
+    if (parsed.data.portal === 'student' && user.role === 'SCHOOL_COORDINATOR') {
+      return NextResponse.json({ error: 'This is a School Account. Please use the School Login portal.' }, { status: 403 });
+    }
     if (parsed.data.portal === 'school' && !['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN'].includes(user.role)) {
-      return NextResponse.json({ error: 'Please use the Student or Admin login portal for this account.' }, { status: 403 });
+      return NextResponse.json({ error: 'This is a Student or Staff Account. Please use the Student or Admin login portal.' }, { status: 403 });
     }
     if (parsed.data.portal === 'admin' && !['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role)) {
       return NextResponse.json({ error: 'Administrator credentials are required for this portal.' }, { status: 403 });
@@ -311,12 +325,9 @@ export async function POST(req: Request) {
       userAgent: ua,
     });
 
-    const redirectTo =
-      !isStaff && (effectiveProfileStatus !== 'COMPLETED' || effectiveAccessStatus !== 'ACTIVE')
-        ? '/complete-profile'
-        : user.mustChangePassword
-        ? '/change-password'
-        : getRoleRedirect(user.role, effectiveProfileStatus, effectiveAccessStatus);
+    const redirectTo = user.mustChangePassword
+      ? '/change-password'
+      : getRoleRedirect(user.role, effectiveProfileStatus, effectiveAccessStatus);
 
     const res = NextResponse.json({
       success: true,

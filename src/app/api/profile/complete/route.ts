@@ -72,6 +72,7 @@ export async function GET() {
           schoolName: true,
           schoolId: true,
           board: true,
+          schoolAddress: true,
           city: true,
           district: true,
           state: true,
@@ -79,6 +80,7 @@ export async function GET() {
           dateOfBirth: true,
           gender: true,
           photoUrl: true,
+          photoStatus: true,
           parentConsentGiven: true,
         },
       },
@@ -109,6 +111,14 @@ export async function GET() {
           coordinatorContact: true,
           status: true,
           logoStatus: true,
+          logoVersion: true,
+          logoData: true,
+          photos: {
+            select: { category: true, label: true, status: true },
+          },
+          documents: {
+            select: { docType: true, fileName: true, status: true },
+          },
         },
       },
     },
@@ -118,8 +128,53 @@ export async function GET() {
     return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
   }
 
+  const lockedAccountType = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(user.role)
+    ? 'STAFF'
+    : user.role === 'SCHOOL_COORDINATOR'
+    ? 'SCHOOL'
+    : 'STUDENT';
+
+  const safeUser = {
+    ...user,
+    lockedAccountType,
+    school: user.school
+      ? {
+          id: user.school.id,
+          schoolCode: user.school.schoolCode,
+          schoolName: user.school.schoolName,
+          udiseCode: user.school.udiseCode,
+          registrationCode: user.school.registrationCode,
+          schoolCategory: user.school.schoolCategory,
+          managementType: user.school.managementType,
+          schoolBoard: user.school.schoolBoard,
+          affiliationNumber: user.school.affiliationNumber,
+          yearEstablished: user.school.yearEstablished,
+          schoolAddress: user.school.schoolAddress,
+          city: user.school.city,
+          district: user.school.district,
+          block: user.school.block,
+          state: user.school.state,
+          pinCode: user.school.pinCode,
+          schoolEmail: user.school.schoolEmail,
+          schoolContactNumber: user.school.schoolContactNumber,
+          principalName: user.school.principalName,
+          principalContact: user.school.principalContact,
+          coordinatorName: user.school.coordinatorName,
+          coordinatorEmail: user.school.coordinatorEmail,
+          coordinatorContact: user.school.coordinatorContact,
+          status: user.school.status,
+          logoStatus: user.school.logoStatus,
+          logoVersion: user.school.logoVersion,
+          hasLogo: Boolean(user.school.logoData),
+          photos: user.school.photos,
+          documents: user.school.documents,
+        }
+      : null,
+  };
+
   const res = NextResponse.json({
-    user,
+    user: safeUser,
+    lockedAccountType,
     policyVersion: CURRENT_POLICY_VERSION,
   });
 
@@ -150,30 +205,24 @@ export async function GET() {
 export async function PATCH(req: Request) {
   const auth = await requireAuth();
   if (auth.errorResponse) return auth.errorResponse;
-  const session = auth.session;
 
-  const body = await req.json().catch(() => ({}));
-  const accountType = body.accountType === 'SCHOOL' ? 'SCHOOL' : body.accountType === 'STUDENT' ? 'STUDENT' : null;
-  if (!accountType) {
-    return NextResponse.json({ error: 'Select STUDENT or SCHOOL account type.' }, { status: 400 });
-  }
-
-  const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { profileStatus: true, role: true } });
-  if (!user) return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
-  if (user.profileStatus === 'COMPLETED' || user.profileStatus === 'PENDING_VERIFICATION') {
-    return NextResponse.json({ error: 'Profile is already submitted and cannot switch account type.' }, { status: 400 });
-  }
-
-  const updated = await prisma.user.update({
-    where: { id: session.userId },
-    data: {
-      selectedAccountType: accountType,
-      profileStatus: 'IN_PROGRESS',
-    },
-    select: { id: true, profileStatus: true, selectedAccountType: true },
+  // STRICT SECURITY: Users can NEVER switch their assigned account type / role manually!
+  await writeAuditLog({
+    userId: auth.session.userId,
+    targetUserId: auth.session.userId,
+    targetEmail: auth.session.email,
+    action: 'ROLE_SWITCH_BLOCKED',
+    entity: 'User',
+    entityId: auth.session.userId,
+    details: { endpoint: 'PATCH /api/profile/complete', storedRole: auth.session.role },
+    status: 'BLOCKED',
+    ipAddress: getClientIp(req),
+    userAgent: getUserAgent(req),
   });
-
-  return NextResponse.json({ success: true, user: updated });
+  return NextResponse.json(
+    { error: 'Account type is locked to your registered login role and cannot be changed manually. Contact Super Admin if a role correction is required.' },
+    { status: 403 }
+  );
 }
 
 export async function POST(req: Request) {
@@ -186,7 +235,15 @@ export async function POST(req: Request) {
   try {
     const dbUser = await prisma.user.findUnique({
       where: { id: session.userId },
-      include: { studentProfile: true, school: true },
+      include: {
+        studentProfile: true,
+        school: {
+          include: {
+            photos: { select: { category: true } },
+            documents: { select: { docType: true } },
+          },
+        },
+      },
     });
     if (!dbUser) {
       return NextResponse.json({ error: 'Authenticated account not found.' }, { status: 404 });
@@ -196,8 +253,37 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
+
+    // STRICT BACKEND ROLE LOCK:
+    // NEVER trust body.accountType to determine or change the user's role!
+    // Derive strictly from the authenticated user's persisted DB role.
     const accountType: 'STUDENT' | 'SCHOOL' =
-      body.accountType === 'SCHOOL' ? 'SCHOOL' : 'STUDENT';
+      dbUser.role === 'SCHOOL_COORDINATOR' ? 'SCHOOL' : 'STUDENT';
+    const requestedType =
+      body.accountType === 'SCHOOL' ? 'SCHOOL' : body.accountType === 'STUDENT' ? 'STUDENT' : null;
+    if (requestedType && requestedType !== accountType) {
+      await writeAuditLog({
+        userId: dbUser.id,
+        targetUserId: dbUser.id,
+        targetEmail: dbUser.email,
+        action: 'ROLE_SWITCH_BLOCKED',
+        entity: 'User',
+        entityId: dbUser.id,
+        details: { storedRole: dbUser.role, lockedAccountType: accountType, attemptedType: requestedType },
+        status: 'BLOCKED',
+        ipAddress: ip,
+        userAgent: ua,
+      });
+      return NextResponse.json(
+        {
+          error:
+            accountType === 'SCHOOL'
+              ? 'This account is locked as a School Account. You cannot submit a Student profile with it.'
+              : 'This account is locked as a Student Account. You cannot submit a School profile with it.',
+        },
+        { status: 403 }
+      );
+    }
 
     // Mandatory policy acceptance check on backend
     if (body.policyAccepted !== true) {
@@ -323,7 +409,6 @@ export async function POST(req: Request) {
         data: {
           name: fullName,
           mobile: normMobile,
-          role: 'STUDENT',
           selectedAccountType: 'STUDENT',
           profileStatus: 'COMPLETED',
           dashboardAccessStatus: 'ACTIVE',
@@ -376,7 +461,7 @@ export async function POST(req: Request) {
           userId: dbUser.id,
           email: dbUser.email,
           name: fullName,
-          role: 'STUDENT' as UserRole,
+          role: dbUser.role as UserRole,
           schoolId: validSchoolId,
           studentId: savedProfile.id,
           profileStatus: 'COMPLETED',
@@ -453,26 +538,32 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Authorised Coordinator details are required.' }, { status: 400 });
     }
 
-    const decodedLogo = decodeBinaryDataUri(logoDataUri, false);
-    if (!decodedLogo || decodedLogo.buffer.length > MAX_SCHOOL_LOGO_BYTES) {
+    const existingHasLogo = Boolean(dbUser.school?.logoData);
+    const decodedLogo = logoDataUri ? decodeBinaryDataUri(logoDataUri, false) : null;
+    if (!decodedLogo && !existingHasLogo) {
       return NextResponse.json({ error: 'Valid Official School Logo (PNG/JPG/WEBP, max 3 MB) is mandatory.' }, { status: 400 });
     }
+    if (decodedLogo && decodedLogo.buffer.length > MAX_SCHOOL_LOGO_BYTES) {
+      return NextResponse.json({ error: 'School logo exceeds maximum allowed size of 3 MB.' }, { status: 400 });
+    }
 
+    const existingPhotoKeys = new Set((dbUser.school?.photos || []).map((p) => p.category));
     for (const reqKey of REQUIRED_PHOTO_KEYS) {
       const slot = SCHOOL_PHOTO_SLOTS.find((s) => s.key === reqKey);
-      if (!decodeBinaryDataUri(photos[reqKey], false)) {
+      if (!decodeBinaryDataUri(photos[reqKey], false) && !existingPhotoKeys.has(reqKey)) {
         return NextResponse.json({ error: `Mandatory school photograph missing or invalid: ${slot?.label || reqKey}.` }, { status: 400 });
       }
     }
+    const existingDocKeys = new Set((dbUser.school?.documents || []).map((d) => d.docType));
     for (const reqKey of REQUIRED_DOC_KEYS) {
       const slot = SCHOOL_DOC_SLOTS.find((s) => s.key === reqKey);
-      if (!decodeBinaryDataUri(documents[reqKey]?.dataUri, true)) {
+      if (!decodeBinaryDataUri(documents[reqKey]?.dataUri, true) && !existingDocKeys.has(reqKey)) {
         return NextResponse.json({ error: `Mandatory verification document missing or invalid: ${slot?.label || reqKey}.` }, { status: 400 });
       }
     }
 
     const schoolCode = dbUser.school?.schoolCode || `IE-SCH-${year}-${crypto.randomInt(100000, 999999)}`;
-    const logoSha = crypto.createHash('sha256').update(decodedLogo.buffer).digest('hex');
+    const logoSha = decodedLogo ? crypto.createHash('sha256').update(decodedLogo.buffer).digest('hex') : null;
 
     const savedSchool = dbUser.school
       ? await prisma.school.update({
@@ -499,12 +590,16 @@ export async function POST(req: Request) {
             coordinatorName,
             coordinatorEmail,
             coordinatorContact: normalizeMobile(coordinatorContact),
-            logoData: logoDataUri,
-            logoMimeType: decodedLogo.mime,
-            logoSizeBytes: decodedLogo.buffer.length,
-            logoStatus: 'PENDING',
-            logoUploadedAt: new Date(),
-            logoVersion: { increment: 1 },
+            ...(decodedLogo
+              ? {
+                  logoData: logoDataUri,
+                  logoMimeType: decodedLogo.mime,
+                  logoSizeBytes: decodedLogo.buffer.length,
+                  logoStatus: 'PENDING',
+                  logoUploadedAt: new Date(),
+                  logoVersion: { increment: 1 },
+                }
+              : {}),
           },
         })
       : await prisma.school.create({
@@ -534,27 +629,29 @@ export async function POST(req: Request) {
             coordinatorContact: normalizeMobile(coordinatorContact),
             status: 'PENDING',
             logoData: logoDataUri,
-            logoMimeType: decodedLogo.mime,
-            logoSizeBytes: decodedLogo.buffer.length,
+            logoMimeType: decodedLogo!.mime,
+            logoSizeBytes: decodedLogo!.buffer.length,
             logoStatus: 'PENDING',
             logoUploadedAt: new Date(),
             logoVersion: 1,
           },
         });
 
-    await prisma.schoolLogoHistory.create({
-      data: {
-        schoolId: savedSchool.id,
-        version: savedSchool.logoVersion || 1,
-        logoData: logoDataUri,
-        mimeType: decodedLogo.mime,
-        sizeBytes: decodedLogo.buffer.length,
-        sha256: logoSha,
-        status: 'UPLOADED',
-        actorId: dbUser.id,
-        actorName: coordinatorName,
-      },
-    });
+    if (decodedLogo && logoSha) {
+      await prisma.schoolLogoHistory.create({
+        data: {
+          schoolId: savedSchool.id,
+          version: savedSchool.logoVersion || 1,
+          logoData: logoDataUri,
+          mimeType: decodedLogo.mime,
+          sizeBytes: decodedLogo.buffer.length,
+          sha256: logoSha,
+          status: 'UPLOADED',
+          actorId: dbUser.id,
+          actorName: coordinatorName,
+        },
+      });
+    }
 
     for (const slot of SCHOOL_PHOTO_SLOTS) {
       const dec = decodeBinaryDataUri(photos[slot.key], false);
@@ -604,7 +701,6 @@ export async function POST(req: Request) {
       data: {
         name: coordinatorName,
         mobile: normalizeMobile(coordinatorContact),
-        role: 'SCHOOL_COORDINATOR',
         selectedAccountType: 'SCHOOL',
         profileStatus: 'COMPLETED',
         dashboardAccessStatus: 'PENDING',
@@ -669,7 +765,7 @@ export async function POST(req: Request) {
       dashboardAccessStatus: 'PENDING',
       verificationStatus: 'PENDING',
       schoolCode: savedSchool.schoolCode,
-      redirectTo: '/complete-profile',
+      redirectTo: '/school/complete-profile',
     });
     return attachSessionCookie(res, newToken, SESSION_TTL_SECONDS);
   } catch (err) {

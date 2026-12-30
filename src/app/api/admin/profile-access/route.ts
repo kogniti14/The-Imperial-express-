@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
       role: true,
       isActive: true,
       authProvider: true,
+      selectedAccountType: true,
       profileStatus: true,
       dashboardAccessStatus: true,
       verificationStatus: true,
@@ -76,16 +77,28 @@ export async function GET(req: NextRequest) {
     take: 500,
   });
 
+  const flaggedUsers = users.map((u) => {
+    const isStaff = ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(u.role);
+    const roleMismatch =
+      !isStaff &&
+      ((u.role === 'SCHOOL_COORDINATOR' && Boolean(u.studentProfile) && !u.school) ||
+        (['STUDENT', 'PARENT'].includes(u.role) && Boolean(u.school) && !u.studentProfile) ||
+        (u.selectedAccountType === 'SCHOOL' && ['STUDENT', 'PARENT'].includes(u.role)) ||
+        (u.selectedAccountType === 'STUDENT' && u.role === 'SCHOOL_COORDINATOR'));
+    return { ...u, roleMismatch };
+  });
+
   const summary = {
-    total: users.length,
-    completed: users.filter((u) => u.profileStatus === 'COMPLETED').length,
-    incomplete: users.filter((u) => u.profileStatus !== 'COMPLETED').length,
-    pendingVerification: users.filter((u) => u.verificationStatus === 'PENDING' || u.school?.status === 'PENDING').length,
-    activeAccess: users.filter((u) => u.isActive && u.dashboardAccessStatus === 'ACTIVE').length,
-    restrictedOrSuspended: users.filter((u) => !u.isActive || ['RESTRICTED', 'SUSPENDED', 'DISABLED'].includes(u.dashboardAccessStatus)).length,
+    total: flaggedUsers.length,
+    completed: flaggedUsers.filter((u) => u.profileStatus === 'COMPLETED').length,
+    incomplete: flaggedUsers.filter((u) => u.profileStatus !== 'COMPLETED').length,
+    pendingVerification: flaggedUsers.filter((u) => u.verificationStatus === 'PENDING' || u.school?.status === 'PENDING').length,
+    activeAccess: flaggedUsers.filter((u) => u.isActive && u.dashboardAccessStatus === 'ACTIVE').length,
+    restrictedOrSuspended: flaggedUsers.filter((u) => !u.isActive || ['RESTRICTED', 'SUSPENDED', 'DISABLED'].includes(u.dashboardAccessStatus)).length,
+    roleMismatch: flaggedUsers.filter((u) => u.roleMismatch).length,
   };
 
-  let filtered = users;
+  let filtered = flaggedUsers;
   if (q) {
     filtered = filtered.filter((u) =>
       [
@@ -244,6 +257,55 @@ export async function POST(req: Request) {
           accessStatusReason: reason || 'School verification rejected by Super Admin.',
         },
       });
+    } else if (action === 'CHANGE_ROLE') {
+      const nextRole = String(body.nextRole || '').toUpperCase();
+      if (!['STUDENT', 'PARENT', 'SCHOOL_COORDINATOR'].includes(nextRole)) {
+        return NextResponse.json({ error: 'Select STUDENT, PARENT, or SCHOOL_COORDINATOR.' }, { status: 400 });
+      }
+      if (target.id === session.userId || ['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(target.role)) {
+        return NextResponse.json({ error: 'Staff/Super Admin roles cannot be changed through this panel.' }, { status: 400 });
+      }
+      if (!reason) {
+        return NextResponse.json({ error: 'Provide a clear audit reason for correcting the account role.' }, { status: 400 });
+      }
+      const nextAccountType = nextRole === 'SCHOOL_COORDINATOR' ? 'SCHOOL' : 'STUDENT';
+      const nextAccess =
+        nextRole === 'SCHOOL_COORDINATOR' && target.school?.status !== 'APPROVED'
+          ? 'PENDING'
+          : target.profileStatus === 'COMPLETED'
+          ? 'ACTIVE'
+          : 'PENDING';
+      const nextVerify =
+        nextRole === 'SCHOOL_COORDINATOR'
+          ? target.school?.status === 'APPROVED'
+            ? 'VERIFIED'
+            : 'PENDING'
+          : 'NOT_REQUIRED';
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          role: nextRole,
+          selectedAccountType: nextAccountType,
+          dashboardAccessStatus: nextAccess,
+          verificationStatus: nextVerify,
+          accessStatusReason: `Role updated from ${target.role} to ${nextRole}: ${reason}`,
+          sessionVersion: { increment: 1 },
+        },
+      });
+      await writeAuditLog({
+        userId: session.userId,
+        targetUserId: target.id,
+        targetEmail: target.email,
+        action: 'PROFILE_ACCESS_CHANGE_ROLE',
+        entity: 'User',
+        entityId: target.id,
+        previousValues: { role: target.role, selectedAccountType: target.selectedAccountType },
+        newValues: { role: nextRole, selectedAccountType: nextAccountType, reason },
+        status: 'SUCCESS',
+        ipAddress: ip,
+        userAgent: ua,
+      });
+      return NextResponse.json({ success: true, role: nextRole });
     } else {
       return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });
     }

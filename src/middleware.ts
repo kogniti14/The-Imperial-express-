@@ -124,11 +124,14 @@ export async function middleware(request: NextRequest) {
   }
 
   const isApi = pathname.startsWith('/api/');
-  const isAdminRoute = pathname.startsWith('/admin');
-  const isStudentRoute = pathname.startsWith('/student');
-  const isSchoolRoute = pathname.startsWith('/school');
+  const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  const isStudentCompleteProfile = pathname === '/student/complete-profile' || pathname.startsWith('/student/complete-profile/');
+  const isSchoolCompleteProfile = pathname === '/school/complete-profile' || pathname.startsWith('/school/complete-profile/');
+  const isLegacyCompleteProfile = pathname === '/complete-profile' || pathname.startsWith('/complete-profile/');
+  const isStudentRoute = (pathname === '/student' || pathname.startsWith('/student/')) && !isStudentCompleteProfile;
+  const isSchoolRoute = (pathname === '/school' || pathname.startsWith('/school/')) && !isSchoolCompleteProfile;
   const isExamRunner = pathname.startsWith('/exam/');
-  const isCompleteProfile = pathname.startsWith('/complete-profile');
+  const isAnyCompleteProfile = isStudentCompleteProfile || isSchoolCompleteProfile || isLegacyCompleteProfile;
 
   // Refresh Supabase Auth cookies (no-op when Supabase public env vars aren't set yet)
   const sb = await updateSupabaseSession(request);
@@ -160,35 +163,87 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 2. Normal RBAC + Mandatory First-Time Profile Completion guards
-  if (!isAdminRoute && !isStudentRoute && !isSchoolRoute && !isExamRunner && !isCompleteProfile) {
+  // 2. Normal RBAC + Strict Single-Role Profile Completion guards
+  if (!isAdminRoute && !isStudentRoute && !isSchoolRoute && !isExamRunner && !isAnyCompleteProfile) {
     return sb.response;
   }
 
   if (!role) {
-    const loginPath = isSchoolRoute ? '/login/school' : isStudentRoute || isExamRunner || isCompleteProfile ? '/login/student' : '/login';
+    const loginPath =
+      isSchoolRoute || isSchoolCompleteProfile
+        ? '/login/school'
+        : isStudentRoute || isStudentCompleteProfile || isExamRunner || isLegacyCompleteProfile
+        ? '/login/student'
+        : '/login';
     const url = buildPublicUrl(request, loginPath);
     url.searchParams.set('next', pathname);
     return applySupabaseCookies(NextResponse.redirect(url), sb.supabaseCookies);
   }
 
-  // Strictly block dashboard/exam direct URL access until profile is COMPLETED AND dashboard access is ACTIVE!
-  if ((isStudentRoute || isSchoolRoute || isExamRunner) && !isStaff && (profileStatus !== 'COMPLETED' || dashboardAccessStatus !== 'ACTIVE')) {
-    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/complete-profile')), sb.supabaseCookies);
-  }
+  const isSchoolRole = role === 'SCHOOL_COORDINATOR';
+  const isStudentOrParentRole = role === 'STUDENT' || role === 'PARENT';
+  const isOnboardingIncomplete = profileStatus !== 'COMPLETED' || dashboardAccessStatus !== 'ACTIVE';
+  const roleCompletePath = isSchoolRole ? '/school/complete-profile' : '/student/complete-profile';
+  const roleDashboardPath = isStaff ? '/admin' : isSchoolRole ? '/school' : '/student';
 
-  if (isCompleteProfile && isStaff) {
+  // Staff never enter public profile completion screens
+  if (isAnyCompleteProfile && isStaff) {
     return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/admin')), sb.supabaseCookies);
   }
 
-  if (isAdminRoute && !['SUPER_ADMIN', 'ADMIN', 'EXAM_MANAGER', 'TEACHER'].includes(role)) {
-    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/')), sb.supabaseCookies);
+  // Legacy /complete-profile strictly redirects to the user's single assigned role flow (NEVER renders dual selector)
+  if (isLegacyCompleteProfile) {
+    return applySupabaseCookies(
+      NextResponse.redirect(buildPublicUrl(request, isOnboardingIncomplete ? roleCompletePath : roleDashboardPath)),
+      sb.supabaseCookies
+    );
+  }
+
+  // Cross-role isolation on profile completion routes
+  if (isSchoolCompleteProfile && !isSchoolRole) {
+    return applySupabaseCookies(
+      NextResponse.redirect(buildPublicUrl(request, isOnboardingIncomplete ? '/student/complete-profile' : '/student')),
+      sb.supabaseCookies
+    );
+  }
+  if (isStudentCompleteProfile && isSchoolRole) {
+    return applySupabaseCookies(
+      NextResponse.redirect(buildPublicUrl(request, isOnboardingIncomplete ? '/school/complete-profile' : '/school')),
+      sb.supabaseCookies
+    );
+  }
+
+  // Completed & ACTIVE users revisiting their own complete-profile go straight to their dashboard
+  if (isStudentCompleteProfile && isStudentOrParentRole && !isOnboardingIncomplete) {
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/student')), sb.supabaseCookies);
+  }
+  if (isSchoolCompleteProfile && isSchoolRole && !isOnboardingIncomplete) {
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/school')), sb.supabaseCookies);
+  }
+
+  // Cross-role dashboard isolation
+  if (isAdminRoute && !isStaff) {
+    return applySupabaseCookies(
+      NextResponse.redirect(buildPublicUrl(request, isOnboardingIncomplete ? roleCompletePath : roleDashboardPath)),
+      sb.supabaseCookies
+    );
   }
   if (isSchoolRoute && !['SCHOOL_COORDINATOR', 'SUPER_ADMIN', 'ADMIN'].includes(role)) {
-    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/')), sb.supabaseCookies);
+    return applySupabaseCookies(
+      NextResponse.redirect(buildPublicUrl(request, isOnboardingIncomplete ? '/student/complete-profile' : '/student')),
+      sb.supabaseCookies
+    );
   }
   if ((isStudentRoute || isExamRunner) && !['STUDENT', 'PARENT', 'SUPER_ADMIN', 'ADMIN'].includes(role)) {
-    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, '/')), sb.supabaseCookies);
+    return applySupabaseCookies(
+      NextResponse.redirect(buildPublicUrl(request, isOnboardingIncomplete ? '/school/complete-profile' : '/school')),
+      sb.supabaseCookies
+    );
+  }
+
+  // Strictly block dashboard/exam direct URL access until profile is COMPLETED AND dashboard access is ACTIVE!
+  if ((isStudentRoute || isSchoolRoute || isExamRunner) && !isStaff && isOnboardingIncomplete) {
+    return applySupabaseCookies(NextResponse.redirect(buildPublicUrl(request, roleCompletePath)), sb.supabaseCookies);
   }
 
   return sb.response;
