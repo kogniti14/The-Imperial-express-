@@ -22,7 +22,8 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const q = (searchParams.get('q') || '').trim();
-    const limit = Math.min(50, Math.max(5, Number(searchParams.get('limit') || 25) || 25));
+    const limit = Math.min(2000, Math.max(5, Number(searchParams.get('limit') || 50) || 50));
+    const offset = Math.max(0, Number(searchParams.get('offset') || 0) || 0);
 
     const realWhere =
       q.length < 2
@@ -50,7 +51,7 @@ export async function GET(req: Request) {
             ],
           };
 
-    const [realSchools, onboardingRecords] = await Promise.all([
+    const [realSchools, onboardingRecords, realTotal, onboardingTotal] = await Promise.all([
       prisma.school.findMany({
         where: realWhere,
         select: {
@@ -65,7 +66,7 @@ export async function GET(req: Request) {
           pinCode: true,
         },
         orderBy: { schoolName: 'asc' },
-        take: limit,
+        take: 500,
       }),
       prisma.schoolOnboardingRecord.findMany({
         where: onboardingWhere,
@@ -76,8 +77,10 @@ export async function GET(req: Request) {
           linkedSchoolId: true,
         },
         orderBy: { sequenceNumber: 'asc' },
-        take: limit,
+        take: 2000,
       }),
+      prisma.school.count({ where: realWhere }),
+      prisma.schoolOnboardingRecord.count({ where: onboardingWhere }),
     ]);
 
     const realIds = new Set(realSchools.map((s) => s.id));
@@ -116,7 +119,7 @@ export async function GET(req: Request) {
         canLinkStudent: false, // Never creates an invalid StudentProfile.schoolId FK!
       }));
 
-    // Rank exact code / prefix matches first, genuine registered schools ahead of placeholders
+    // Rank exact code / prefix matches first, genuine registered schools ahead of onboarding records
     const qLower = q.toLowerCase();
     const score = (item: { schoolCode: string; schoolName: string; source: string }) => {
       if (qLower && item.schoolCode.toLowerCase() === qLower) return 0;
@@ -125,13 +128,16 @@ export async function GET(req: Request) {
       return item.source === 'SCHOOL' ? 3 : 4;
     };
 
-    const combined = [...formattedReal, ...formattedOnboarding]
-      .sort((a, b) => score(a) - score(b))
-      .slice(0, limit);
+    const dedupedAll = [...formattedReal, ...formattedOnboarding].sort((a, b) => score(a) - score(b));
+    const totalMatched = Math.max(dedupedAll.length, realTotal + onboardingTotal - (onboardingRecords.length - formattedOnboarding.length));
+    const pageSlice = dedupedAll.slice(offset, offset + limit);
 
     return NextResponse.json({
-      schools: combined,
-      totalMatched: formattedReal.length + formattedOnboarding.length,
+      schools: pageSlice,
+      totalMatched,
+      offset,
+      limit,
+      hasMore: offset + pageSlice.length < dedupedAll.length,
     });
   } catch {
     return NextResponse.json({ error: 'Unable to search schools.' }, { status: 500 });

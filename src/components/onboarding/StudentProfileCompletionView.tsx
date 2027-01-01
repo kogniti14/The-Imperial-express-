@@ -367,7 +367,7 @@ export function StudentProfileCompletionView() {
                     placeholder="Type to search your registered school"
                   />
                   {schoolResults.length > 0 && !st.schoolId && (
-                    <div className="absolute z-20 left-0 right-0 mt-1 bg-white border rounded-xl shadow-lg divide-y text-xs">
+                    <div className="absolute z-20 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border rounded-xl shadow-lg divide-y text-xs">
                       {schoolResults.map((s) => (
                         <button
                           key={s.id}

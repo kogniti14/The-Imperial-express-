@@ -113,6 +113,9 @@ function StudentRegisterInner() {
   const [couponState, setCouponState] = useState<{ valid?: boolean; code?: string; discountAmount: number; message?: string } | null>(null);
   const [schoolQuery, setSchoolQuery] = useState('');
   const [schoolResults, setSchoolResults] = useState<Array<{ id: string; schoolId?: string; schoolCode: string; schoolName: string; schoolBoard: string; schoolAddress: string; city: string; district: string; state: string; pinCode: string; source?: string; canLinkStudent?: boolean }>>([]);
+  const [schoolTotalMatched, setSchoolTotalMatched] = useState(0);
+  const [schoolHasMore, setSchoolHasMore] = useState(false);
+  const [loadingMoreSchools, setLoadingMoreSchools] = useState(false);
   const [searchingSchools, setSearchingSchools] = useState(false);
   const [showSchoolDropdown, setShowSchoolDropdown] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
@@ -185,14 +188,35 @@ function StudentRegisterInner() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearchingSchools(true);
-      fetch(`/api/schools/search?q=${encodeURIComponent(schoolQuery.trim())}`)
+      fetch(`/api/schools/search?q=${encodeURIComponent(schoolQuery.trim())}&limit=50`)
         .then((r) => r.json())
-        .then((d) => setSchoolResults(d.schools || []))
-        .catch(() => setSchoolResults([]))
+        .then((d) => {
+          setSchoolResults(d.schools || []);
+          setSchoolTotalMatched(Number(d.totalMatched || (d.schools || []).length));
+          setSchoolHasMore(Boolean(d.hasMore));
+        })
+        .catch(() => {
+          setSchoolResults([]);
+          setSchoolTotalMatched(0);
+          setSchoolHasMore(false);
+        })
         .finally(() => setSearchingSchools(false));
     }, 220);
     return () => clearTimeout(timer);
   }, [schoolQuery]);
+
+  async function loadAllMatchingSchools() {
+    setLoadingMoreSchools(true);
+    try {
+      const r = await fetch(`/api/schools/search?q=${encodeURIComponent(schoolQuery.trim())}&limit=2000`);
+      const d = await r.json();
+      setSchoolResults(d.schools || []);
+      setSchoolTotalMatched(Number(d.totalMatched || (d.schools || []).length));
+      setSchoolHasMore(Boolean(d.hasMore));
+    } finally {
+      setLoadingMoreSchools(false);
+    }
+  }
 
   const selectedExam = exams.find((e) => e.id === form.examinationId);
   const baseFee = selectedExam?.fee || 0;
@@ -555,7 +579,24 @@ function StudentRegisterInner() {
                     }}
                   />
                   {showSchoolDropdown && (
-                    <div className="absolute left-4 right-4 z-20 mt-1 max-h-60 overflow-y-auto rounded-xl border border-ivory-300 bg-white shadow-imperial-lg divide-y divide-ivory-200">
+                    <div className="absolute left-4 right-4 z-20 mt-1 max-h-72 overflow-y-auto rounded-xl border border-ivory-300 bg-white shadow-imperial-lg divide-y divide-ivory-200">
+                      {!searchingSchools && schoolResults.length > 0 && (
+                        <div className="sticky top-0 z-10 px-4 py-2 bg-ivory-50/95 backdrop-blur border-b border-ivory-200 flex items-center justify-between text-[11px] text-imperial-600">
+                          <span>Showing <b>{schoolResults.length}</b> of <b>{schoolTotalMatched}</b> schools</span>
+                          {schoolHasMore && (
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                loadAllMatchingSchools();
+                              }}
+                              className="font-bold text-gold-700 hover:text-gold-800 underline"
+                            >
+                              {loadingMoreSchools ? 'Loading…' : `Show All (${schoolTotalMatched})`}
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {searchingSchools ? (
                         <div className="px-4 py-3 text-xs text-imperial-500">Searching school database…</div>
                       ) : schoolResults.length === 0 ? (
@@ -563,37 +604,50 @@ function StudentRegisterInner() {
                           No matching school found. You can enter your school details manually below.
                         </div>
                       ) : (
-                        schoolResults.map((sch) => (
-                          <button
-                            key={sch.id}
-                            type="button"
-                            onMouseDown={() => {
-                              setForm((f) => ({
-                                ...f,
-                                schoolId: sch.canLinkStudent === false ? '' : sch.id,
-                                schoolCode: sch.schoolCode || sch.schoolId || '',
-                                schoolName: sch.schoolName,
-                                board: sch.schoolBoard || f.board,
-                                schoolAddress: sch.schoolAddress || f.schoolAddress,
-                                city: sch.city || f.city,
-                                district: sch.district || f.district,
-                                state: sch.state || f.state,
-                                pinCode: sch.pinCode || f.pinCode,
-                              }));
-                              setSchoolQuery(`${sch.schoolName} (${sch.schoolCode || sch.schoolId})`);
-                              setShowSchoolDropdown(false);
-                            }}
-                            className="w-full px-4 py-3 text-left hover:bg-gold-50/70 transition flex items-center justify-between gap-3"
-                          >
-                            <div>
-                              <div className="text-sm font-bold text-imperial-950">{sch.schoolName}</div>
-                              <div className="text-xs text-imperial-500">
-                                {[sch.city, sch.district, sch.state, sch.schoolBoard].filter(Boolean).join(', ') || 'Select to populate School ID'}
+                        schoolResults.map((sch) => {
+                          const meta = [sch.city, sch.district, sch.state, sch.schoolBoard].filter(Boolean).join(', ');
+                          return (
+                            <button
+                              key={sch.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setForm((f) => ({
+                                  ...f,
+                                  schoolId: sch.canLinkStudent === false ? '' : sch.id,
+                                  schoolCode: sch.schoolCode || sch.schoolId || '',
+                                  schoolName: sch.schoolName,
+                                  board: sch.schoolBoard || f.board,
+                                  schoolAddress: sch.schoolAddress || f.schoolAddress,
+                                  city: sch.city || f.city,
+                                  district: sch.district || f.district,
+                                  state: sch.state || f.state,
+                                  pinCode: sch.pinCode || f.pinCode,
+                                }));
+                                setSchoolQuery(`${sch.schoolName} (${sch.schoolCode || sch.schoolId})`);
+                                setShowSchoolDropdown(false);
+                              }}
+                              className="w-full px-4 py-3 text-left hover:bg-gold-50/70 transition flex items-center justify-between gap-3"
+                            >
+                              <div>
+                                <div className="text-sm font-bold text-imperial-950">{sch.schoolName}</div>
+                                {meta && <div className="text-xs text-imperial-500">{meta}</div>}
                               </div>
-                            </div>
-                            <span className="badge-gold font-mono shrink-0">{sch.schoolCode || sch.schoolId}</span>
-                          </button>
-                        ))
+                              <span className="badge-gold font-mono shrink-0">{sch.schoolCode || sch.schoolId}</span>
+                            </button>
+                          );
+                        })
+                      )}
+                      {!searchingSchools && schoolHasMore && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            loadAllMatchingSchools();
+                          }}
+                          className="w-full px-4 py-2.5 text-center text-xs font-bold text-gold-700 hover:bg-gold-50 transition"
+                        >
+                          {loadingMoreSchools ? 'Loading all schools…' : `Load All ${schoolTotalMatched} Schools`}
+                        </button>
                       )}
                     </div>
                   )}
