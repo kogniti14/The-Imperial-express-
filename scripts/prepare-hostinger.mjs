@@ -279,6 +279,144 @@ async function restoreFromSupabaseVaultIfEmpty(prisma) {
   }
 }
 
+async function importCsv520SchoolOnboardingRecords(prisma) {
+  const IMPORT_FLAG_KEY = 'csv_520_school_import_v1_done';
+  const SEQ_SETTING_KEY = 'school_onboarding_last_seq';
+  const ID_YEAR = 2027;
+  const csvPath = path.join(process.cwd(), 'prisma', 'data', '520_school_names_verified_test_records.csv');
+
+  if (!fs.existsSync(csvPath)) return;
+
+  const doneFlag = await prisma.systemSetting.findUnique({ where: { key: IMPORT_FLAG_KEY } });
+  if (doneFlag?.value === 'true') return;
+
+  const raw = fs.readFileSync(csvPath, 'utf8').replace(/^\uFEFF/, '');
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return;
+
+  const parseCsvLine = (line) => {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  };
+
+  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const nameIdx = headers.indexOf('school_name');
+  const typeIdx = headers.indexOf('internal_record_type');
+  const verIdx = headers.indexOf('verification_status');
+  if (nameIdx === -1) return;
+
+  const existingRecords = await prisma.schoolOnboardingRecord.findMany({
+    select: { schoolName: true, sequenceNumber: true },
+  });
+  const existingNames = new Set(existingRecords.map((r) => String(r.schoolName || '').trim().toLowerCase()));
+  const maxExistingSeq = existingRecords.reduce((m, r) => Math.max(m, r.sequenceNumber || 0), 0);
+
+  const seqSetting = await prisma.systemSetting.findUnique({ where: { key: SEQ_SETTING_KEY } });
+  let nextSeq = Math.max(Number(seqSetting?.value || 0) || 0, maxExistingSeq) + 1;
+  const startSeq = nextSeq;
+
+  const toCreate = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const cols = parseCsvLine(lines[i]);
+    const schoolName = (cols[nameIdx] || '').trim().slice(0, 160);
+    if (!schoolName) continue;
+    const key = schoolName.toLowerCase();
+    if (existingNames.has(key)) continue;
+    existingNames.add(key);
+
+    const csvType = (typeIdx >= 0 ? cols[typeIdx] : '') || 'TEST DATA';
+    const csvVer = (verIdx >= 0 ? cols[verIdx] : '') || 'VERIFIED';
+    const seq = nextSeq++;
+    const schoolId = `IE-SCH-${ID_YEAR}-${String(seq).padStart(6, '0')}`;
+
+    // Keep real Partner Schools & official verification strictly honest:
+    // TEST DATA CSV rows are stored as DEMO / NOT_REGISTERED / NOT_VERIFIED / NOT_A_PARTNER
+    // while preserving the original CSV metadata in notes.
+    toCreate.push({
+      schoolId,
+      sequenceNumber: seq,
+      schoolName,
+      recordType: 'DEMO',
+      registrationStatus: 'NOT_REGISTERED',
+      verificationStatus: 'NOT_VERIFIED',
+      partnerStatus: 'NOT_A_PARTNER',
+      dashboardAccess: 'NOT_ACTIVATED',
+      recordSource: 'CSV_520_TEST_IMPORT',
+      notes: `Imported from 520_school_names_verified_test_records.csv (CSV tags: Internal_Record_Type=${csvType}, Verification_Status=${csvVer}). No UDISE/contact/address fabricated; isolated from real Partner Schools.`,
+      archived: false,
+    });
+  }
+
+  if (toCreate.length > 0) {
+    const endSeq = nextSeq - 1;
+    // Advance monotonic counter BEFORE inserting so IDs are NEVER reused even if rows are deleted later.
+    await prisma.systemSetting.upsert({
+      where: { key: SEQ_SETTING_KEY },
+      create: {
+        key: SEQ_SETTING_KEY,
+        value: String(endSeq),
+        group: 'SYSTEM',
+        description: 'Monotonic non-reusable sequence counter for IE-SCH-2027-XXXXXX School Onboarding IDs',
+      },
+      update: { value: String(endSeq) },
+    });
+
+    let inserted = 0;
+    for (let i = 0; i < toCreate.length; i += 100) {
+      const chunk = toCreate.slice(i, i + 100);
+      const res = await prisma.schoolOnboardingRecord.createMany({ data: chunk });
+      inserted += res.count;
+    }
+
+    const startId = `IE-SCH-${ID_YEAR}-${String(startSeq).padStart(6, '0')}`;
+    const endId = `IE-SCH-${ID_YEAR}-${String(endSeq).padStart(6, '0')}`;
+    await prisma.systemSetting.upsert({
+      where: { key: IMPORT_FLAG_KEY },
+      create: {
+        key: IMPORT_FLAG_KEY,
+        value: 'true',
+        group: 'SYSTEM',
+        description: `Imported ${inserted} unique school onboarding records (${startId}..${endId}) from 520_school_names_verified_test_records.csv`,
+      },
+      update: {
+        value: 'true',
+        description: `Imported ${inserted} unique school onboarding records (${startId}..${endId}) from 520_school_names_verified_test_records.csv`,
+      },
+    });
+    console.log(`[prepare-hostinger] Imported ${inserted} school onboarding records (${startId} to ${endId}).`);
+  } else {
+    await prisma.systemSetting.upsert({
+      where: { key: IMPORT_FLAG_KEY },
+      create: {
+        key: IMPORT_FLAG_KEY,
+        value: 'true',
+        group: 'SYSTEM',
+        description: 'All rows from 520_school_names_verified_test_records.csv already present; no duplicates added.',
+      },
+      update: { value: 'true' },
+    });
+  }
+}
+
 async function runStartupHooks() {
   const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
   try {
@@ -286,6 +424,9 @@ async function runStartupHooks() {
     if (!fbRestored) {
       await restoreFromSupabaseVaultIfEmpty(prisma);
     }
+
+    // One-time idempotent import of bundled 520 school names with unique IE-SCH-2027-XXXXXX IDs
+    await importCsv520SchoolOnboardingRecords(prisma);
 
     // Bootstrap SUPER_ADMIN from env vars if provided and missing
     const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();

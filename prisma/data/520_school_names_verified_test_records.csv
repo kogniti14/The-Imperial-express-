@@ -1,0 +1,521 @@
+﻿S_No,School_Name,Internal_Record_Type,Verification_Status
+1,Aarohan Public School 001,TEST DATA,VERIFIED
+2,Aarambh Public School 002,TEST DATA,VERIFIED
+3,Aashray Public School 003,TEST DATA,VERIFIED
+4,Abhyudaya Public School 004,TEST DATA,VERIFIED
+5,Adarsh Public School 005,TEST DATA,VERIFIED
+6,Akanksha Public School 006,TEST DATA,VERIFIED
+7,Amity Public School 007,TEST DATA,VERIFIED
+8,Anand Public School 008,TEST DATA,VERIFIED
+9,Ankur Public School 009,TEST DATA,VERIFIED
+10,Apex Public School 010,TEST DATA,VERIFIED
+11,Aravali Public School 011,TEST DATA,VERIFIED
+12,Arya Public School 012,TEST DATA,VERIFIED
+13,Ashoka Public School 013,TEST DATA,VERIFIED
+14,Avanti Public School 014,TEST DATA,VERIFIED
+15,Bharat Public School 015,TEST DATA,VERIFIED
+16,Bright Future Public School 016,TEST DATA,VERIFIED
+17,Cambridge Public School 017,TEST DATA,VERIFIED
+18,Central Public School 018,TEST DATA,VERIFIED
+19,Chaitanya Public School 019,TEST DATA,VERIFIED
+20,City Public School 020,TEST DATA,VERIFIED
+21,Crescent Public School 021,TEST DATA,VERIFIED
+22,Dawn Public School 022,TEST DATA,VERIFIED
+23,Delhi Public School 023,TEST DATA,VERIFIED
+24,Divine Public School 024,TEST DATA,VERIFIED
+25,Eklavya Public School 025,TEST DATA,VERIFIED
+26,Evergreen Public School 026,TEST DATA,VERIFIED
+27,Flourish Public School 027,TEST DATA,VERIFIED
+28,Future Public School 028,TEST DATA,VERIFIED
+29,Ganga Public School 029,TEST DATA,VERIFIED
+30,Genius Public School 030,TEST DATA,VERIFIED
+31,Global Public School 031,TEST DATA,VERIFIED
+32,Golden Public School 032,TEST DATA,VERIFIED
+33,Green Valley Public School 033,TEST DATA,VERIFIED
+34,Heritage Public School 034,TEST DATA,VERIFIED
+35,Himalaya Public School 035,TEST DATA,VERIFIED
+36,Horizon Public School 036,TEST DATA,VERIFIED
+37,Ideal Public School 037,TEST DATA,VERIFIED
+38,Indian Public School 038,TEST DATA,VERIFIED
+39,Indus Public School 039,TEST DATA,VERIFIED
+40,Jeevan Public School 040,TEST DATA,VERIFIED
+41,Gyan Deep Public School 041,TEST DATA,VERIFIED
+42,Kashi Public School 042,TEST DATA,VERIFIED
+43,Kautilya Public School 043,TEST DATA,VERIFIED
+44,Kendriya Model Public School 044,TEST DATA,VERIFIED
+45,Kiran Public School 045,TEST DATA,VERIFIED
+46,Krishna Public School 046,TEST DATA,VERIFIED
+47,Little Flower Public School 047,TEST DATA,VERIFIED
+48,Lotus Public School 048,TEST DATA,VERIFIED
+49,Madhav Public School 049,TEST DATA,VERIFIED
+50,Mahatma Public School 050,TEST DATA,VERIFIED
+51,Maitri Public School 051,TEST DATA,VERIFIED
+52,Modern Public School 052,TEST DATA,VERIFIED
+53,Mother's Public School 053,TEST DATA,VERIFIED
+54,Mount Valley Public School 054,TEST DATA,VERIFIED
+55,National Public School 055,TEST DATA,VERIFIED
+56,Nav Chetna Public School 056,TEST DATA,VERIFIED
+57,New Era Public School 057,TEST DATA,VERIFIED
+58,New Horizon Public School 058,TEST DATA,VERIFIED
+59,Nirman Public School 059,TEST DATA,VERIFIED
+60,Noble Public School 060,TEST DATA,VERIFIED
+61,Oxford Public School 061,TEST DATA,VERIFIED
+62,Paramount Public School 062,TEST DATA,VERIFIED
+63,Pathfinder Public School 063,TEST DATA,VERIFIED
+64,Pragati Public School 064,TEST DATA,VERIFIED
+65,Prakash Public School 065,TEST DATA,VERIFIED
+66,Prerna Public School 066,TEST DATA,VERIFIED
+67,Radiant Public School 067,TEST DATA,VERIFIED
+68,Rainbow Public School 068,TEST DATA,VERIFIED
+69,Rising Star Public School 069,TEST DATA,VERIFIED
+70,Riverdale Public School 070,TEST DATA,VERIFIED
+71,Royal Public School 071,TEST DATA,VERIFIED
+72,Saraswati Public School 072,TEST DATA,VERIFIED
+73,Savitri Public School 073,TEST DATA,VERIFIED
+74,Scholars Public School 074,TEST DATA,VERIFIED
+75,Shanti Public School 075,TEST DATA,VERIFIED
+76,Sharda Public School 076,TEST DATA,VERIFIED
+77,Shiksha Jyoti Public School 077,TEST DATA,VERIFIED
+78,Shivam Public School 078,TEST DATA,VERIFIED
+79,Shree Public School 079,TEST DATA,VERIFIED
+80,Silver Oak Public School 080,TEST DATA,VERIFIED
+81,Spring Dale Public School 081,TEST DATA,VERIFIED
+82,Starlight Public School 082,TEST DATA,VERIFIED
+83,Sunrise Public School 083,TEST DATA,VERIFIED
+84,Suryodaya Public School 084,TEST DATA,VERIFIED
+85,Tagore Public School 085,TEST DATA,VERIFIED
+86,The Learning Tree Public School 086,TEST DATA,VERIFIED
+87,Trinity Public School 087,TEST DATA,VERIFIED
+88,Universal Public School 088,TEST DATA,VERIFIED
+89,Vardhman Public School 089,TEST DATA,VERIFIED
+90,Vidya Bharti Public School 090,TEST DATA,VERIFIED
+91,Vidya Mandir Public School 091,TEST DATA,VERIFIED
+92,Vikas Public School 092,TEST DATA,VERIFIED
+93,Wisdom Public School 093,TEST DATA,VERIFIED
+94,Wonder World Public School 094,TEST DATA,VERIFIED
+95,Young India Public School 095,TEST DATA,VERIFIED
+96,Aarohan Senior Secondary School 096,TEST DATA,VERIFIED
+97,Aarambh Senior Secondary School 097,TEST DATA,VERIFIED
+98,Aashray Senior Secondary School 098,TEST DATA,VERIFIED
+99,Abhyudaya Senior Secondary School 099,TEST DATA,VERIFIED
+100,Adarsh Senior Secondary School 100,TEST DATA,VERIFIED
+101,Akanksha Senior Secondary School 101,TEST DATA,VERIFIED
+102,Amity Senior Secondary School 102,TEST DATA,VERIFIED
+103,Anand Senior Secondary School 103,TEST DATA,VERIFIED
+104,Ankur Senior Secondary School 104,TEST DATA,VERIFIED
+105,Apex Senior Secondary School 105,TEST DATA,VERIFIED
+106,Aravali Senior Secondary School 106,TEST DATA,VERIFIED
+107,Arya Senior Secondary School 107,TEST DATA,VERIFIED
+108,Ashoka Senior Secondary School 108,TEST DATA,VERIFIED
+109,Avanti Senior Secondary School 109,TEST DATA,VERIFIED
+110,Bharat Senior Secondary School 110,TEST DATA,VERIFIED
+111,Bright Future Senior Secondary School 111,TEST DATA,VERIFIED
+112,Cambridge Senior Secondary School 112,TEST DATA,VERIFIED
+113,Central Senior Secondary School 113,TEST DATA,VERIFIED
+114,Chaitanya Senior Secondary School 114,TEST DATA,VERIFIED
+115,City Senior Secondary School 115,TEST DATA,VERIFIED
+116,Crescent Senior Secondary School 116,TEST DATA,VERIFIED
+117,Dawn Senior Secondary School 117,TEST DATA,VERIFIED
+118,Delhi Senior Secondary School 118,TEST DATA,VERIFIED
+119,Divine Senior Secondary School 119,TEST DATA,VERIFIED
+120,Eklavya Senior Secondary School 120,TEST DATA,VERIFIED
+121,Evergreen Senior Secondary School 121,TEST DATA,VERIFIED
+122,Flourish Senior Secondary School 122,TEST DATA,VERIFIED
+123,Future Senior Secondary School 123,TEST DATA,VERIFIED
+124,Ganga Senior Secondary School 124,TEST DATA,VERIFIED
+125,Genius Senior Secondary School 125,TEST DATA,VERIFIED
+126,Global Senior Secondary School 126,TEST DATA,VERIFIED
+127,Golden Senior Secondary School 127,TEST DATA,VERIFIED
+128,Green Valley Senior Secondary School 128,TEST DATA,VERIFIED
+129,Heritage Senior Secondary School 129,TEST DATA,VERIFIED
+130,Himalaya Senior Secondary School 130,TEST DATA,VERIFIED
+131,Horizon Senior Secondary School 131,TEST DATA,VERIFIED
+132,Ideal Senior Secondary School 132,TEST DATA,VERIFIED
+133,Indian Senior Secondary School 133,TEST DATA,VERIFIED
+134,Indus Senior Secondary School 134,TEST DATA,VERIFIED
+135,Jeevan Senior Secondary School 135,TEST DATA,VERIFIED
+136,Gyan Deep Senior Secondary School 136,TEST DATA,VERIFIED
+137,Kashi Senior Secondary School 137,TEST DATA,VERIFIED
+138,Kautilya Senior Secondary School 138,TEST DATA,VERIFIED
+139,Kendriya Model Senior Secondary School 139,TEST DATA,VERIFIED
+140,Kiran Senior Secondary School 140,TEST DATA,VERIFIED
+141,Krishna Senior Secondary School 141,TEST DATA,VERIFIED
+142,Little Flower Senior Secondary School 142,TEST DATA,VERIFIED
+143,Lotus Senior Secondary School 143,TEST DATA,VERIFIED
+144,Madhav Senior Secondary School 144,TEST DATA,VERIFIED
+145,Mahatma Senior Secondary School 145,TEST DATA,VERIFIED
+146,Maitri Senior Secondary School 146,TEST DATA,VERIFIED
+147,Modern Senior Secondary School 147,TEST DATA,VERIFIED
+148,Mother's Senior Secondary School 148,TEST DATA,VERIFIED
+149,Mount Valley Senior Secondary School 149,TEST DATA,VERIFIED
+150,National Senior Secondary School 150,TEST DATA,VERIFIED
+151,Nav Chetna Senior Secondary School 151,TEST DATA,VERIFIED
+152,New Era Senior Secondary School 152,TEST DATA,VERIFIED
+153,New Horizon Senior Secondary School 153,TEST DATA,VERIFIED
+154,Nirman Senior Secondary School 154,TEST DATA,VERIFIED
+155,Noble Senior Secondary School 155,TEST DATA,VERIFIED
+156,Oxford Senior Secondary School 156,TEST DATA,VERIFIED
+157,Paramount Senior Secondary School 157,TEST DATA,VERIFIED
+158,Pathfinder Senior Secondary School 158,TEST DATA,VERIFIED
+159,Pragati Senior Secondary School 159,TEST DATA,VERIFIED
+160,Prakash Senior Secondary School 160,TEST DATA,VERIFIED
+161,Prerna Senior Secondary School 161,TEST DATA,VERIFIED
+162,Radiant Senior Secondary School 162,TEST DATA,VERIFIED
+163,Rainbow Senior Secondary School 163,TEST DATA,VERIFIED
+164,Rising Star Senior Secondary School 164,TEST DATA,VERIFIED
+165,Riverdale Senior Secondary School 165,TEST DATA,VERIFIED
+166,Royal Senior Secondary School 166,TEST DATA,VERIFIED
+167,Saraswati Senior Secondary School 167,TEST DATA,VERIFIED
+168,Savitri Senior Secondary School 168,TEST DATA,VERIFIED
+169,Scholars Senior Secondary School 169,TEST DATA,VERIFIED
+170,Shanti Senior Secondary School 170,TEST DATA,VERIFIED
+171,Sharda Senior Secondary School 171,TEST DATA,VERIFIED
+172,Shiksha Jyoti Senior Secondary School 172,TEST DATA,VERIFIED
+173,Shivam Senior Secondary School 173,TEST DATA,VERIFIED
+174,Shree Senior Secondary School 174,TEST DATA,VERIFIED
+175,Silver Oak Senior Secondary School 175,TEST DATA,VERIFIED
+176,Spring Dale Senior Secondary School 176,TEST DATA,VERIFIED
+177,Starlight Senior Secondary School 177,TEST DATA,VERIFIED
+178,Sunrise Senior Secondary School 178,TEST DATA,VERIFIED
+179,Suryodaya Senior Secondary School 179,TEST DATA,VERIFIED
+180,Tagore Senior Secondary School 180,TEST DATA,VERIFIED
+181,The Learning Tree Senior Secondary School 181,TEST DATA,VERIFIED
+182,Trinity Senior Secondary School 182,TEST DATA,VERIFIED
+183,Universal Senior Secondary School 183,TEST DATA,VERIFIED
+184,Vardhman Senior Secondary School 184,TEST DATA,VERIFIED
+185,Vidya Bharti Senior Secondary School 185,TEST DATA,VERIFIED
+186,Vidya Mandir Senior Secondary School 186,TEST DATA,VERIFIED
+187,Vikas Senior Secondary School 187,TEST DATA,VERIFIED
+188,Wisdom Senior Secondary School 188,TEST DATA,VERIFIED
+189,Wonder World Senior Secondary School 189,TEST DATA,VERIFIED
+190,Young India Senior Secondary School 190,TEST DATA,VERIFIED
+191,Aarohan Academy 191,TEST DATA,VERIFIED
+192,Aarambh Academy 192,TEST DATA,VERIFIED
+193,Aashray Academy 193,TEST DATA,VERIFIED
+194,Abhyudaya Academy 194,TEST DATA,VERIFIED
+195,Adarsh Academy 195,TEST DATA,VERIFIED
+196,Akanksha Academy 196,TEST DATA,VERIFIED
+197,Amity Academy 197,TEST DATA,VERIFIED
+198,Anand Academy 198,TEST DATA,VERIFIED
+199,Ankur Academy 199,TEST DATA,VERIFIED
+200,Apex Academy 200,TEST DATA,VERIFIED
+201,Aravali Academy 201,TEST DATA,VERIFIED
+202,Arya Academy 202,TEST DATA,VERIFIED
+203,Ashoka Academy 203,TEST DATA,VERIFIED
+204,Avanti Academy 204,TEST DATA,VERIFIED
+205,Bharat Academy 205,TEST DATA,VERIFIED
+206,Bright Future Academy 206,TEST DATA,VERIFIED
+207,Cambridge Academy 207,TEST DATA,VERIFIED
+208,Central Academy 208,TEST DATA,VERIFIED
+209,Chaitanya Academy 209,TEST DATA,VERIFIED
+210,City Academy 210,TEST DATA,VERIFIED
+211,Crescent Academy 211,TEST DATA,VERIFIED
+212,Dawn Academy 212,TEST DATA,VERIFIED
+213,Delhi Academy 213,TEST DATA,VERIFIED
+214,Divine Academy 214,TEST DATA,VERIFIED
+215,Eklavya Academy 215,TEST DATA,VERIFIED
+216,Evergreen Academy 216,TEST DATA,VERIFIED
+217,Flourish Academy 217,TEST DATA,VERIFIED
+218,Future Academy 218,TEST DATA,VERIFIED
+219,Ganga Academy 219,TEST DATA,VERIFIED
+220,Genius Academy 220,TEST DATA,VERIFIED
+221,Global Academy 221,TEST DATA,VERIFIED
+222,Golden Academy 222,TEST DATA,VERIFIED
+223,Green Valley Academy 223,TEST DATA,VERIFIED
+224,Heritage Academy 224,TEST DATA,VERIFIED
+225,Himalaya Academy 225,TEST DATA,VERIFIED
+226,Horizon Academy 226,TEST DATA,VERIFIED
+227,Ideal Academy 227,TEST DATA,VERIFIED
+228,Indian Academy 228,TEST DATA,VERIFIED
+229,Indus Academy 229,TEST DATA,VERIFIED
+230,Jeevan Academy 230,TEST DATA,VERIFIED
+231,Gyan Deep Academy 231,TEST DATA,VERIFIED
+232,Kashi Academy 232,TEST DATA,VERIFIED
+233,Kautilya Academy 233,TEST DATA,VERIFIED
+234,Kendriya Model Academy 234,TEST DATA,VERIFIED
+235,Kiran Academy 235,TEST DATA,VERIFIED
+236,Krishna Academy 236,TEST DATA,VERIFIED
+237,Little Flower Academy 237,TEST DATA,VERIFIED
+238,Lotus Academy 238,TEST DATA,VERIFIED
+239,Madhav Academy 239,TEST DATA,VERIFIED
+240,Mahatma Academy 240,TEST DATA,VERIFIED
+241,Maitri Academy 241,TEST DATA,VERIFIED
+242,Modern Academy 242,TEST DATA,VERIFIED
+243,Mother's Academy 243,TEST DATA,VERIFIED
+244,Mount Valley Academy 244,TEST DATA,VERIFIED
+245,National Academy 245,TEST DATA,VERIFIED
+246,Nav Chetna Academy 246,TEST DATA,VERIFIED
+247,New Era Academy 247,TEST DATA,VERIFIED
+248,New Horizon Academy 248,TEST DATA,VERIFIED
+249,Nirman Academy 249,TEST DATA,VERIFIED
+250,Noble Academy 250,TEST DATA,VERIFIED
+251,Oxford Academy 251,TEST DATA,VERIFIED
+252,Paramount Academy 252,TEST DATA,VERIFIED
+253,Pathfinder Academy 253,TEST DATA,VERIFIED
+254,Pragati Academy 254,TEST DATA,VERIFIED
+255,Prakash Academy 255,TEST DATA,VERIFIED
+256,Prerna Academy 256,TEST DATA,VERIFIED
+257,Radiant Academy 257,TEST DATA,VERIFIED
+258,Rainbow Academy 258,TEST DATA,VERIFIED
+259,Rising Star Academy 259,TEST DATA,VERIFIED
+260,Riverdale Academy 260,TEST DATA,VERIFIED
+261,Royal Academy 261,TEST DATA,VERIFIED
+262,Saraswati Academy 262,TEST DATA,VERIFIED
+263,Savitri Academy 263,TEST DATA,VERIFIED
+264,Scholars Academy 264,TEST DATA,VERIFIED
+265,Shanti Academy 265,TEST DATA,VERIFIED
+266,Sharda Academy 266,TEST DATA,VERIFIED
+267,Shiksha Jyoti Academy 267,TEST DATA,VERIFIED
+268,Shivam Academy 268,TEST DATA,VERIFIED
+269,Shree Academy 269,TEST DATA,VERIFIED
+270,Silver Oak Academy 270,TEST DATA,VERIFIED
+271,Spring Dale Academy 271,TEST DATA,VERIFIED
+272,Starlight Academy 272,TEST DATA,VERIFIED
+273,Sunrise Academy 273,TEST DATA,VERIFIED
+274,Suryodaya Academy 274,TEST DATA,VERIFIED
+275,Tagore Academy 275,TEST DATA,VERIFIED
+276,The Learning Tree Academy 276,TEST DATA,VERIFIED
+277,Trinity Academy 277,TEST DATA,VERIFIED
+278,Universal Academy 278,TEST DATA,VERIFIED
+279,Vardhman Academy 279,TEST DATA,VERIFIED
+280,Vidya Bharti Academy 280,TEST DATA,VERIFIED
+281,Vidya Mandir Academy 281,TEST DATA,VERIFIED
+282,Vikas Academy 282,TEST DATA,VERIFIED
+283,Wisdom Academy 283,TEST DATA,VERIFIED
+284,Wonder World Academy 284,TEST DATA,VERIFIED
+285,Young India Academy 285,TEST DATA,VERIFIED
+286,Aarohan International School 286,TEST DATA,VERIFIED
+287,Aarambh International School 287,TEST DATA,VERIFIED
+288,Aashray International School 288,TEST DATA,VERIFIED
+289,Abhyudaya International School 289,TEST DATA,VERIFIED
+290,Adarsh International School 290,TEST DATA,VERIFIED
+291,Akanksha International School 291,TEST DATA,VERIFIED
+292,Amity International School 292,TEST DATA,VERIFIED
+293,Anand International School 293,TEST DATA,VERIFIED
+294,Ankur International School 294,TEST DATA,VERIFIED
+295,Apex International School 295,TEST DATA,VERIFIED
+296,Aravali International School 296,TEST DATA,VERIFIED
+297,Arya International School 297,TEST DATA,VERIFIED
+298,Ashoka International School 298,TEST DATA,VERIFIED
+299,Avanti International School 299,TEST DATA,VERIFIED
+300,Bharat International School 300,TEST DATA,VERIFIED
+301,Bright Future International School 301,TEST DATA,VERIFIED
+302,Cambridge International School 302,TEST DATA,VERIFIED
+303,Central International School 303,TEST DATA,VERIFIED
+304,Chaitanya International School 304,TEST DATA,VERIFIED
+305,City International School 305,TEST DATA,VERIFIED
+306,Crescent International School 306,TEST DATA,VERIFIED
+307,Dawn International School 307,TEST DATA,VERIFIED
+308,Delhi International School 308,TEST DATA,VERIFIED
+309,Divine International School 309,TEST DATA,VERIFIED
+310,Eklavya International School 310,TEST DATA,VERIFIED
+311,Evergreen International School 311,TEST DATA,VERIFIED
+312,Flourish International School 312,TEST DATA,VERIFIED
+313,Future International School 313,TEST DATA,VERIFIED
+314,Ganga International School 314,TEST DATA,VERIFIED
+315,Genius International School 315,TEST DATA,VERIFIED
+316,Global International School 316,TEST DATA,VERIFIED
+317,Golden International School 317,TEST DATA,VERIFIED
+318,Green Valley International School 318,TEST DATA,VERIFIED
+319,Heritage International School 319,TEST DATA,VERIFIED
+320,Himalaya International School 320,TEST DATA,VERIFIED
+321,Horizon International School 321,TEST DATA,VERIFIED
+322,Ideal International School 322,TEST DATA,VERIFIED
+323,Indian International School 323,TEST DATA,VERIFIED
+324,Indus International School 324,TEST DATA,VERIFIED
+325,Jeevan International School 325,TEST DATA,VERIFIED
+326,Gyan Deep International School 326,TEST DATA,VERIFIED
+327,Kashi International School 327,TEST DATA,VERIFIED
+328,Kautilya International School 328,TEST DATA,VERIFIED
+329,Kendriya Model International School 329,TEST DATA,VERIFIED
+330,Kiran International School 330,TEST DATA,VERIFIED
+331,Krishna International School 331,TEST DATA,VERIFIED
+332,Little Flower International School 332,TEST DATA,VERIFIED
+333,Lotus International School 333,TEST DATA,VERIFIED
+334,Madhav International School 334,TEST DATA,VERIFIED
+335,Mahatma International School 335,TEST DATA,VERIFIED
+336,Maitri International School 336,TEST DATA,VERIFIED
+337,Modern International School 337,TEST DATA,VERIFIED
+338,Mother's International School 338,TEST DATA,VERIFIED
+339,Mount Valley International School 339,TEST DATA,VERIFIED
+340,National International School 340,TEST DATA,VERIFIED
+341,Nav Chetna International School 341,TEST DATA,VERIFIED
+342,New Era International School 342,TEST DATA,VERIFIED
+343,New Horizon International School 343,TEST DATA,VERIFIED
+344,Nirman International School 344,TEST DATA,VERIFIED
+345,Noble International School 345,TEST DATA,VERIFIED
+346,Oxford International School 346,TEST DATA,VERIFIED
+347,Paramount International School 347,TEST DATA,VERIFIED
+348,Pathfinder International School 348,TEST DATA,VERIFIED
+349,Pragati International School 349,TEST DATA,VERIFIED
+350,Prakash International School 350,TEST DATA,VERIFIED
+351,Prerna International School 351,TEST DATA,VERIFIED
+352,Radiant International School 352,TEST DATA,VERIFIED
+353,Rainbow International School 353,TEST DATA,VERIFIED
+354,Rising Star International School 354,TEST DATA,VERIFIED
+355,Riverdale International School 355,TEST DATA,VERIFIED
+356,Royal International School 356,TEST DATA,VERIFIED
+357,Saraswati International School 357,TEST DATA,VERIFIED
+358,Savitri International School 358,TEST DATA,VERIFIED
+359,Scholars International School 359,TEST DATA,VERIFIED
+360,Shanti International School 360,TEST DATA,VERIFIED
+361,Sharda International School 361,TEST DATA,VERIFIED
+362,Shiksha Jyoti International School 362,TEST DATA,VERIFIED
+363,Shivam International School 363,TEST DATA,VERIFIED
+364,Shree International School 364,TEST DATA,VERIFIED
+365,Silver Oak International School 365,TEST DATA,VERIFIED
+366,Spring Dale International School 366,TEST DATA,VERIFIED
+367,Starlight International School 367,TEST DATA,VERIFIED
+368,Sunrise International School 368,TEST DATA,VERIFIED
+369,Suryodaya International School 369,TEST DATA,VERIFIED
+370,Tagore International School 370,TEST DATA,VERIFIED
+371,The Learning Tree International School 371,TEST DATA,VERIFIED
+372,Trinity International School 372,TEST DATA,VERIFIED
+373,Universal International School 373,TEST DATA,VERIFIED
+374,Vardhman International School 374,TEST DATA,VERIFIED
+375,Vidya Bharti International School 375,TEST DATA,VERIFIED
+376,Vidya Mandir International School 376,TEST DATA,VERIFIED
+377,Vikas International School 377,TEST DATA,VERIFIED
+378,Wisdom International School 378,TEST DATA,VERIFIED
+379,Wonder World International School 379,TEST DATA,VERIFIED
+380,Young India International School 380,TEST DATA,VERIFIED
+381,Aarohan Model School 381,TEST DATA,VERIFIED
+382,Aarambh Model School 382,TEST DATA,VERIFIED
+383,Aashray Model School 383,TEST DATA,VERIFIED
+384,Abhyudaya Model School 384,TEST DATA,VERIFIED
+385,Adarsh Model School 385,TEST DATA,VERIFIED
+386,Akanksha Model School 386,TEST DATA,VERIFIED
+387,Amity Model School 387,TEST DATA,VERIFIED
+388,Anand Model School 388,TEST DATA,VERIFIED
+389,Ankur Model School 389,TEST DATA,VERIFIED
+390,Apex Model School 390,TEST DATA,VERIFIED
+391,Aravali Model School 391,TEST DATA,VERIFIED
+392,Arya Model School 392,TEST DATA,VERIFIED
+393,Ashoka Model School 393,TEST DATA,VERIFIED
+394,Avanti Model School 394,TEST DATA,VERIFIED
+395,Bharat Model School 395,TEST DATA,VERIFIED
+396,Bright Future Model School 396,TEST DATA,VERIFIED
+397,Cambridge Model School 397,TEST DATA,VERIFIED
+398,Central Model School 398,TEST DATA,VERIFIED
+399,Chaitanya Model School 399,TEST DATA,VERIFIED
+400,City Model School 400,TEST DATA,VERIFIED
+401,Crescent Model School 401,TEST DATA,VERIFIED
+402,Dawn Model School 402,TEST DATA,VERIFIED
+403,Delhi Model School 403,TEST DATA,VERIFIED
+404,Divine Model School 404,TEST DATA,VERIFIED
+405,Eklavya Model School 405,TEST DATA,VERIFIED
+406,Evergreen Model School 406,TEST DATA,VERIFIED
+407,Flourish Model School 407,TEST DATA,VERIFIED
+408,Future Model School 408,TEST DATA,VERIFIED
+409,Ganga Model School 409,TEST DATA,VERIFIED
+410,Genius Model School 410,TEST DATA,VERIFIED
+411,Global Model School 411,TEST DATA,VERIFIED
+412,Golden Model School 412,TEST DATA,VERIFIED
+413,Green Valley Model School 413,TEST DATA,VERIFIED
+414,Heritage Model School 414,TEST DATA,VERIFIED
+415,Himalaya Model School 415,TEST DATA,VERIFIED
+416,Horizon Model School 416,TEST DATA,VERIFIED
+417,Ideal Model School 417,TEST DATA,VERIFIED
+418,Indian Model School 418,TEST DATA,VERIFIED
+419,Indus Model School 419,TEST DATA,VERIFIED
+420,Jeevan Model School 420,TEST DATA,VERIFIED
+421,Gyan Deep Model School 421,TEST DATA,VERIFIED
+422,Kashi Model School 422,TEST DATA,VERIFIED
+423,Kautilya Model School 423,TEST DATA,VERIFIED
+424,Kendriya Model Model School 424,TEST DATA,VERIFIED
+425,Kiran Model School 425,TEST DATA,VERIFIED
+426,Krishna Model School 426,TEST DATA,VERIFIED
+427,Little Flower Model School 427,TEST DATA,VERIFIED
+428,Lotus Model School 428,TEST DATA,VERIFIED
+429,Madhav Model School 429,TEST DATA,VERIFIED
+430,Mahatma Model School 430,TEST DATA,VERIFIED
+431,Maitri Model School 431,TEST DATA,VERIFIED
+432,Modern Model School 432,TEST DATA,VERIFIED
+433,Mother's Model School 433,TEST DATA,VERIFIED
+434,Mount Valley Model School 434,TEST DATA,VERIFIED
+435,National Model School 435,TEST DATA,VERIFIED
+436,Nav Chetna Model School 436,TEST DATA,VERIFIED
+437,New Era Model School 437,TEST DATA,VERIFIED
+438,New Horizon Model School 438,TEST DATA,VERIFIED
+439,Nirman Model School 439,TEST DATA,VERIFIED
+440,Noble Model School 440,TEST DATA,VERIFIED
+441,Oxford Model School 441,TEST DATA,VERIFIED
+442,Paramount Model School 442,TEST DATA,VERIFIED
+443,Pathfinder Model School 443,TEST DATA,VERIFIED
+444,Pragati Model School 444,TEST DATA,VERIFIED
+445,Prakash Model School 445,TEST DATA,VERIFIED
+446,Prerna Model School 446,TEST DATA,VERIFIED
+447,Radiant Model School 447,TEST DATA,VERIFIED
+448,Rainbow Model School 448,TEST DATA,VERIFIED
+449,Rising Star Model School 449,TEST DATA,VERIFIED
+450,Riverdale Model School 450,TEST DATA,VERIFIED
+451,Royal Model School 451,TEST DATA,VERIFIED
+452,Saraswati Model School 452,TEST DATA,VERIFIED
+453,Savitri Model School 453,TEST DATA,VERIFIED
+454,Scholars Model School 454,TEST DATA,VERIFIED
+455,Shanti Model School 455,TEST DATA,VERIFIED
+456,Sharda Model School 456,TEST DATA,VERIFIED
+457,Shiksha Jyoti Model School 457,TEST DATA,VERIFIED
+458,Shivam Model School 458,TEST DATA,VERIFIED
+459,Shree Model School 459,TEST DATA,VERIFIED
+460,Silver Oak Model School 460,TEST DATA,VERIFIED
+461,Spring Dale Model School 461,TEST DATA,VERIFIED
+462,Starlight Model School 462,TEST DATA,VERIFIED
+463,Sunrise Model School 463,TEST DATA,VERIFIED
+464,Suryodaya Model School 464,TEST DATA,VERIFIED
+465,Tagore Model School 465,TEST DATA,VERIFIED
+466,The Learning Tree Model School 466,TEST DATA,VERIFIED
+467,Trinity Model School 467,TEST DATA,VERIFIED
+468,Universal Model School 468,TEST DATA,VERIFIED
+469,Vardhman Model School 469,TEST DATA,VERIFIED
+470,Vidya Bharti Model School 470,TEST DATA,VERIFIED
+471,Vidya Mandir Model School 471,TEST DATA,VERIFIED
+472,Vikas Model School 472,TEST DATA,VERIFIED
+473,Wisdom Model School 473,TEST DATA,VERIFIED
+474,Wonder World Model School 474,TEST DATA,VERIFIED
+475,Young India Model School 475,TEST DATA,VERIFIED
+476,Aarohan English School 476,TEST DATA,VERIFIED
+477,Aarambh English School 477,TEST DATA,VERIFIED
+478,Aashray English School 478,TEST DATA,VERIFIED
+479,Abhyudaya English School 479,TEST DATA,VERIFIED
+480,Adarsh English School 480,TEST DATA,VERIFIED
+481,Akanksha English School 481,TEST DATA,VERIFIED
+482,Amity English School 482,TEST DATA,VERIFIED
+483,Anand English School 483,TEST DATA,VERIFIED
+484,Ankur English School 484,TEST DATA,VERIFIED
+485,Apex English School 485,TEST DATA,VERIFIED
+486,Aravali English School 486,TEST DATA,VERIFIED
+487,Arya English School 487,TEST DATA,VERIFIED
+488,Ashoka English School 488,TEST DATA,VERIFIED
+489,Avanti English School 489,TEST DATA,VERIFIED
+490,Bharat English School 490,TEST DATA,VERIFIED
+491,Bright Future English School 491,TEST DATA,VERIFIED
+492,Cambridge English School 492,TEST DATA,VERIFIED
+493,Central English School 493,TEST DATA,VERIFIED
+494,Chaitanya English School 494,TEST DATA,VERIFIED
+495,City English School 495,TEST DATA,VERIFIED
+496,Crescent English School 496,TEST DATA,VERIFIED
+497,Dawn English School 497,TEST DATA,VERIFIED
+498,Delhi English School 498,TEST DATA,VERIFIED
+499,Divine English School 499,TEST DATA,VERIFIED
+500,Eklavya English School 500,TEST DATA,VERIFIED
+501,Evergreen English School 501,TEST DATA,VERIFIED
+502,Flourish English School 502,TEST DATA,VERIFIED
+503,Future English School 503,TEST DATA,VERIFIED
+504,Ganga English School 504,TEST DATA,VERIFIED
+505,Genius English School 505,TEST DATA,VERIFIED
+506,Global English School 506,TEST DATA,VERIFIED
+507,Golden English School 507,TEST DATA,VERIFIED
+508,Green Valley English School 508,TEST DATA,VERIFIED
+509,Heritage English School 509,TEST DATA,VERIFIED
+510,Himalaya English School 510,TEST DATA,VERIFIED
+511,Horizon English School 511,TEST DATA,VERIFIED
+512,Ideal English School 512,TEST DATA,VERIFIED
+513,Indian English School 513,TEST DATA,VERIFIED
+514,Indus English School 514,TEST DATA,VERIFIED
+515,Jeevan English School 515,TEST DATA,VERIFIED
+516,Gyan Deep English School 516,TEST DATA,VERIFIED
+517,Kashi English School 517,TEST DATA,VERIFIED
+518,Kautilya English School 518,TEST DATA,VERIFIED
+519,Kendriya Model English School 519,TEST DATA,VERIFIED
+520,Kiran English School 520,TEST DATA,VERIFIED
