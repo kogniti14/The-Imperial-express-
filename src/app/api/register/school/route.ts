@@ -279,10 +279,16 @@ export async function POST(req: Request) {
       },
     });
 
-    const appUrl = process.env.APP_URL || new URL(req.url).origin;
+    const appUrl = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://theimperialexpress.com').replace(/\/+$/, '');
     const emailResult = await sendEmailNotification({
       to: email,
-      subject: `School Registration Received – ${finalCode} | THE IMPERIAL EXPRESS`,
+      templateCode: 'SCHOOL_ACCOUNT_CREATED',
+      eventType: 'SCHOOL_ACCOUNT_CREATED',
+      userType: 'SCHOOL',
+      relatedEntity: 'School',
+      relatedId: finalCode,
+      dedupeKey: `school-account-created:${school.id}`,
+      subject: 'Your School Account Has Been Successfully Created – THE IMPERIAL EXPRESS',
       message: [
         `Dear ${d.coordinatorName} / ${d.principalName},`,
         '',

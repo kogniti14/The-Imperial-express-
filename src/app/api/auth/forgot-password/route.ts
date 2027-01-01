@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { hashPassword, writeAuditLog, checkRateLimit, getClientIp, getUserAgent } from '@/lib/auth';
-import { sendEmailNotification, sendSmsNotification } from '@/lib/notifications';
+import { getEmailProviderStatus, sendEmailNotification, sendSmsNotification } from '@/lib/notifications';
 import {
   getOrCreateAuthSettings,
   generateSixDigitOtp,
@@ -58,6 +58,15 @@ export async function POST(req: Request) {
 
     // 0A. EMAIL OTP FORGOT PASSWORD (Primary flow — 5 min expiry, hashed OTP, strict anti-enumeration!)
     if (parsed.data.action === 'request_email_otp') {
+      if (!getEmailProviderStatus().configured) {
+        return NextResponse.json(
+          {
+            error: 'Password reset email service is temporarily unavailable because the mail server is not configured yet. Please contact info@theimperialexpress.com.',
+            emailConfigured: false,
+          },
+          { status: 503 }
+        );
+      }
       const emailLower = idLower;
       if (!emailLower.includes('@')) {
         return NextResponse.json({ error: 'Please enter a valid email address.' }, { status: 400 });
@@ -113,8 +122,13 @@ export async function POST(req: Request) {
 
         const emailRes = await sendEmailNotification({
           to: user.email,
-          subject: 'Your Password Reset OTP | THE IMPERIAL EXPRESS',
-          message: `Dear ${user.name},\n\nYour One-Time Password (OTP) to reset your THE IMPERIAL EXPRESS password is:\n\n${emailOtp}\n\nThis OTP is valid for ${otpExpiryMinutes} minutes and can be used only once.\nIf you did not request a password reset, please ignore this email.`,
+          templateCode: 'PASSWORD_RESET',
+          eventType: 'PASSWORD_RESET',
+          relatedEntity: 'OtpChallenge',
+          relatedId: challenge.id,
+          redactMessageForLog: true,
+          subject: 'Your Password Reset OTP – THE IMPERIAL EXPRESS',
+          message: `Dear ${user.name},\n\nYour One-Time Password (OTP) to reset your THE IMPERIAL EXPRESS password is:\n\n${emailOtp}\n\nThis OTP is valid for ${otpExpiryMinutes} minutes and can be used only once.\nFor your security, never share this code with anyone.\nIf you did not request a password reset, please ignore this email.`,
         });
 
         // Store ONLY salted SHA-256 hash — NEVER plaintext OTP!

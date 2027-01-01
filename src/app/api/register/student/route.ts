@@ -8,6 +8,7 @@ import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
 import { generateRegNumber, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
 import { generateUniqueStudentUid } from '@/lib/student-id';
+import { sendEmailNotification } from '@/lib/notifications';
 
 const schema = z.object({
   // Step 1: Personal
@@ -379,6 +380,32 @@ export async function POST(req: Request) {
       entityId: registration.id,
       details: { regNumber: registration.regNumber, exam: exam.code, finalFee, policyVersion: acceptedVersion },
     });
+
+    // Send Student Account Created / Registration Initiated email (never blocks registration on mail outage!)
+    await sendEmailNotification({
+      to: email,
+      templateCode: 'STUDENT_ACCOUNT_CREATED',
+      eventType: 'STUDENT_ACCOUNT_CREATED',
+      userType: 'STUDENT',
+      relatedEntity: 'StudentProfile',
+      relatedId: student.studentUid,
+      dedupeKey: `student-account-created:${student.id}`,
+      subject: 'Your Student Account Has Been Successfully Created – THE IMPERIAL EXPRESS',
+      message: [
+        `Dear ${student.fullName},`,
+        '',
+        `Your student account on THE IMPERIAL EXPRESS has been created successfully.`,
+        '',
+        `Student ID: ${student.studentUid}`,
+        `Registered Email: ${email}`,
+        `Selected Examination: ${exam.title} (${exam.code})`,
+        `Registration No: ${registration.regNumber}`,
+        `Payment Status: PENDING (Complete payment to confirm examination registration)`,
+        '',
+        `Student Portal: https://theimperialexpress.com/login/student`,
+        `Official Support: info@theimperialexpress.com`,
+      ].join('\n'),
+    }).catch(() => {});
 
     const res = NextResponse.json({
       success: true,

@@ -22,7 +22,7 @@ import {
 } from '@/lib/auth-helpers';
 import { verifyTotpCode } from '@/lib/totp';
 import { evaluateMaintenanceState } from '@/lib/maintenance';
-import { sendEmailNotification } from '@/lib/notifications';
+import { getEmailProviderStatus, sendEmailNotification } from '@/lib/notifications';
 import { ensureDatabaseHydratedFromVault } from '@/lib/firebase-vault';
 
 export const dynamic = 'force-dynamic';
@@ -58,6 +58,18 @@ export async function POST(req: Request) {
 
     // 1. SEND or RESEND Email Login OTP (strict anti-enumeration!)
     if (parsed.data.action === 'send' || parsed.data.action === 'resend') {
+      // Check server mail configuration FIRST so we never falsely claim an OTP email was sent!
+      const mailStatus = getEmailProviderStatus();
+      if (!mailStatus.configured) {
+        return NextResponse.json(
+          {
+            error: 'Email OTP login is temporarily unavailable because the mail server is not configured yet. Please sign in with Password or Continue with Google.',
+            emailConfigured: false,
+          },
+          { status: 503 }
+        );
+      }
+
       if (!checkRateLimit(`email-otp-send:${ip}:${emailLower}`, 6, 10 * 60_000)) {
         return NextResponse.json(
           { error: 'Too many OTP requests. Please wait a few minutes and try again.' },

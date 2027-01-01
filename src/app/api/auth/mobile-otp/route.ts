@@ -120,6 +120,9 @@ export async function POST(req: Request) {
       });
       const emailRes = await sendEmailNotification({
         to: user.email,
+        templateCode: 'EMAIL_OTP',
+        eventType: 'EMAIL_OTP',
+        redactMessageForLog: true,
         subject: 'Your Dual-Channel Login Verification Code | THE IMPERIAL EXPRESS',
         message: `Dear ${user.name},\n\nA mobile OTP login was requested for your account.\nYour separate Email Verification Code is: ${emailOtp}\n\nThis code expires in ${settings.otpExpiryMinutes} minutes. Do not share this code with anyone.`,
       });
@@ -186,6 +189,9 @@ export async function POST(req: Request) {
       });
       const emailRes = await sendEmailNotification({
         to: challenge.user.email,
+        templateCode: 'EMAIL_OTP',
+        eventType: 'EMAIL_OTP',
+        redactMessageForLog: true,
         subject: 'Resent Login Verification Code | THE IMPERIAL EXPRESS',
         message: `Dear ${challenge.user.name},\n\nYour new Email Verification Code is: ${emailOtp}\n\nValid for ${settings.otpExpiryMinutes} minutes.`,
       });

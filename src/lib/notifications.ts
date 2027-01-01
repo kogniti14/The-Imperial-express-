@@ -30,19 +30,40 @@ function maskOtpInLog(text: string): string {
   return text.replace(/\b\d{6}\b/g, '••••••');
 }
 
+export function getEmailFromAddress(): string {
+  return (
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.SMTP_FROM?.trim() ||
+    'THE IMPERIAL EXPRESS <info@theimperialexpress.com>'
+  );
+}
+
+export function getAdminNotificationEmail(): string {
+  return (process.env.ADMIN_NOTIFICATION_EMAIL?.trim() || 'info@theimperialexpress.com').toLowerCase();
+}
+
 export function getEmailProviderStatus(): {
   configured: boolean;
   provider: 'RESEND' | 'SMTP' | 'NONE';
   from: string;
+  adminEmail: string;
+  missingKeys: string[];
 } {
-  const from = process.env.SMTP_FROM || 'THE IMPERIAL EXPRESS <info@theimperialexpress.com>';
+  const from = getEmailFromAddress();
+  const adminEmail = getAdminNotificationEmail();
   if (process.env.RESEND_API_KEY?.trim()) {
-    return { configured: true, provider: 'RESEND', from };
+    return { configured: true, provider: 'RESEND', from, adminEmail, missingKeys: [] };
   }
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    return { configured: true, provider: 'SMTP', from };
+  if (process.env.SMTP_HOST?.trim() && process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()) {
+    return { configured: true, provider: 'SMTP', from, adminEmail, missingKeys: [] };
   }
-  return { configured: false, provider: 'NONE', from };
+  return {
+    configured: false,
+    provider: 'NONE',
+    from,
+    adminEmail,
+    missingKeys: ['RESEND_API_KEY (or SMTP_HOST + SMTP_USER + SMTP_PASS)'],
+  };
 }
 
 export async function sendEmailNotification(params: {
@@ -122,8 +143,14 @@ export async function sendEmailNotification(params: {
   }
 
   const html = params.htmlBody || buildEmailHtml(body);
-  const logBody = params.redactMessageForLog || params.eventType === 'EMAIL_OTP' ? maskOtpInLog(body) : body;
-  const from = process.env.SMTP_FROM || 'THE IMPERIAL EXPRESS <info@theimperialexpress.com>';
+  const shouldRedact =
+    Boolean(params.redactMessageForLog) ||
+    params.eventType === 'EMAIL_OTP' ||
+    params.eventType === 'PASSWORD_RESET' ||
+    params.templateCode === 'EMAIL_OTP' ||
+    params.templateCode === 'PASSWORD_RESET';
+  const logBody = shouldRedact ? maskOtpInLog(body) : body;
+  const from = getEmailFromAddress();
 
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const authSettings = await prisma.authSettings.findUnique({ where: { id: 'default' } }).catch(() => null);
