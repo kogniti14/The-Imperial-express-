@@ -13,8 +13,6 @@ import { formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { getSiteConfig } from '@/lib/site-config';
 import { AdSenseSlot } from '@/components/AdSenseSlot';
 import { PartnersMarquee } from '@/components/PartnersMarquee';
-import { ImpactStatsCounter } from '@/components/ImpactStatsCounter';
-import { computeImpactStatistics } from '@/lib/impact-stats';
 import { OFFICIAL_FAQS, HOMEPAGE_FEATURED_FAQ_IDS, getFaqPlainText } from '@/lib/official-faqs';
 
 export const dynamic = 'force-dynamic';
@@ -28,7 +26,6 @@ export default async function HomePage() {
   let resources: any[] = [];
   let latestResults: any[] = [];
   let industryPartners: any[] = [];
-  let impactStats: any[] = [];
   let studentCount = 0;
   let schoolCount = 0;
   let certCount = 0;
@@ -69,15 +66,6 @@ export default async function HomePage() {
       prisma.school.count({ where: { status: 'APPROVED' } }),
       prisma.certificate.count({ where: { revoked: false } }),
     ]);
-    const computed = await computeImpactStatistics();
-    impactStats = computed.metrics.filter((m) => m.enabled).map((m) => ({
-      key: m.key,
-      label: m.label,
-      displayValue: m.displayValue,
-      showPlus: m.showPlus,
-      isTarget: m.isTarget,
-      displayMode: m.displayMode,
-    }));
   } catch (err) {
     console.error('HomePage database query fallback (ensure DATABASE_URL and prisma db push are configured):', err instanceof Error ? err.message : err);
   }
@@ -170,9 +158,6 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
-
-      {/* 1B. ANIMATED IMPACT STATISTICS COUNTER (Live DB Counts / Approved Baselines / Labelled Targets) */}
-      <ImpactStatsCounter initialMetrics={impactStats} />
 
       {/* 4. CURRENT EXAMINATION ANNOUNCEMENTS */}
       {announcements.length > 0 && (
