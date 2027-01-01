@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import { isOnlinePaymentEnabled, ONLINE_PAYMENT_COMING_SOON_MESSAGE } from '@/lib/online-payment-config';
 import prisma from '@/lib/prisma';
 import { requireAuth, hashPassword, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { parseSpreadsheetBuffer, buildXlsxBuffer } from '@/lib/excel';
@@ -231,6 +232,18 @@ export async function POST(req: Request) {
     const examinationId = String(formData.get('examinationId') || '').trim();
     const paymentMode: 'ONLINE' | 'CASH' = String(formData.get('paymentMode') || 'ONLINE') === 'CASH' ? 'CASH' : 'ONLINE';
     const mode = String(formData.get('mode') || 'commit').toLowerCase(); // 'preview' | 'commit'
+
+    // Block Online Payment orders on commit while Coming Soon / Disabled (keep authorised School Cash workflow active!)
+    if (mode === 'commit' && paymentMode === 'ONLINE' && !(await isOnlinePaymentEnabled())) {
+      return NextResponse.json(
+        {
+          error: `${ONLINE_PAYMENT_COMING_SOON_MESSAGE} Please select Cash Payment (School Authorised Receipt) to continue.`,
+          title: 'Online Payment – Coming Soon',
+          code: 'ONLINE_PAYMENT_COMING_SOON',
+        },
+        { status: 503 }
+      );
+    }
 
     if (!file) {
       return NextResponse.json({ error: 'Upload an Excel (.xlsx) or CSV (.csv) student spreadsheet.' }, { status: 400 });

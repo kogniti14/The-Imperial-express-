@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import { isOnlinePaymentEnabled, ONLINE_PAYMENT_COMING_SOON_MESSAGE } from '@/lib/online-payment-config';
 import prisma from '@/lib/prisma';
 import {
   getClientIp,
@@ -242,6 +243,18 @@ export async function POST(req: Request) {
     const requestedSession = String(body.academicSession || '').trim();
     const examinationId = typeof body.examinationId === 'string' && body.examinationId.trim() ? body.examinationId.trim() : null;
     const paymentMode: 'ONLINE' | 'CASH' = body.paymentMode === 'CASH' ? 'CASH' : 'ONLINE';
+
+    // Block Online Payment orders while Coming Soon / Disabled (keep authorised School Cash workflow active!)
+    if (paymentMode === 'ONLINE' && !(await isOnlinePaymentEnabled())) {
+      return NextResponse.json(
+        {
+          error: `${ONLINE_PAYMENT_COMING_SOON_MESSAGE} Please select Cash Payment (School Authorised Receipt) if you wish to proceed.`,
+          title: 'Online Payment – Coming Soon',
+          code: 'ONLINE_PAYMENT_COMING_SOON',
+        },
+        { status: 503 }
+      );
+    }
 
     if (fullName.length < 2) return NextResponse.json({ error: 'Student Full Name is required.' }, { status: 400 });
     if (!dob) return NextResponse.json({ error: 'Enter a valid Date of Birth (YYYY-MM-DD).' }, { status: 400 });

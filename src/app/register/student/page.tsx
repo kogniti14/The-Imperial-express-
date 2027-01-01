@@ -12,6 +12,7 @@ import {
 import { INDIAN_STATES, SCHOOL_BOARDS, formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
+import { OnlinePaymentComingSoon } from '@/components/OnlinePaymentComingSoon';
 import {
   FormCompletionBar,
   PendingRequirementsBanner,
@@ -119,6 +120,14 @@ function StudentRegisterInner() {
   const [searchingSchools, setSearchingSchools] = useState(false);
   const [showSchoolDropdown, setShowSchoolDropdown] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/public/payment-config', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => setOnlinePaymentEnabled(d?.enabled === true))
+      .catch(() => setOnlinePaymentEnabled(false));
+  }, []);
   const [schoolIdCardDataUri, setSchoolIdCardDataUri] = useState('');
   const [schoolIdCardFileName, setSchoolIdCardFileName] = useState('');
   const [schoolIdCardMimeType, setSchoolIdCardMimeType] = useState('');
@@ -1018,14 +1027,18 @@ function StudentRegisterInner() {
                   showError={policyError}
                 />
 
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <button type="button" disabled={submitting} onClick={() => initiateAndPay('SUCCESS')} className="btn-gold flex-1 py-3">
-                    {submitting ? 'Verifying Server-Side…' : `Pay ${formatCurrency(finalFee)} & Confirm`}
-                  </button>
-                  <button type="button" disabled={submitting} onClick={() => initiateAndPay('FAILED')} className="btn-outline text-xs border-rose-200 text-rose-700 hover:bg-rose-50">
-                    Simulate Failed Payment
-                  </button>
-                </div>
+                {!onlinePaymentEnabled ? (
+                  <OnlinePaymentComingSoon />
+                ) : (
+                  <div className="flex flex-wrap gap-3 pt-2">
+                    <button type="button" disabled={submitting} onClick={() => initiateAndPay('SUCCESS')} className="btn-gold flex-1 py-3">
+                      {submitting ? 'Verifying Server-Side…' : `Pay ${formatCurrency(finalFee)} & Confirm`}
+                    </button>
+                    <button type="button" disabled={submitting} onClick={() => initiateAndPay('FAILED')} className="btn-outline text-xs border-rose-200 text-rose-700 hover:bg-rose-50">
+                      Simulate Failed Payment
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

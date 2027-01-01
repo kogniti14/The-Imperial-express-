@@ -28,6 +28,14 @@ export default function SchoolDashboardPage() {
   const [bulkFile, setBulkFile] = useState<File | null>(null);
   const [bulkResult, setBulkResult] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/public/payment-config', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => setOnlinePaymentEnabled(d?.enabled === true))
+      .catch(() => setOnlinePaymentEnabled(false));
+  }, []);
   const [profileForm, setProfileForm] = useState<any>({});
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
   const [logoUploadUri, setLogoUploadUri] = useState('');
@@ -478,9 +486,15 @@ export default function SchoolDashboardPage() {
                     <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                       {p.status === 'CREATED' && (
                         <>
-                          <button onClick={() => settleBatchPayment(p.orderRef)} className="text-xs font-bold text-imperial-900 hover:underline">
-                            Pay Online
-                          </button>
+                          {onlinePaymentEnabled ? (
+                            <button onClick={() => settleBatchPayment(p.orderRef)} className="text-xs font-bold text-imperial-900 hover:underline">
+                              Pay Online
+                            </button>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold" title="Online payment facility is currently under development and will be available soon.">
+                              Online – Coming Soon
+                            </span>
+                          )}
                           <button
                             onClick={async () => {
                               const collector = window.prompt('Authorized collecting representative name:');

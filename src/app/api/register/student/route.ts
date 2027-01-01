@@ -7,6 +7,7 @@ import { validateSchoolIdCardDataUri } from '@/lib/school-verification';
 import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
 import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
+import { isOnlinePaymentEnabled, ONLINE_PAYMENT_COMING_SOON_MESSAGE } from '@/lib/online-payment-config';
 import { generateRegNumber, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
 import { generateUniqueStudentUid } from '@/lib/student-id';
 import { sendEmailNotification } from '@/lib/notifications';
@@ -72,6 +73,18 @@ export async function POST(req: Request) {
     });
     if (!modeCheck.ok) {
       return NextResponse.json({ error: modeCheck.error, code: 'CASH_NOT_ALLOWED_FOR_INDIVIDUAL' }, { status: modeCheck.status });
+    }
+
+    // Master server-side switch: block individual online payment order creation when Coming Soon / Disabled
+    if (!(await isOnlinePaymentEnabled())) {
+      return NextResponse.json(
+        {
+          error: ONLINE_PAYMENT_COMING_SOON_MESSAGE,
+          title: 'Online Payment – Coming Soon',
+          code: 'ONLINE_PAYMENT_COMING_SOON',
+        },
+        { status: 503 }
+      );
     }
 
     const parsed = schema.safeParse(body);

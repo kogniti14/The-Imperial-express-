@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { requireAuth, writeAuditLog } from '@/lib/auth';
 import { verifyRazorpaySignature } from '@/lib/payment';
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
+import { isOnlinePaymentEnabled, ONLINE_PAYMENT_COMING_SOON_MESSAGE } from '@/lib/online-payment-config';
 import { sendPaymentConfirmationEmails } from '@/lib/payment-emails';
 import { sendEmailNotification } from '@/lib/notifications';
 import {
@@ -24,6 +25,18 @@ const verifySchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    // Master server-side switch: block ALL new online payment verifications when Coming Soon / Disabled
+    if (!(await isOnlinePaymentEnabled())) {
+      return NextResponse.json(
+        {
+          error: ONLINE_PAYMENT_COMING_SOON_MESSAGE,
+          title: 'Online Payment – Coming Soon',
+          code: 'ONLINE_PAYMENT_COMING_SOON',
+        },
+        { status: 503 }
+      );
+    }
+
     const body = await req.json();
 
     // Never permit Cash payment through the Online Gateway verification endpoint

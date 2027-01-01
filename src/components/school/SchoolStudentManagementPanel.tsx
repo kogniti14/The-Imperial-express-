@@ -21,6 +21,7 @@ import {
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
+import { OnlinePaymentComingSoon } from '@/components/OnlinePaymentComingSoon';
 import { GUARDIAN_CONSENT_TEXT, POLICY_VALIDATION_ERROR, GUARDIAN_CONSENT_ERROR } from '@/lib/policy-constants';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -61,6 +62,25 @@ export function SchoolStudentManagementPanel({
   const [mode, setMode] = useState<PanelMode>(initialMode);
   const [loading, setLoading] = useState(true);
   const [school, setSchool] = useState<any>(null);
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/public/payment-config', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        const en = d?.enabled === true;
+        setOnlinePaymentEnabled(en);
+        if (!en) {
+          setSingle((s) => ({ ...s, paymentMode: 'CASH' }));
+          setBulkPaymentMode('CASH');
+        }
+      })
+      .catch(() => {
+        setOnlinePaymentEnabled(false);
+        setSingle((s) => ({ ...s, paymentMode: 'CASH' }));
+        setBulkPaymentMode('CASH');
+      });
+  }, []);
   const [activeSession, setActiveSession] = useState('2026-27');
   const [summary, setSummary] = useState({ total: 0, active: 0, pendingReg: 0, incompleteProfiles: 0, rejectedReg: 0, examRegistered: 0 });
   const [students, setStudents] = useState<any[]>([]);
@@ -577,11 +597,17 @@ export function SchoolStudentManagementPanel({
               </div>
               <div>
                 <label className="label">Payment Mode (School Portal) *</label>
-                <select className="input" value={single.paymentMode} onChange={(e) => setSingle({ ...single, paymentMode: e.target.value === 'CASH' ? 'CASH' : 'ONLINE' })}>
-                  <option value="ONLINE">Online Payment (Gateway Verification)</option>
+                <select className="input" value={onlinePaymentEnabled ? single.paymentMode : 'CASH'} onChange={(e) => setSingle({ ...single, paymentMode: e.target.value === 'CASH' ? 'CASH' : 'ONLINE' })}>
+                  <option value="ONLINE" disabled={!onlinePaymentEnabled}>
+                    {onlinePaymentEnabled ? 'Online Payment (Gateway Verification)' : 'Online Payment – Coming Soon (Disabled)'}
+                  </option>
                   <option value="CASH">Cash Payment (Requires Receipt Confirmation)</option>
                 </select>
-                <p className="text-[10px] text-imperial-500 mt-1">Registration stays PENDING PAYMENT until verified &amp; confirmed.</p>
+                {!onlinePaymentEnabled ? (
+                  <p className="text-[10px] text-amber-800 font-semibold mt-1">Online Payment – Coming Soon. Authorised School Cash Payment remains active.</p>
+                ) : (
+                  <p className="text-[10px] text-imperial-500 mt-1">Registration stays PENDING PAYMENT until verified &amp; confirmed.</p>
+                )}
               </div>
             </div>
             {(() => {
@@ -630,10 +656,14 @@ export function SchoolStudentManagementPanel({
                 <div className="text-amber-800 font-semibold">Examination registration is NOT completed until payment is verified.</div>
               </div>
               <div className="flex gap-2">
-                {singlePendingPayment.paymentOrder.paymentMode === 'ONLINE' && onSettlePayment && (
-                  <button type="button" onClick={() => { onSettlePayment(singlePendingPayment.paymentOrder.orderRef); setSinglePendingPayment(null); }} className="btn-gold text-xs font-bold">
-                    Pay Online Now ({formatCurrency(singlePendingPayment.paymentOrder.amount)})
-                  </button>
+                {singlePendingPayment.paymentOrder.paymentMode === 'ONLINE' && (
+                  onlinePaymentEnabled && onSettlePayment ? (
+                    <button type="button" onClick={() => { onSettlePayment(singlePendingPayment.paymentOrder.orderRef); setSinglePendingPayment(null); }} className="btn-gold text-xs font-bold">
+                      Pay Online Now ({formatCurrency(singlePendingPayment.paymentOrder.amount)})
+                    </button>
+                  ) : (
+                    <OnlinePaymentComingSoon compact />
+                  )
                 )}
                 <button type="button" onClick={() => { setSinglePendingPayment(null); setMode('list'); }} className="btn-outline text-xs">View in Table</button>
               </div>
@@ -677,8 +707,10 @@ export function SchoolStudentManagementPanel({
               </div>
               <div>
                 <label className="label">Payment Mode *</label>
-                <select className="input" value={bulkPaymentMode} onChange={(e) => setBulkPaymentMode(e.target.value === 'CASH' ? 'CASH' : 'ONLINE')}>
-                  <option value="ONLINE">Online Payment (Gateway Verification)</option>
+                <select className="input" value={onlinePaymentEnabled ? bulkPaymentMode : 'CASH'} onChange={(e) => setBulkPaymentMode(e.target.value === 'CASH' ? 'CASH' : 'ONLINE')}>
+                  <option value="ONLINE" disabled={!onlinePaymentEnabled}>
+                    {onlinePaymentEnabled ? 'Online Payment (Gateway Verification)' : 'Online Payment – Coming Soon (Disabled)'}
+                  </option>
                   <option value="CASH">Cash Payment (Receipt Required)</option>
                 </select>
               </div>
@@ -835,9 +867,13 @@ export function SchoolStudentManagementPanel({
                     <div>Amount: <b>{formatCurrency(bulkReport.paymentOrder.amount)}</b> &bull; Mode: <b>{bulkReport.paymentOrder.paymentMode}</b> &bull; Status: <b>UNPAID</b></div>
                   </div>
                   {bulkReport.paymentOrder.paymentMode === 'ONLINE' && (
-                    <button type="button" onClick={() => onSettlePayment(bulkReport.paymentOrder.orderRef)} className="btn-gold text-xs">
-                      Pay Online Now ({formatCurrency(bulkReport.paymentOrder.amount)})
-                    </button>
+                    onlinePaymentEnabled ? (
+                      <button type="button" onClick={() => onSettlePayment(bulkReport.paymentOrder.orderRef)} className="btn-gold text-xs">
+                        Pay Online Now ({formatCurrency(bulkReport.paymentOrder.amount)})
+                      </button>
+                    ) : (
+                      <OnlinePaymentComingSoon compact />
+                    )
                   )}
                 </div>
               )}

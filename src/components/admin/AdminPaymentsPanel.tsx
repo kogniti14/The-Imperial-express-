@@ -13,6 +13,39 @@ export function AdminPaymentsPanel({ notify }: { notify: (msg: string) => void }
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [view, setView] = useState<'transactions' | 'schools'>('transactions');
+  const [onlinePayConfig, setOnlinePayConfig] = useState<any>(null);
+  const [togglingPay, setTogglingPay] = useState(false);
+
+  const loadPayConfig = useCallback(async () => {
+    fetch('/api/public/payment-config', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => setOnlinePayConfig(d))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadPayConfig();
+  }, [loadPayConfig]);
+
+  async function toggleOnlinePayment(nextEnabled: boolean) {
+    setTogglingPay(true);
+    try {
+      const r = await fetch('/api/public/payment-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        notify?.(d.error || 'Could not update Online Payment setting.');
+      } else {
+        setOnlinePayConfig(d);
+        notify?.(nextEnabled ? 'Online Payment ENABLED.' : 'Online Payment set to Coming Soon / Disabled.');
+      }
+    } finally {
+      setTogglingPay(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,6 +119,29 @@ export function AdminPaymentsPanel({ notify }: { notify: (msg: string) => void }
       </div>
 
       {/* View Switch & Filters */}
+      {onlinePayConfig && (
+        <div className={`rounded-xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${
+          onlinePayConfig.enabled ? 'bg-emerald-50 border-emerald-200 text-emerald-950' : 'bg-amber-50 border-amber-300 text-amber-950'
+        }`}>
+          <div>
+            <div className="font-bold">
+              Online Payment Availability: {onlinePayConfig.enabled ? 'ENABLED' : 'COMING SOON / DISABLED'}
+            </div>
+            <div className="text-[11px] opacity-85">
+              Gateway Credentials: <b>{onlinePayConfig.gatewayConfigured ? 'Configured' : 'Not Configured'}</b> &bull; Existing historical payment &amp; cash records are preserved.
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={togglingPay}
+            onClick={() => toggleOnlinePayment(!onlinePayConfig.enabled)}
+            className={onlinePayConfig.enabled ? 'btn-outline py-1.5 px-3 text-xs border-rose-300 text-rose-700' : 'btn-primary py-1.5 px-3 text-xs bg-emerald-700 hover:bg-emerald-800'}
+          >
+            {onlinePayConfig.enabled ? 'Set to Coming Soon (Disable)' : 'Enable Online Payment'}
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2">
           <button
