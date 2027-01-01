@@ -41,6 +41,7 @@ import { AdminNotificationsPanel } from '@/components/admin/AdminNotificationsPa
 import { AdminImpactStatsPanel } from '@/components/admin/AdminImpactStatsPanel';
 import { AdminSchoolOnboardingPanel } from '@/components/admin/AdminSchoolOnboardingPanel';
 import { AdminVerificationsPanel } from '@/components/admin/AdminVerificationsPanel';
+import { AdminPracticePanel } from '@/components/admin/AdminPracticePanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -169,6 +170,7 @@ export default function AdminDashboardPage() {
     ...(isSuperAdmin ? [{ id: 'impact-stats', label: 'Website Statistics', icon: BarChart3 }] : []),
     ...(isSuperAdmin ? [{ id: 'school-onboarding', label: 'School Onboarding (500+)', icon: Building2 }] : []),
     ...(isSuperAdmin ? [{ id: 'verifications', label: 'Verification & Refunds', icon: ShieldCheck }] : []),
+    ...(isSuperAdmin ? [{ id: 'pyq-practice', label: 'PYQ & Practice Sets', icon: BookOpen }] : []),
     ...(!isSuperAdmin ? [{ id: 'examinations', label: 'Examinations', icon: BookOpen }] : []),
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
     { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
@@ -262,6 +264,9 @@ export default function AdminDashboardPage() {
       )}
       {tab === 'verifications' && overview?.role === 'SUPER_ADMIN' && (
         <AdminVerificationsPanel notify={notify} />
+      )}
+      {tab === 'pyq-practice' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminPracticePanel notify={notify} />
       )}
 
       {/* 0.1 WEBSITE MAINTENANCE MODE (SUPER ADMIN ONLY) */}

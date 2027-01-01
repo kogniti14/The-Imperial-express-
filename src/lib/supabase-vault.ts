@@ -87,6 +87,7 @@ async function collectAllTables() {
     managedActivities, activityScheduleHistory, recycleBinItems,
     industryPartners, schoolOnboardingRecords,
     registrationVerificationEvents, refundRequests,
+    practiceSets, practiceQuestions, practiceAttempts, practiceAnswers,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -151,6 +152,10 @@ async function collectAllTables() {
     prisma.schoolOnboardingRecord.findMany(),
     prisma.registrationVerificationEvent.findMany(),
     prisma.refundRequest.findMany(),
+    prisma.practiceSet.findMany(),
+    prisma.practiceQuestion.findMany(),
+    prisma.practiceAttempt.findMany(),
+    prisma.practiceAnswer.findMany(),
   ]);
 
   const tables = {
@@ -169,6 +174,7 @@ async function collectAllTables() {
     managedActivities, activityScheduleHistory, recycleBinItems,
     industryPartners, schoolOnboardingRecords,
     registrationVerificationEvents, refundRequests,
+    practiceSets, practiceQuestions, practiceAttempts, practiceAnswers,
   };
 
   const counts = {
@@ -321,8 +327,12 @@ export async function hydrateDatabaseFromSupabaseVaultIfEmpty(): Promise<boolean
     await restoreRows(prisma.schoolOnboardingRecord, t.schoolOnboardingRecords, 'id');
     await restoreRows(prisma.registrationVerificationEvent, t.registrationVerificationEvents, 'id');
     await restoreRows(prisma.refundRequest, t.refundRequests, 'id');
+    await restoreRows(prisma.practiceSet, t.practiceSets, 'id');
+    await restoreRows(prisma.practiceQuestion, t.practiceQuestions, 'id');
+    await restoreRows(prisma.practiceAttempt, t.practiceAttempts, 'id');
+    await restoreRows(prisma.practiceAnswer, t.practiceAnswers, 'id');
 
-    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 62 tables from private Supabase Storage!`);
+    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 66 tables from private Supabase Storage!`);
     return usersN > 0;
   } catch (err) {
     console.warn('[supabase-vault] Hydration skipped:', err instanceof Error ? err.message : err);

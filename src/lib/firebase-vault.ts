@@ -142,6 +142,10 @@ async function collectAllTables() {
     schoolOnboardingRecords,
     registrationVerificationEvents,
     refundRequests,
+    practiceSets,
+    practiceQuestions,
+    practiceAttempts,
+    practiceAnswers,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -206,6 +210,10 @@ async function collectAllTables() {
     prisma.schoolOnboardingRecord.findMany(),
     prisma.registrationVerificationEvent.findMany(),
     prisma.refundRequest.findMany(),
+    prisma.practiceSet.findMany(),
+    prisma.practiceQuestion.findMany(),
+    prisma.practiceAttempt.findMany(),
+    prisma.practiceAnswer.findMany(),
   ]);
 
   const tables = {
@@ -272,6 +280,10 @@ async function collectAllTables() {
     schoolOnboardingRecords,
     registrationVerificationEvents,
     refundRequests,
+    practiceSets,
+    practiceQuestions,
+    practiceAttempts,
+    practiceAnswers,
   };
 
   const counts: Record<string, number> = {
@@ -559,6 +571,10 @@ async function applyTablesRestore(t: Record<string, any[]>) {
   await restoreTableRows(prisma.schoolOnboardingRecord, t.schoolOnboardingRecords, 'id');
   await restoreTableRows(prisma.registrationVerificationEvent, t.registrationVerificationEvents, 'id');
   await restoreTableRows(prisma.refundRequest, t.refundRequests, 'id');
+  await restoreTableRows(prisma.practiceSet, t.practiceSets, 'id');
+  await restoreTableRows(prisma.practiceQuestion, t.practiceQuestions, 'id');
+  await restoreTableRows(prisma.practiceAttempt, t.practiceAttempts, 'id');
+  await restoreTableRows(prisma.practiceAnswer, t.practiceAnswers, 'id');
 
   return { usersN, schoolsN, studentsN, examsN, regsN, paymentsN, resultsN, certsN };
 }

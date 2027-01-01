@@ -15,6 +15,7 @@ import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 import { StudentVerificationTracker } from '@/components/student/StudentVerificationTracker';
+import { StudentPracticePanel } from '@/components/student/StudentPracticePanel';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 export default function StudentDashboardPage() {
@@ -95,6 +96,7 @@ export default function StudentDashboardPage() {
     { id: 'profile', label: 'My Profile', icon: User },
     { id: 'registrations', label: 'My Registrations', icon: ClipboardList },
     { id: 'admit-cards', label: 'Admit Card & Roll No', icon: IdCard },
+    { id: 'pyq-practice', label: 'PYQ & Practice Sets', icon: BookOpen },
     { id: 'practice', label: 'Online Exams & Practice', icon: PlayCircle },
     { id: 'results', label: 'Results & Rankings', icon: Trophy },
     { id: 'analytics', label: 'Performance Analysis', icon: BarChart3 },
@@ -401,6 +403,8 @@ export default function StudentDashboardPage() {
           )}
         </div>
       )}
+
+      {tab === 'pyq-practice' && <StudentPracticePanel />}
 
       {tab === 'practice' && (
         <div className="space-y-6">

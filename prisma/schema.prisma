@@ -1703,3 +1703,108 @@ model RefundRequest {
   @@index([registrationId])
   @@index([schoolId])
 }
+
+model PracticeSet {
+  id              String             @id @default(cuid())
+  setCode         String             @unique
+  title           String
+  description     String?
+  setType         String             @default("PRACTICE_SET") // PYQ | PRACTICE_SET
+  examinationId   String?
+  examinationCode String?
+  classLevel      String             // "4".."9" or "ALL"
+  subject         String             @default("General")
+  academicSession String             @default("2026-27")
+  sequenceNumber  Int                @default(1)
+  durationMinutes Int                @default(30) // 0 = untimed
+  marksPerCorrect Float              @default(1)
+  negativeMarks   Float              @default(0)
+  totalQuestions  Int                @default(0)
+  totalMarks      Float              @default(0)
+  revealAnswers   Boolean            @default(true)
+  status          String             @default("DRAFT") // DRAFT | PUBLISHED | UNPUBLISHED | ARCHIVED
+  publishedAt     DateTime?
+  archivedAt      DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  questions       PracticeQuestion[]
+  attempts        PracticeAttempt[]
+
+  @@index([setType, classLevel, status, sequenceNumber])
+  @@index([examinationId, status])
+}
+
+model PracticeQuestion {
+  id            String           @id @default(cuid())
+  setId         String
+  practiceSet   PracticeSet      @relation(fields: [setId], references: [id], onDelete: Cascade)
+  orderIndex    Int              @default(1)
+  questionText  String
+  optionA       String
+  optionB       String
+  optionC       String
+  optionD       String
+  correctOption String           // A | B | C | D
+  explanation   String?
+  marks         Float            @default(1)
+  version       Int              @default(1)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  answers       PracticeAnswer[]
+
+  @@index([setId, orderIndex])
+}
+
+model PracticeAttempt {
+  id               String           @id @default(cuid())
+  studentId        String
+  schoolId         String?
+  examinationId    String?
+  setId            String
+  practiceSet      PracticeSet      @relation(fields: [setId], references: [id], onDelete: Cascade)
+  attemptNumber    Int              @default(1)
+  status           String           @default("IN_PROGRESS") // IN_PROGRESS | SUBMITTED | EVALUATING | COMPLETED | TECHNICAL_ERROR
+  startedAt        DateTime         @default(now())
+  expiresAt        DateTime?
+  lastSavedAt      DateTime         @default(now())
+  submittedAt      DateTime?
+  totalQuestions   Int              @default(0)
+  correctCount     Int              @default(0)
+  incorrectCount   Int              @default(0)
+  unansweredCount  Int              @default(0)
+  marksObtained    Float            @default(0)
+  totalMarks       Float            @default(0)
+  percentage       Float            @default(0)
+  timeTakenSeconds Int              @default(0)
+  resetCount       Int              @default(0)
+  lastResetReason  String?
+  lastResetBy      String?
+  lastResetAt      DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  answers          PracticeAnswer[]
+
+  @@unique([studentId, setId]) // DB-level guarantee: NEVER allow duplicate active/reattempt on same set!
+  @@index([studentId, status])
+  @@index([setId, status])
+}
+
+model PracticeAnswer {
+  id              String           @id @default(cuid())
+  attemptId       String
+  attempt         PracticeAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId      String
+  question        PracticeQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOption  String?          // A | B | C | D | null
+  markedForReview Boolean          @default(false)
+  isCorrect       Boolean?
+  marksAwarded    Float            @default(0)
+  savedAt         DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
