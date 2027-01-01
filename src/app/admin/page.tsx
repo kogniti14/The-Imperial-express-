@@ -38,6 +38,7 @@ import { AdminPartnersPanel } from '@/components/admin/AdminPartnersPanel';
 import { AdminProfileAccessPanel } from '@/components/admin/AdminProfileAccessPanel';
 import { AdminQrVerifyPanel } from '@/components/admin/AdminQrVerifyPanel';
 import { AdminNotificationsPanel } from '@/components/admin/AdminNotificationsPanel';
+import { AdminImpactStatsPanel } from '@/components/admin/AdminImpactStatsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -163,6 +164,7 @@ export default function AdminDashboardPage() {
     { id: 'users', label: 'All Users & Accounts', icon: UserCog },
     ...(isSuperAdmin ? [{ id: 'profile-access', label: 'Profile & Access Control', icon: ShieldCheck }] : []),
     ...(isSuperAdmin ? [{ id: 'qr-verify', label: 'QR & Doc Verification', icon: ShieldCheck }] : []),
+    ...(isSuperAdmin ? [{ id: 'impact-stats', label: 'Website Statistics', icon: BarChart3 }] : []),
     ...(!isSuperAdmin ? [{ id: 'examinations', label: 'Examinations', icon: BookOpen }] : []),
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
     { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
@@ -243,6 +245,11 @@ export default function AdminDashboardPage() {
       {/* 0.05 UNIVERSAL QR CODE & DOCUMENT VERIFICATION MANAGEMENT (SUPER ADMIN ONLY) */}
       {tab === 'qr-verify' && overview?.role === 'SUPER_ADMIN' && (
         <AdminQrVerifyPanel notify={notify} />
+      )}
+
+      {/* 0.06 WEBSITE STATISTICS MANAGEMENT (SUPER ADMIN ONLY) */}
+      {tab === 'impact-stats' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminImpactStatsPanel notify={notify} />
       )}
 
       {/* 0.1 WEBSITE MAINTENANCE MODE (SUPER ADMIN ONLY) */}
