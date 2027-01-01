@@ -130,8 +130,55 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const userId = String(body.userId || '');
     const action = String(body.action || '').toUpperCase();
+
+    if (action === 'BULK_ACTION') {
+      const bulkOp = String(body.bulkOp || '').toUpperCase();
+      const userIds: string[] = Array.isArray(body.userIds) ? body.userIds.map(String).filter(Boolean) : [];
+      if (userIds.length === 0) return NextResponse.json({ error: 'Select at least one user account.' }, { status: 400 });
+      if (!['ACTIVATE_ACCESS', 'RESTRICT_ACCESS'].includes(bulkOp)) {
+        return NextResponse.json({ error: 'Unsupported bulk operation.' }, { status: 400 });
+      }
+      const targets = await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, email: true, role: true, profileStatus: true, school: { select: { status: true } } },
+      });
+      let succeeded = 0;
+      const failed: Array<{ id: string; reason: string }> = [];
+      for (const t of targets) {
+        if (t.id === session.userId) {
+          failed.push({ id: t.email, reason: 'Cannot modify own Super Admin account' });
+          continue;
+        }
+        if (bulkOp === 'ACTIVATE_ACCESS') {
+          if (t.role === 'SCHOOL_COORDINATOR' && t.school && t.school.status !== 'APPROVED') {
+            failed.push({ id: t.email, reason: 'School pending approval' });
+            continue;
+          }
+          if (t.profileStatus !== 'COMPLETED') {
+            failed.push({ id: t.email, reason: 'Profile incomplete' });
+            continue;
+          }
+          await prisma.user.update({ where: { id: t.id }, data: { isActive: true, dashboardAccessStatus: 'ACTIVE', accessStatusReason: null } });
+          succeeded++;
+        } else {
+          await prisma.user.update({ where: { id: t.id }, data: { dashboardAccessStatus: 'RESTRICTED', accessStatusReason: 'Restricted via bulk action by Super Admin.' } });
+          succeeded++;
+        }
+      }
+      await writeAuditLog({
+        userId: session.userId,
+        action: `PROFILE_ACCESS_BULK_${bulkOp}`,
+        entity: 'User',
+        details: { succeeded, failedCount: failed.length },
+        status: 'SUCCESS',
+        ipAddress: ip,
+        userAgent: ua,
+      });
+      return NextResponse.json({ success: true, succeeded, failed });
+    }
+
+    const userId = String(body.userId || '');
     const reason = String(body.reason || '').trim().slice(0, 400) || null;
 
     if (!userId) return NextResponse.json({ error: 'User ID is required.' }, { status: 400 });

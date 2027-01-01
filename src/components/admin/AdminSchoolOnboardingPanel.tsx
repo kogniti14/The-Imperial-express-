@@ -14,6 +14,12 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import {
+  BulkActionToolbar,
+  SelectAllCheckbox,
+  exportRowsToCsv,
+  useRowSelection,
+} from '@/components/ui/UniversalBulkSelection';
 
 const FILTERS = [
   ['ALL', 'All Active'],
@@ -38,6 +44,46 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
+  const sel = useRowSelection(records.map((r) => r.id), pagination.total);
+
+  async function runBulkOp(actionId: string) {
+    if (actionId === 'EXPORT') {
+      const targetRows = sel.selectAllMatching ? records : records.filter((r) => sel.isSelected(r.id));
+      exportRowsToCsv(
+        'Selected-School-Onboarding-Records.csv',
+        ['School ID', 'School Name', 'Type', 'Registration Status', 'Verification Status', 'Partner Status', 'Source'],
+        targetRows.map((r) => [r.schoolId, r.schoolName, r.recordType, r.registrationStatus, r.verificationStatus, r.partnerStatus, r.recordSource])
+      );
+      setMsg(`Exported ${targetRows.length} selected record(s) to CSV.`);
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await fetch('/api/admin/school-onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'bulk_action',
+          bulkOp: actionId,
+          ids: sel.selectedIds,
+          selectAllMatching: sel.selectAllMatching,
+          filter,
+          q,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) setErr(d.error || 'Bulk action failed.');
+      else {
+        setMsg(d.message || `Applied ${actionId} to ${d.succeeded} record(s).`);
+        sel.clearSelection();
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -226,7 +272,7 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
             <button
               key={k}
               type="button"
-              onClick={() => { setFilter(k); setPage(1); }}
+              onClick={() => { setFilter(k); setPage(1); sel.clearSelection(); }}
               className={`px-3 py-1 rounded-full text-[11px] font-bold border ${filter === k ? 'bg-imperial-950 text-gold-300 border-imperial-950' : 'bg-white text-imperial-700 border-ivory-300 hover:border-gold-400'}`}
             >
               {lbl}
@@ -236,7 +282,7 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
         <div className="flex gap-2 items-center">
           <div className="relative">
             <Search className="h-3.5 w-3.5 text-imperial-400 absolute left-3 top-2.5" />
-            <input className="input pl-8 py-1.5 text-xs w-56" placeholder="Search School ID or name…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+            <input className="input pl-8 py-1.5 text-xs w-56" placeholder="Search School ID or name…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); sel.clearSelection(); }} />
           </div>
           <button type="button" onClick={load} className="btn-outline py-1.5 px-2.5 text-xs">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -244,11 +290,43 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
         </div>
       </div>
 
+      <BulkActionToolbar
+        selectedCount={sel.effectiveCount}
+        pageCount={records.length}
+        totalMatching={pagination.total}
+        selectAllMatching={sel.selectAllMatching}
+        onSelectAllMatching={sel.enableSelectAllMatching}
+        onClear={sel.clearSelection}
+        busy={busy}
+        onAction={runBulkOp}
+        actions={[
+          { id: 'EXPORT', label: 'Export Selected', variant: 'default' },
+          ...(filter === 'ARCHIVED'
+            ? [{ id: 'RESTORE', label: 'Restore Selected', variant: 'success' as const }]
+            : [{ id: 'ARCHIVE', label: 'Archive Selected', variant: 'warning' as const }]),
+          {
+            id: 'DELETE',
+            label: 'Delete Selected',
+            variant: 'danger',
+            requireConfirm: true,
+            confirmTitle: 'Delete Selected DEMO Records',
+            confirmWarning: 'Actual registered schools are strictly protected. Deleted DEMO School IDs are retired permanently and will NEVER be reused.',
+          },
+        ]}
+      />
+
       {/* Records Table */}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-xs text-left">
           <thead className="bg-imperial-950 text-ivory-50 uppercase">
             <tr>
+              <th className="p-3 w-10">
+                <SelectAllCheckbox
+                  checked={sel.isAllOnPageSelected}
+                  indeterminate={sel.isIndeterminate}
+                  onChange={sel.toggleAllOnPage}
+                />
+              </th>
               <th className="p-3">Unique School ID</th>
               <th className="p-3">School Name</th>
               <th className="p-3">Type</th>
@@ -260,10 +338,19 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
           </thead>
           <tbody className="divide-y divide-ivory-200">
             {!loading && records.length === 0 && (
-              <tr><td colSpan={7} className="p-8 text-center text-imperial-500">No onboarding records found. Click <b>Generate 500 Demo Records</b> above to populate 500 unique non-duplicate School IDs.</td></tr>
+              <tr><td colSpan={8} className="p-8 text-center text-imperial-500">No onboarding records found. Click <b>Generate 500 Demo Records</b> above to populate 500 unique non-duplicate School IDs.</td></tr>
             )}
             {records.map((rec) => (
-              <tr key={rec.id} className="hover:bg-ivory-100/50">
+              <tr key={rec.id} className={`hover:bg-ivory-100/50 ${sel.isSelected(rec.id) ? 'bg-gold-50/60' : ''}`}>
+                <td className="p-3">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${rec.schoolId}`}
+                    checked={sel.isSelected(rec.id)}
+                    onChange={() => sel.toggleOne(rec.id)}
+                    className="h-4 w-4 accent-gold-500 cursor-pointer rounded"
+                  />
+                </td>
                 <td className="p-3 font-mono font-bold text-gold-700 whitespace-nowrap">{rec.schoolId}</td>
                 <td className="p-3">
                   <div className="font-semibold text-imperial-950">{rec.schoolName}</div>

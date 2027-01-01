@@ -23,6 +23,12 @@ import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
 import { GUARDIAN_CONSENT_TEXT, POLICY_VALIDATION_ERROR, GUARDIAN_CONSENT_ERROR } from '@/lib/policy-constants';
 import { formatCurrency } from '@/lib/utils';
+import {
+  BulkActionToolbar,
+  SelectAllCheckbox,
+  exportRowsToCsv,
+  useRowSelection,
+} from '@/components/ui/UniversalBulkSelection';
 
 type PanelMode = 'list' | 'single' | 'bulk';
 
@@ -360,6 +366,40 @@ export function SchoolStudentManagementPanel({
     if (examFilter === 'REJECTED' && !s.hasRejectedReg) return false;
     return true;
   });
+  const sel = useRowSelection(filtered.map((s) => s.id), filtered.length);
+  const [bulkActionBusy, setBulkActionBusy] = useState(false);
+
+  async function runBulkStudents(actionId: string) {
+    const target = filtered.filter((s) => sel.isSelected(s.id));
+    if (actionId === 'EXPORT') {
+      exportRowsToCsv(
+        'Selected-School-Students.csv',
+        ['Student ID', 'Full Name', 'Class', 'Section', 'Parent Name', 'Parent Mobile', 'Session', 'Profile Status', 'Payment Status'],
+        target.map((s) => [s.studentUid, s.fullName, s.currentClass, s.section || 'A', s.parentName, s.parentMobile, s.academicSession, s.profileStatus, s.latestRegistration?.paymentStatus || 'UNPAID'])
+      );
+      setMsg(`Exported ${target.length} selected student(s).`);
+      return;
+    }
+    setBulkActionBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await fetch('/api/school/students', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'BULK_ACTION', bulkOp: actionId, studentIds: sel.selectedIds }),
+      });
+      const d = await r.json();
+      if (!r.ok) setErr(d.error || 'Bulk action failed.');
+      else {
+        setMsg(d.message || `Updated ${d.succeeded} student(s).`);
+        sel.clearSelection();
+        await load();
+      }
+    } finally {
+      setBulkActionBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -864,10 +904,37 @@ export function SchoolStudentManagementPanel({
             </select>
           </div>
 
+          <BulkActionToolbar
+            selectedCount={sel.effectiveCount}
+            pageCount={filtered.length}
+            onClear={sel.clearSelection}
+            busy={bulkActionBusy}
+            onAction={runBulkStudents}
+            actions={[
+              { id: 'EXPORT', label: 'Export Selected', variant: 'default' },
+              { id: 'RESTORE', label: 'Restore Selected', variant: 'success' },
+              {
+                id: 'DISABLE',
+                label: 'Disable Selected',
+                variant: 'danger',
+                requireConfirm: true,
+                confirmTitle: 'Disable Selected Student Accounts',
+                confirmWarning: 'Selected students will be logged out and unable to access their Student Portal until restored.',
+              },
+            ]}
+          />
+
           <div className="card overflow-x-auto p-0">
             <table className="w-full text-xs text-left">
               <thead className="bg-imperial-950 text-ivory-50 uppercase">
                 <tr>
+                  <th className="px-3 py-3 w-10">
+                    <SelectAllCheckbox
+                      checked={sel.isAllOnPageSelected}
+                      indeterminate={sel.isIndeterminate}
+                      onChange={sel.toggleAllOnPage}
+                    />
+                  </th>
                   <th className="px-3 py-3">Student ID</th>
                   <th className="px-3 py-3">Student</th>
                   <th className="px-3 py-3">Class</th>
@@ -879,13 +946,22 @@ export function SchoolStudentManagementPanel({
               </thead>
               <tbody className="divide-y divide-ivory-200">
                 {loading && (
-                  <tr><td colSpan={7} className="p-8 text-center text-imperial-500">Loading students…</td></tr>
+                  <tr><td colSpan={8} className="p-8 text-center text-imperial-500">Loading students…</td></tr>
                 )}
                 {!loading && filtered.length === 0 && (
-                  <tr><td colSpan={7} className="p-8 text-center text-imperial-500">No students match the current filter. Use <b>Register Single Student</b> or <b>Bulk Student Registration</b> above to add students.</td></tr>
+                  <tr><td colSpan={8} className="p-8 text-center text-imperial-500">No students match the current filter. Use <b>Register Single Student</b> or <b>Bulk Student Registration</b> above to add students.</td></tr>
                 )}
                 {filtered.map((s) => (
-                  <tr key={s.id} className="hover:bg-ivory-100/60">
+                  <tr key={s.id} className={`hover:bg-ivory-100/60 ${sel.isSelected(s.id) ? 'bg-gold-50/60' : ''}`}>
+                    <td className="px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${s.studentUid}`}
+                        checked={sel.isSelected(s.id)}
+                        onChange={() => sel.toggleOne(s.id)}
+                        className="h-4 w-4 accent-gold-500 cursor-pointer rounded"
+                      />
+                    </td>
                     <td className="px-3 py-2.5 font-mono font-bold text-gold-700 whitespace-nowrap">
                       <div>{s.studentUid}</div>
                       <div className="text-[9px] text-imperial-400 font-normal">{s.academicSession}</div>

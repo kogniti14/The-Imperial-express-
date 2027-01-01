@@ -13,6 +13,12 @@ import {
   Send,
   ShieldAlert,
 } from 'lucide-react';
+import {
+  BulkActionToolbar,
+  SelectAllCheckbox,
+  exportRowsToCsv,
+  useRowSelection,
+} from '@/components/ui/UniversalBulkSelection';
 
 const STATUS_BADGE: Record<string, string> = {
   ACCEPTED_BY_PROVIDER: 'bg-sky-100 text-sky-800',
@@ -50,6 +56,39 @@ export function AdminNotificationsPanel({ notify }: { notify?: (msg: string) => 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const sel = useRowSelection(logs.map((l) => l.id), logs.length);
+
+  async function runBulkLogs(actionId: string) {
+    if (actionId === 'EXPORT') {
+      const target = logs.filter((l) => sel.isSelected(l.id));
+      exportRowsToCsv(
+        'Selected-Email-Logs.csv',
+        ['Recipient', 'Event Type', 'Ref ID', 'Subject', 'Provider', 'Status', 'Accepted At', 'Delivered At', 'Opened At'],
+        target.map((l) => [l.recipient, l.eventType || l.templateCode || '', l.relatedId || '', l.subject || '', l.provider || '', l.status, l.acceptedAt || '', l.deliveredAt || '', l.openedAt || ''])
+      );
+      setMsg(`Exported ${target.length} email log(s).`);
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await fetch('/api/admin/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'bulk_retry', logIds: sel.selectedIds }),
+      });
+      const d = await r.json();
+      if (!r.ok) setErr(d.error || 'Bulk retry failed.');
+      else {
+        setMsg(`Retried: ${d.succeeded} accepted${d.failed?.length ? `, ${d.failed.length} skipped/failed` : ''}.`);
+        sel.clearSelection();
+        await loadLogs();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
@@ -237,10 +276,29 @@ export function AdminNotificationsPanel({ notify }: { notify?: (msg: string) => 
             </div>
           </div>
 
+          <BulkActionToolbar
+            selectedCount={sel.effectiveCount}
+            pageCount={logs.length}
+            onClear={sel.clearSelection}
+            busy={busy}
+            onAction={runBulkLogs}
+            actions={[
+              { id: 'EXPORT', label: 'Export Selected', variant: 'default' },
+              { id: 'RETRY', label: 'Retry Failed Selected', variant: 'gold' },
+            ]}
+          />
+
           <div className="card overflow-x-auto p-0">
             <table className="w-full text-xs text-left">
               <thead className="bg-imperial-950 text-ivory-50 uppercase">
                 <tr>
+                  <th className="p-3 w-10">
+                    <SelectAllCheckbox
+                      checked={sel.isAllOnPageSelected}
+                      indeterminate={sel.isIndeterminate}
+                      onChange={sel.toggleAllOnPage}
+                    />
+                  </th>
                   <th className="p-3">Recipient &amp; Ref</th>
                   <th className="p-3">Event &amp; Subject</th>
                   <th className="p-3">Provider</th>
@@ -251,10 +309,19 @@ export function AdminNotificationsPanel({ notify }: { notify?: (msg: string) => 
               </thead>
               <tbody className="divide-y divide-ivory-200">
                 {!loading && logs.length === 0 && (
-                  <tr><td colSpan={6} className="p-8 text-center text-imperial-500">No email notifications logged yet.</td></tr>
+                  <tr><td colSpan={7} className="p-8 text-center text-imperial-500">No email notifications logged yet.</td></tr>
                 )}
                 {logs.map((lg) => (
-                  <tr key={lg.id} className="hover:bg-ivory-100/50">
+                  <tr key={lg.id} className={`hover:bg-ivory-100/50 ${sel.isSelected(lg.id) ? 'bg-gold-50/60' : ''}`}>
+                    <td className="p-3">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select log ${lg.recipient}`}
+                        checked={sel.isSelected(lg.id)}
+                        onChange={() => sel.toggleOne(lg.id)}
+                        className="h-4 w-4 accent-gold-500 cursor-pointer rounded"
+                      />
+                    </td>
                     <td className="p-3">
                       <div className="font-bold text-imperial-950">{lg.recipient}</div>
                       {lg.relatedId && <div className="font-mono text-[10px] text-gold-700 font-bold">{lg.relatedId}</div>}

@@ -147,6 +147,49 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: res.delivered, deliveryStage: res.deliveryStage, error: 'error' in res ? res.error : undefined });
     }
 
+    if (action === 'bulk_retry') {
+      const logIds: string[] = Array.isArray(body.logIds) ? body.logIds.map(String).filter(Boolean) : [];
+      if (logIds.length === 0) return NextResponse.json({ error: 'Select at least one notification log.' }, { status: 400 });
+      const logs = await prisma.notificationLog.findMany({ where: { id: { in: logIds } } });
+      let succeeded = 0;
+      const failed: Array<{ id: string; reason: string }> = [];
+      for (const lg of logs) {
+        if (['EMAIL_OTP', 'PASSWORD_RESET'].includes(lg.eventType || lg.templateCode || '')) {
+          failed.push({ id: lg.recipient, reason: 'OTP emails cannot be retried for security' });
+          continue;
+        }
+        if (!['FAILED', 'LOGGED_NOT_CONFIGURED'].includes(lg.status)) {
+          failed.push({ id: lg.recipient, reason: `Status ${lg.status} is not eligible for retry` });
+          continue;
+        }
+        const res = await sendEmailNotification({
+          to: lg.recipient,
+          eventType: lg.eventType || 'RETRY_NOTIFICATION',
+          userType: (lg.userType as any) || undefined,
+          relatedEntity: lg.relatedEntity || undefined,
+          relatedId: lg.relatedId || undefined,
+          subject: lg.subject || 'Notification from THE IMPERIAL EXPRESS',
+          message: lg.message,
+        });
+        await prisma.notificationLog.update({
+          where: { id: lg.id },
+          data: { retryCount: { increment: 1 }, lastRetryAt: new Date() },
+        });
+        if (res.delivered) succeeded++;
+        else failed.push({ id: lg.recipient, reason: res.deliveryStage });
+      }
+      await writeAuditLog({
+        userId: session.userId,
+        action: 'EMAIL_NOTIFICATIONS_BULK_RETRY',
+        entity: 'NotificationLog',
+        details: { succeeded, failedCount: failed.length },
+        status: 'SUCCESS',
+        ipAddress: ip,
+        userAgent: ua,
+      });
+      return NextResponse.json({ success: true, succeeded, failed });
+    }
+
     if (action === 'test_email') {
       const to = String(body.to || session.email || 'info@theimperialexpress.com').trim();
       const res = await sendEmailNotification({

@@ -290,6 +290,67 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true });
     }
 
+    if (action === 'bulk_action') {
+      const bulkOp = String(body.bulkOp || '').toUpperCase();
+      const selectAllMatching = Boolean(body.selectAllMatching);
+      const ids: string[] = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
+      const filter = String(body.filter || 'ALL').toUpperCase();
+      const q = String(body.q || '').trim();
+
+      const where: Record<string, any> = {};
+      if (selectAllMatching) {
+        if (filter === 'ARCHIVED') where.archived = true;
+        else {
+          where.archived = false;
+          if (filter === 'DEMO') where.recordType = 'DEMO';
+          else if (filter === 'ACTUAL') where.recordType = 'ACTUAL';
+          else if (filter === 'PENDING') where.verificationStatus = 'PENDING';
+          else if (filter === 'VERIFIED') where.verificationStatus = 'VERIFIED';
+          else if (filter === 'APPROVED') where.partnerStatus = 'APPROVED_PARTNER';
+          else if (filter === 'REJECTED') where.registrationStatus = 'REJECTED';
+        }
+        if (q) {
+          where.OR = [{ schoolId: { contains: q } }, { schoolName: { contains: q } }, { recordSource: { contains: q } }];
+        }
+      } else {
+        if (ids.length === 0) return NextResponse.json({ error: 'Select at least one record.' }, { status: 400 });
+        where.id = { in: ids };
+      }
+
+      // Strictly protect ACTUAL registered schools from demo bulk mutations!
+      const targets = await prisma.schoolOnboardingRecord.findMany({ where });
+      const demoIds = targets.filter((t) => t.recordType === 'DEMO').map((t) => t.id);
+      const skippedActual = targets.filter((t) => t.recordType === 'ACTUAL').map((t) => ({ id: t.schoolId, reason: 'Actual school record protected' }));
+
+      if (bulkOp === 'ARCHIVE') {
+        await prisma.schoolOnboardingRecord.updateMany({ where: { id: { in: demoIds } }, data: { archived: true } });
+      } else if (bulkOp === 'RESTORE') {
+        await prisma.schoolOnboardingRecord.updateMany({ where: { id: { in: demoIds } }, data: { archived: false } });
+      } else if (bulkOp === 'DELETE') {
+        // NEVER decrement school_onboarding_last_seq — deleted IDs are never reused!
+        await prisma.schoolOnboardingRecord.deleteMany({ where: { id: { in: demoIds } } });
+      } else {
+        return NextResponse.json({ error: 'Unsupported bulk operation.' }, { status: 400 });
+      }
+
+      await writeAuditLog({
+        userId: session.userId,
+        action: `SCHOOL_ONBOARDING_BULK_${bulkOp}`,
+        entity: 'SchoolOnboardingRecord',
+        details: { count: demoIds.length, skippedActual: skippedActual.length, selectAllMatching },
+        status: 'SUCCESS',
+        ipAddress: ip,
+        userAgent: ua,
+      });
+
+      return NextResponse.json({
+        success: true,
+        succeeded: demoIds.length,
+        failed: skippedActual,
+        message: `${bulkOp} applied to ${demoIds.length} DEMO record(s)${skippedActual.length ? ` (${skippedActual.length} actual protected record(s) skipped)` : ''}.`,
+      });
+    }
+
     if (action === 'export_xlsx') {
       const rows = await prisma.schoolOnboardingRecord.findMany({
         orderBy: { sequenceNumber: 'asc' },

@@ -478,6 +478,51 @@ export async function PATCH(req: Request) {
 
   try {
     const body = await req.json();
+
+    // Resolve owning school first for strict isolation across both bulk & single mutations
+    const ownSchool =
+      session.role === 'SCHOOL_COORDINATOR'
+        ? session.schoolId
+          ? await prisma.school.findUnique({ where: { id: session.schoolId }, select: { id: true, status: true } })
+          : await prisma.school.findFirst({ where: { userId: session.userId }, select: { id: true, status: true } })
+        : null;
+
+    if (body.action === 'BULK_ACTION') {
+      const bulkOp = String(body.bulkOp || '').toUpperCase();
+      const ids: string[] = Array.isArray(body.studentIds) ? body.studentIds.map(String).filter(Boolean) : [];
+      if (ids.length === 0) return NextResponse.json({ error: 'Select at least one student.' }, { status: 400 });
+      if (!['DISABLE', 'RESTORE'].includes(bulkOp)) {
+        return NextResponse.json({ error: 'Unsupported bulk student action.' }, { status: 400 });
+      }
+      const nextActive = bulkOp === 'RESTORE';
+      const rows = await prisma.studentProfile.findMany({
+        where: { id: { in: ids }, ...(ownSchool ? { schoolId: ownSchool.id } : {}) },
+        select: { id: true, userId: true, studentUid: true },
+      });
+      const userIds = rows.map((r) => r.userId);
+      if (userIds.length > 0) {
+        await prisma.user.updateMany({
+          where: { id: { in: userIds } },
+          data: { isActive: nextActive, ...(nextActive ? {} : { sessionVersion: { increment: 1 } }) },
+        });
+      }
+      await writeAuditLog({
+        userId: session.userId,
+        action: `SCHOOL_STUDENTS_BULK_${bulkOp}`,
+        entity: 'StudentProfile',
+        details: { succeeded: userIds.length, requested: ids.length },
+        status: 'SUCCESS',
+        ipAddress: ip,
+        userAgent: ua,
+      });
+      return NextResponse.json({
+        success: true,
+        succeeded: userIds.length,
+        skipped: ids.length - userIds.length,
+        message: `${nextActive ? 'Restored' : 'Disabled'} ${userIds.length} student account(s).`,
+      });
+    }
+
     const studentId = String(body.studentId || '').trim();
     if (!studentId) return NextResponse.json({ error: 'Student record ID is required.' }, { status: 400 });
 
@@ -487,12 +532,8 @@ export async function PATCH(req: Request) {
     });
     if (!student) return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
 
-    // Strict school ownership verification
     if (session.role === 'SCHOOL_COORDINATOR') {
-      const own = session.schoolId
-        ? await prisma.school.findUnique({ where: { id: session.schoolId }, select: { id: true, status: true } })
-        : await prisma.school.findFirst({ where: { userId: session.userId }, select: { id: true, status: true } });
-      if (!own || student.schoolId !== own.id) {
+      if (!ownSchool || student.schoolId !== ownSchool.id) {
         return NextResponse.json({ error: 'You are only authorised to manage students belonging to your own school.' }, { status: 403 });
       }
     }

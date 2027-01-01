@@ -4,6 +4,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2, Eye, History, RefreshCw, Search, ShieldAlert, ShieldCheck, X,
 } from 'lucide-react';
+import {
+  BulkActionToolbar,
+  SelectAllCheckbox,
+  exportRowsToCsv,
+  useRowSelection,
+} from '@/components/ui/UniversalBulkSelection';
 
 const BADGE_MAP: Record<string, string> = {
   COMPLETED: 'bg-emerald-100 text-emerald-800',
@@ -36,6 +42,40 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
   const [viewUser, setViewUser] = useState<any>(null);
   const [historyUser, setHistoryUser] = useState<any>(null);
   const [historyLogs, setHistoryLogs] = useState<any[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const sel = useRowSelection(users.map((u) => u.id), users.length);
+
+  async function runBulkAccounts(actionId: string) {
+    if (actionId === 'EXPORT') {
+      const target = users.filter((u) => sel.isSelected(u.id));
+      exportRowsToCsv(
+        'Selected-User-Accounts.csv',
+        ['Name', 'Email', 'Role', 'Profile Status', 'Dashboard Access', 'Verification'],
+        target.map((u) => [u.name, u.email, u.role, u.profileStatus, u.dashboardAccessStatus, u.verificationStatus])
+      );
+      setMsg(`Exported ${target.length} account(s).`);
+      return;
+    }
+    setBulkBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await fetch('/api/admin/profile-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'BULK_ACTION', bulkOp: actionId, userIds: sel.selectedIds }),
+      });
+      const d = await r.json();
+      if (!r.ok) setErr(d.error || 'Bulk action failed.');
+      else {
+        setMsg(`Updated ${d.succeeded} account(s)${d.failed?.length ? ` (${d.failed.length} skipped: ${d.failed.map((f: any) => f.id).slice(0, 3).join(', ')})` : ''}.`);
+        sel.clearSelection();
+        await load();
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -194,11 +234,38 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
         </select>
       </div>
 
+      <BulkActionToolbar
+        selectedCount={sel.effectiveCount}
+        pageCount={users.length}
+        onClear={sel.clearSelection}
+        busy={bulkBusy}
+        onAction={runBulkAccounts}
+        actions={[
+          { id: 'EXPORT', label: 'Export Selected', variant: 'default' },
+          { id: 'ACTIVATE_ACCESS', label: 'Activate Selected', variant: 'success' },
+          {
+            id: 'RESTRICT_ACCESS',
+            label: 'Restrict Selected',
+            variant: 'danger',
+            requireConfirm: true,
+            confirmTitle: 'Restrict Selected Accounts',
+            confirmWarning: 'Your own Super Admin account is automatically protected. Restricted users will lose dashboard access immediately.',
+          },
+        ]}
+      />
+
       {/* Table */}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-xs text-left">
           <thead className="bg-imperial-950 text-ivory-50 uppercase">
             <tr>
+              <th className="p-3 w-10">
+                <SelectAllCheckbox
+                  checked={sel.isAllOnPageSelected}
+                  indeterminate={sel.isIndeterminate}
+                  onChange={sel.toggleAllOnPage}
+                />
+              </th>
               <th className="p-3">Account &amp; ID</th>
               <th className="p-3">Role</th>
               <th className="p-3">Profile Status</th>
@@ -209,10 +276,19 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
           </thead>
           <tbody className="divide-y divide-ivory-200">
             {!loading && users.length === 0 && (
-              <tr><td colSpan={6} className="p-8 text-center text-imperial-500">No matching accounts found.</td></tr>
+              <tr><td colSpan={7} className="p-8 text-center text-imperial-500">No matching accounts found.</td></tr>
             )}
             {users.map((u) => (
-              <tr key={u.id} className="hover:bg-ivory-100/60">
+              <tr key={u.id} className={`hover:bg-ivory-100/60 ${sel.isSelected(u.id) ? 'bg-gold-50/60' : ''}`}>
+                <td className="p-3">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${u.email}`}
+                    checked={sel.isSelected(u.id)}
+                    onChange={() => sel.toggleOne(u.id)}
+                    className="h-4 w-4 accent-gold-500 cursor-pointer rounded"
+                  />
+                </td>
                 <td className="p-3">
                   <div className="font-bold text-imperial-950">{u.name}</div>
                   <div className="text-[11px] text-imperial-500">{u.email}</div>
