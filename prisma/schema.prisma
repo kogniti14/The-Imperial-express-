@@ -1596,3 +1596,25 @@ model IndustryPartner {
   @@index([status, enabled, showOnHomepage, displayOrder])
   @@index([category])
 }
+
+model SchoolOnboardingRecord {
+  id                 String    @id @default(cuid())
+  schoolId           String    @unique // System-generated e.g. IE-SCH-2027-000001 (NEVER manually created or reused!)
+  sequenceNumber     Int       @unique
+  schoolName         String
+  recordType         String    @default("DEMO") // DEMO | ACTUAL
+  registrationStatus String    @default("NOT_REGISTERED") // NOT_REGISTERED | REGISTERED | PENDING_VERIFICATION | APPROVED | REJECTED
+  verificationStatus String    @default("NOT_VERIFIED") // NOT_VERIFIED | PENDING | VERIFIED | REJECTED
+  partnerStatus      String    @default("NOT_A_PARTNER") // NOT_A_PARTNER | APPROVED_PARTNER
+  dashboardAccess    String    @default("NOT_ACTIVATED") // NOT_ACTIVATED | ACTIVE | RESTRICTED
+  recordSource       String    @default("SYSTEM_DEMO_SEED") // SYSTEM_DEMO_SEED | ADMIN_DEMO | GENUINE_REGISTRATION
+  linkedSchoolId     String?   @unique // Links ONLY when a genuine School row exists
+  notes              String?
+  archived           Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([recordType, archived])
+  @@index([partnerStatus])
+  @@index([verificationStatus])
+}
