@@ -14,6 +14,13 @@ function formatIndian(n: number): string {
   return indianFmt.format(Math.max(0, Math.round(n)));
 }
 
+function formatFinalDisplay(target: number, suffix: string): string {
+  if (target >= 100000 && target % 100000 === 0) {
+    return `${target / 100000}Lakh${suffix}`;
+  }
+  return `${formatIndian(target)}${suffix}`;
+}
+
 /**
  * Ultra-smooth 60/120fps count-up animation updating DOM textContent directly
  * via requestAnimationFrame (zero per-frame React re-renders!).
@@ -25,7 +32,7 @@ function AnimatedStatValue({ target, suffix }: { target: number; suffix: string 
     const el = spanRef.current;
     if (!el) return;
 
-    const finalText = `${formatIndian(target)}${suffix}`;
+    const finalText = formatFinalDisplay(target, suffix);
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     if (reduced || target <= 0) {
       el.textContent = finalText;
