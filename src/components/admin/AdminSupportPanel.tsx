@@ -35,6 +35,14 @@ export function AdminSupportPanel({ notify }: { notify: (msg: string) => void })
   const [replyStatus, setReplyStatus] = useState('IN_PROGRESS');
   const [noteText, setNoteText] = useState('');
   const [kbForm, setKbForm] = useState({ title: '', category: 'GENERAL', content: '', keywords: '' });
+  const [aiStatus, setAiStatus] = useState<any>(null);
+
+  useEffect(() => {
+    fetch('/api/admin/support/openai-status', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.status) setAiStatus(d.status); })
+      .catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,6 +102,33 @@ export function AdminSupportPanel({ notify }: { notify: (msg: string) => void })
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
         </button>
       </div>
+
+      {/* Live OpenAI Responses API Engine Status (Honest, Zero Secrets Exposed) */}
+      {aiStatus && (
+        <div className={`rounded-xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${
+          aiStatus.configured && aiStatus.enabled
+            ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+            : 'bg-amber-50/70 border-amber-200 text-amber-950'
+        }`}>
+          <div className="space-y-0.5">
+            <div className="font-bold flex items-center gap-2">
+              <span className={`h-2.5 w-2.5 rounded-full ${aiStatus.configured && aiStatus.enabled ? 'bg-emerald-600' : 'bg-amber-500'}`} />
+              OpenAI Responses API: {aiStatus.configured && aiStatus.enabled ? `Connected (${aiStatus.model})` : 'Not Configured — Running Grounded Fallback Engine'}
+            </div>
+            <div className="text-[11px] opacity-85">
+              File Search Vector Store: <b>{aiStatus.vectorStoreConfigured ? 'Connected' : 'Not Set'}</b> &bull;
+              Today&apos;s Calls: <b>{aiStatus.dailyRequestsToday} / {aiStatus.dailyLimit}</b> &bull;
+              Tokens Today: <b>{aiStatus.totalTokensToday}</b>
+              {aiStatus.lastError && <span className="text-rose-700 font-semibold"> &bull; Last Error: {aiStatus.lastError}</span>}
+            </div>
+          </div>
+          {!aiStatus.configured && (
+            <span className="text-[10px] font-semibold bg-white/80 border border-amber-300 px-2.5 py-1 rounded-lg">
+              Set OPENAI_API_KEY in Hostinger env to activate live ChatGPT
+            </span>
+          )}
+        </div>
+      )}
 
       {/* KPI Strip (Clickable Filters) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">

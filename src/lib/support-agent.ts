@@ -1,4 +1,5 @@
 import prisma from './prisma';
+import { runOpenAiResponsesAgent } from './openai-support';
 import { OFFICIAL_FAQS, getFaqPlainText } from './official-faqs';
 import { formatCurrency, formatDate } from './utils';
 import { isValidEmail, isValidIndianMobile } from './smart-validation';
@@ -703,6 +704,36 @@ export async function runSupportAgent(params: {
       .sort((a, b) => b.score - a.score)
       .slice(0, 2);
     kbSnippets = matchedFaqs.map((m) => `Q: ${m.f.question}\nA: ${getFaqPlainText(m.f)}`).join('\n\n');
+  }
+
+  const openAiRes = await runOpenAiResponsesAgent({
+    message: text,
+    history: params.history,
+    intake,
+    verifiedContext,
+    kbSnippets,
+    lang,
+    sessionUser: params.sessionUser,
+  });
+  if (openAiRes.ok) {
+    return {
+      reply: openAiRes.text,
+      language: lang,
+      intake,
+      context: { ...ctx, activeTopic: detected.category },
+      category: detected.category,
+      subcategory: detected.subcategory,
+      priority: detected.priority,
+      links: [],
+      showSatisfactionPrompt: true,
+      shouldEscalate: detected.priority === 'HIGH',
+      escalationReason: detected.priority === 'HIGH' ? `High-priority issue (${detected.subcategory})` : undefined,
+      actionPerformed: openAiRes.toolCalls.length
+        ? `OpenAI ${openAiRes.model} + tools: ${openAiRes.toolCalls.join(', ')}`
+        : actionPerformed || `OpenAI Responses API (${openAiRes.model})`,
+      summary: baseSummary,
+      troubleshootingSteps,
+    };
   }
 
   const llmText = await callRealLlmIfConfigured({
