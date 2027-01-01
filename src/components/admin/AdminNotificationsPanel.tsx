@@ -232,21 +232,30 @@ export function AdminNotificationsPanel({ notify }: { notify?: (msg: string) => 
 
       {subTab === 'logs' && (
         <div className="space-y-4">
-          {/* 3-Stage Distinct Lifecycle KPIs */}
+          {/* 3-Stage Distinct Lifecycle KPIs (Clickable Filters) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
             {[
-              ['Total Logged', summary.total, 'text-imperial-950'],
-              ['1. Accepted by Provider', summary.acceptedByProvider, 'text-sky-700'],
-              ['2. Delivered', summary.delivered, 'text-emerald-700'],
-              ['3. Opened', summary.opened, 'text-purple-700'],
-              ['Failed / Bounced', summary.failedOrBounced, 'text-rose-700'],
-              ['Not Configured', summary.notConfigured, 'text-amber-700'],
-            ].map(([label, val, cls]) => (
-              <div key={String(label)} className="card p-3">
-                <div className="text-[10px] font-bold uppercase text-imperial-500">{label}</div>
-                <div className={`text-2xl font-bold mt-0.5 ${cls}`}>{val}</div>
-              </div>
-            ))}
+              { label: 'Total Logged', val: summary.total, cls: 'text-imperial-950', filterVal: '' },
+              { label: '1. Accepted by Provider', val: summary.acceptedByProvider, cls: 'text-sky-700', filterVal: 'ACCEPTED_BY_PROVIDER' },
+              { label: '2. Delivered', val: summary.delivered, cls: 'text-emerald-700', filterVal: 'DELIVERED' },
+              { label: '3. Opened', val: summary.opened, cls: 'text-purple-700', filterVal: 'OPENED' },
+              { label: 'Failed / Bounced', val: summary.failedOrBounced, cls: 'text-rose-700', filterVal: 'FAILED' },
+              { label: 'Not Configured', val: summary.notConfigured, cls: 'text-amber-700', filterVal: 'LOGGED_NOT_CONFIGURED' },
+            ].map((k) => {
+              const isActive = statusFilter === k.filterVal;
+              return (
+                <button
+                  key={k.label}
+                  type="button"
+                  onClick={() => setStatusFilter(k.filterVal)}
+                  className={`card p-3 cursor-pointer hover:border-gold-400 hover:shadow-md transition text-center ${isActive ? 'ring-2 ring-gold-500 border-gold-500 bg-gold-50/40' : ''}`}
+                >
+                  <div className="text-[10px] font-bold uppercase text-imperial-500">{k.label}</div>
+                  <div className={`text-2xl font-bold mt-0.5 tabular-nums ${k.cls}`}>{k.val}</div>
+                  <div className="text-[9px] text-imperial-400">Filter →</div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

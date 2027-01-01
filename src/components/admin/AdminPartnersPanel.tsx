@@ -161,20 +161,26 @@ export function AdminPartnersPanel({ notify }: { notify?: (m: string) => void })
         </button>
       </div>
 
-      {/* KPI Strip */}
+      {/* KPI Strip (Clickable Filters) */}
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 text-center">
         {[
-          ['Total', summary.total, 'text-imperial-950'],
-          ['Live on Site', summary.published, 'text-emerald-700'],
-          ['Drafts', summary.draft, 'text-slate-700'],
-          ['Unpublished', summary.unpublished, 'text-amber-700'],
-          ['Disabled', summary.disabled, 'text-rose-700'],
-          ['Archived', summary.archived, 'text-stone-700'],
-        ].map(([label, val, cls]) => (
-          <div key={String(label)} className="card p-3">
-            <div className="text-[10px] font-bold uppercase text-imperial-500">{label}</div>
-            <div className={`text-2xl font-bold mt-0.5 ${cls}`}>{val}</div>
-          </div>
+          { label: 'Total', val: summary.total, cls: 'text-imperial-950', st: '' },
+          { label: 'Live on Site', val: summary.published, cls: 'text-emerald-700', st: 'PUBLISHED' },
+          { label: 'Drafts', val: summary.draft, cls: 'text-slate-700', st: 'DRAFT' },
+          { label: 'Unpublished', val: summary.unpublished, cls: 'text-amber-700', st: 'UNPUBLISHED' },
+          { label: 'Disabled', val: summary.disabled, cls: 'text-rose-700', st: 'DISABLED' },
+          { label: 'Archived', val: summary.archived, cls: 'text-stone-700', st: 'ARCHIVED' },
+        ].map((k) => (
+          <button
+            key={k.label}
+            type="button"
+            onClick={() => setFilterStatus(k.st)}
+            className={`card p-3 cursor-pointer hover:border-gold-400 hover:shadow-md transition text-center ${filterStatus === k.st ? 'ring-2 ring-gold-500 border-gold-500 bg-gold-50/40' : ''}`}
+          >
+            <div className="text-[10px] font-bold uppercase text-imperial-500">{k.label}</div>
+            <div className={`text-2xl font-bold mt-0.5 tabular-nums ${k.cls}`}>{k.val}</div>
+            <div className="text-[9px] text-imperial-400">Filter →</div>
+          </button>
         ))}
       </div>
 

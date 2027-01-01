@@ -151,18 +151,24 @@ export default function StudentDashboardPage() {
         <div className="space-y-6">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { label: 'Active Registrations', val: student.registrations.length, icon: ClipboardList },
-              { label: 'Admit Cards Published', val: student.registrations.filter((r: any) => r.admitCard?.published).length, icon: IdCard },
-              { label: 'Published Results', val: student.results.length, icon: Trophy },
-              { label: 'Verified Certificates', val: student.certificates.length, icon: Award },
+              { label: 'Active Registrations', val: student.registrations.length, icon: ClipboardList, target: 'registrations' },
+              { label: 'Admit Cards Published', val: student.registrations.filter((r: any) => r.admitCard?.published).length, icon: IdCard, target: 'admit-cards' },
+              { label: 'Published Results', val: student.results.length, icon: Trophy, target: 'results' },
+              { label: 'Verified Certificates', val: student.certificates.length, icon: Award, target: 'certificates' },
             ].map((s) => (
-              <div key={s.label} className="card flex items-center justify-between">
+              <button
+                key={s.label}
+                type="button"
+                onClick={() => setTab(s.target)}
+                className="card flex items-center justify-between text-left cursor-pointer hover:border-gold-400 hover:shadow-md hover:-translate-y-0.5 transition group"
+              >
                 <div>
-                  <div className="text-xs font-semibold text-imperial-500">{s.label}</div>
+                  <div className="text-xs font-semibold text-imperial-500 group-hover:text-imperial-900">{s.label}</div>
                   <div className="font-serif text-3xl font-bold text-imperial-950 mt-1">{s.val}</div>
+                  <div className="text-[10px] font-semibold text-gold-700 mt-0.5 opacity-80 group-hover:opacity-100">View Details →</div>
                 </div>
-                <div className="rounded-xl bg-gold-100 p-3 text-gold-700"><s.icon className="h-6 w-6" /></div>
-              </div>
+                <div className="rounded-xl bg-gold-100 group-hover:bg-gold-200 p-3 text-gold-700 transition"><s.icon className="h-6 w-6" /></div>
+              </button>
             ))}
           </div>
 

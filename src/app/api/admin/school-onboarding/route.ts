@@ -43,23 +43,170 @@ export async function GET(req: NextRequest) {
   if (auth.errorResponse) return auth.errorResponse;
 
   const sp = req.nextUrl.searchParams;
+  const mode = (sp.get('mode') || '').toLowerCase();
   const filter = (sp.get('filter') || 'ALL').toUpperCase();
+  const idType = (sp.get('idType') || 'ALL').toUpperCase();
+  const sort = (sp.get('sort') || 'NEWEST').toUpperCase();
   const q = (sp.get('q') || '').trim().toLowerCase();
   const page = Math.max(1, Number(sp.get('page') || 1) || 1);
   const pageSize = Math.min(100, Math.max(10, Number(sp.get('pageSize') || 50) || 50));
 
+  if (mode === 'issued_ids') {
+    const [schools, students, onboarding] = await Promise.all([
+      prisma.school.findMany({
+        select: {
+          id: true,
+          schoolCode: true,
+          schoolName: true,
+          status: true,
+          createdAt: true,
+          city: true,
+          state: true,
+        },
+      }),
+      prisma.studentProfile.findMany({
+        select: {
+          id: true,
+          studentUid: true,
+          fullName: true,
+          currentClass: true,
+          createdAt: true,
+          user: { select: { isActive: true } },
+        },
+      }),
+      prisma.schoolOnboardingRecord.findMany({
+        select: {
+          id: true,
+          schoolId: true,
+          schoolName: true,
+          recordType: true,
+          dashboardAccess: true,
+          archived: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    type IssuedRow = {
+      key: string;
+      uniqueId: string;
+      idType: 'SCHOOL' | 'STUDENT' | 'ONBOARDING';
+      entityName: string;
+      detail: string;
+      status: string;
+      issuedAt: string;
+      sourceId: string;
+    };
+
+    const allRows: IssuedRow[] = [
+      ...schools.map((s) => ({
+        key: `school-${s.id}`,
+        uniqueId: s.schoolCode,
+        idType: 'SCHOOL' as const,
+        entityName: s.schoolName,
+        detail: [s.city, s.state].filter(Boolean).join(', ') || 'Registered School',
+        status: s.status,
+        issuedAt: s.createdAt.toISOString(),
+        sourceId: s.id,
+      })),
+      ...students.map((st) => ({
+        key: `student-${st.id}`,
+        uniqueId: st.studentUid,
+        idType: 'STUDENT' as const,
+        entityName: st.fullName,
+        detail: st.currentClass ? `Class ${st.currentClass}` : 'Student Profile',
+        status: st.user?.isActive === false ? 'DISABLED' : 'ACTIVE',
+        issuedAt: st.createdAt.toISOString(),
+        sourceId: st.id,
+      })),
+      ...onboarding.map((ob) => ({
+        key: `onboarding-${ob.id}`,
+        uniqueId: ob.schoolId,
+        idType: 'ONBOARDING' as const,
+        entityName: ob.schoolName,
+        detail: `${ob.recordType} Onboarding`,
+        status: ob.archived ? 'ARCHIVED' : ob.dashboardAccess,
+        issuedAt: ob.createdAt.toISOString(),
+        sourceId: ob.id,
+      })),
+    ];
+
+    let filtered = allRows;
+    if (idType !== 'ALL') filtered = filtered.filter((r) => r.idType === idType);
+    if (q) {
+      filtered = filtered.filter(
+        (r) =>
+          r.uniqueId.toLowerCase().includes(q) ||
+          r.entityName.toLowerCase().includes(q) ||
+          r.detail.toLowerCase().includes(q) ||
+          r.status.toLowerCase().includes(q)
+      );
+    }
+
+    filtered.sort((a, b) => {
+      if (sort === 'OLDEST') return a.issuedAt.localeCompare(b.issuedAt);
+      if (sort === 'ID_ASC') return a.uniqueId.localeCompare(b.uniqueId);
+      if (sort === 'ID_DESC') return b.uniqueId.localeCompare(a.uniqueId);
+      return b.issuedAt.localeCompare(a.issuedAt);
+    });
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+    return NextResponse.json({
+      issuedIds: slice,
+      counts: {
+        all: allRows.length,
+        SCHOOL: schools.length,
+        STUDENT: students.length,
+        ONBOARDING: onboarding.length,
+      },
+      pagination: { page, pageSize, total, totalPages },
+    });
+  }
+
   // Separate ACTUAL partner schools directly from the real School table!
-  const [realSchools, allRecordsCount, demoCount, actualCount, pendingCount, verifiedCount, approvedCount, rejectedCount, archivedCount, lastSeq] = await Promise.all([
+  const [realSchools, totalStudentsCount, totalOnboardingAll, allRecordsCount, demoCount, actualCount, pendingCount, verifiedCount, approvedCount, rejectedCount, archivedCount, lastSeq] = await Promise.all([
     prisma.school.findMany({
       select: {
         id: true,
         schoolCode: true,
         schoolName: true,
+        udiseCode: true,
+        registrationCode: true,
+        schoolBoard: true,
+        schoolCategory: true,
+        schoolEmail: true,
+        schoolContactNumber: true,
+        principalName: true,
+        principalContact: true,
+        coordinatorName: true,
+        coordinatorEmail: true,
+        coordinatorContact: true,
+        city: true,
+        district: true,
+        state: true,
+        pinCode: true,
         status: true,
+        remarks: true,
+        verifiedAt: true,
+        verifiedByName: true,
+        logoStatus: true,
         createdAt: true,
+        _count: {
+          select: {
+            documents: true,
+            photos: true,
+            students: true,
+            verificationHistory: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
     }),
+    prisma.studentProfile.count(),
+    prisma.schoolOnboardingRecord.count(),
     prisma.schoolOnboardingRecord.count({ where: { archived: false } }),
     prisma.schoolOnboardingRecord.count({ where: { recordType: 'DEMO', archived: false } }),
     prisma.schoolOnboardingRecord.count({ where: { recordType: 'ACTUAL', archived: false } }),
@@ -72,7 +219,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   const actualPartnerSchools = realSchools.filter((s) => s.status === 'APPROVED').length;
-  const actualPendingSchools = realSchools.filter((s) => s.status === 'PENDING').length;
+  const actualPendingSchools = realSchools.filter((s) => ['PENDING', 'UNDER_REVIEW', 'ADDITIONAL_DOCS_REQUIRED'].includes(s.status)).length;
   const actualRejectedSchools = realSchools.filter((s) => s.status === 'REJECTED').length;
 
   const where: Record<string, any> = {};
@@ -120,7 +267,9 @@ export async function GET(req: NextRequest) {
       approvedPartners: approvedCount,
       rejectedRecords: rejectedCount,
       archivedRecords: archivedCount,
-      totalUniqueIdsIssued: lastSeq,
+      totalUniqueIdsIssued: realSchools.length + totalStudentsCount + totalOnboardingAll,
+      onboardingSeqCounter: lastSeq,
+      realStudentsTotal: totalStudentsCount,
     },
     realSchools,
     records,

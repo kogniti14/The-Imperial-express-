@@ -109,33 +109,53 @@ export function AdminCompleteDatabasePanel() {
         </div>
       </div>
 
-      {/* KPI Strip */}
+      {/* KPI Strip (Clickable) */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="card p-4">
+        <button
+          type="button"
+          onClick={() => setSubTab('schools')}
+          className={`card p-4 text-left cursor-pointer hover:border-gold-400 hover:shadow-md transition ${subTab === 'schools' ? 'ring-2 ring-gold-500 border-gold-500' : ''}`}
+        >
           <div className="text-xs text-imperial-500 font-semibold uppercase">Schools</div>
           <div className="text-2xl font-bold text-imperial-950 mt-1">{summary.totalSchools ?? 0}</div>
-          <div className="text-[11px] text-emerald-700">{summary.approvedSchools ?? 0} Approved</div>
-        </div>
-        <div className="card p-4">
+          <div className="text-[11px] text-emerald-700">{summary.approvedSchools ?? 0} Approved • View →</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('students')}
+          className={`card p-4 text-left cursor-pointer hover:border-gold-400 hover:shadow-md transition ${subTab === 'students' ? 'ring-2 ring-gold-500 border-gold-500' : ''}`}
+        >
           <div className="text-xs text-imperial-500 font-semibold uppercase">Students</div>
           <div className="text-2xl font-bold text-imperial-950 mt-1">{summary.totalStudents ?? 0}</div>
-          <div className="text-[11px] text-imperial-600">{summary.newStudentsToday ?? 0} New Today</div>
-        </div>
-        <div className="card p-4">
+          <div className="text-[11px] text-imperial-600">{summary.newStudentsToday ?? 0} New Today • View →</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('students')}
+          className="card p-4 text-left cursor-pointer hover:border-gold-400 hover:shadow-md transition"
+        >
           <div className="text-xs text-imperial-500 font-semibold uppercase">Total Collected</div>
           <div className="text-xl font-bold text-emerald-800 mt-1">₹{Number(summary.totalCollected ?? 0).toLocaleString('en-IN')}</div>
           <div className="text-[11px] text-imperial-600">Pending: ₹{Number(summary.totalPendingAmount ?? 0).toLocaleString('en-IN')}</div>
-        </div>
-        <div className="card p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('students')}
+          className="card p-4 text-left cursor-pointer hover:border-gold-400 hover:shadow-md transition"
+        >
           <div className="text-xs text-imperial-500 font-semibold uppercase">Admit Released</div>
           <div className="text-2xl font-bold text-imperial-950 mt-1">{summary.admitCardsReleased ?? 0}</div>
           <div className="text-[11px] text-imperial-600">Generated: {summary.admitCardsGenerated ?? 0}</div>
-        </div>
-        <div className="card p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('students')}
+          className="card p-4 text-left cursor-pointer hover:border-gold-400 hover:shadow-md transition"
+        >
           <div className="text-xs text-imperial-500 font-semibold uppercase">Certs Issued</div>
           <div className="text-2xl font-bold text-imperial-950 mt-1">{summary.certificatesIssued ?? 0}</div>
           <div className="text-[11px] text-imperial-600">Published Results: {summary.resultsPublished ?? 0}</div>
-        </div>
+        </button>
       </div>
 
       {/* Sub-Tabs */}

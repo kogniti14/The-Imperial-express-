@@ -95,23 +95,32 @@ export function AdminSupportPanel({ notify }: { notify: (msg: string) => void })
         </button>
       </div>
 
-      {/* KPI Strip */}
+      {/* KPI Strip (Clickable Filters) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
         {[
-          { label: 'Total', val: m.total ?? 0, tone: 'bg-white' },
-          { label: 'New', val: m.newTickets ?? 0, tone: 'bg-sky-50 border-sky-200' },
-          { label: 'Open', val: m.open ?? 0, tone: 'bg-indigo-50 border-indigo-200' },
-          { label: 'In Progress', val: m.inProgress ?? 0, tone: 'bg-amber-50 border-amber-200' },
-          { label: 'Awaiting User', val: m.awaitingUser ?? 0, tone: 'bg-purple-50 border-purple-200' },
-          { label: 'Resolved', val: m.resolved ?? 0, tone: 'bg-emerald-50 border-emerald-200' },
-          { label: 'Overdue >48h', val: m.overdue ?? 0, tone: (m.overdue || 0) > 0 ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-white' },
-          { label: 'Avg Res (hrs)', val: m.avgResolutionHours ?? 0, tone: 'bg-gold-50 border-gold-200' },
-        ].map((k) => (
-          <div key={k.label} className={`rounded-xl border border-ivory-300 p-3 ${k.tone}`}>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-imperial-500">{k.label}</div>
-            <div className="font-serif text-2xl font-bold text-imperial-950 mt-0.5">{k.val}</div>
-          </div>
-        ))}
+          { label: 'Total', val: m.total ?? 0, tone: 'bg-white', status: '' },
+          { label: 'New', val: m.newTickets ?? 0, tone: 'bg-sky-50 border-sky-200', status: 'NEW' },
+          { label: 'Open', val: m.open ?? 0, tone: 'bg-indigo-50 border-indigo-200', status: 'OPEN' },
+          { label: 'In Progress', val: m.inProgress ?? 0, tone: 'bg-amber-50 border-amber-200', status: 'IN_PROGRESS' },
+          { label: 'Awaiting User', val: m.awaitingUser ?? 0, tone: 'bg-purple-50 border-purple-200', status: 'AWAITING_USER' },
+          { label: 'Resolved', val: m.resolved ?? 0, tone: 'bg-emerald-50 border-emerald-200', status: 'RESOLVED' },
+          { label: 'Overdue >48h', val: m.overdue ?? 0, tone: (m.overdue || 0) > 0 ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-white', status: 'OPEN' },
+          { label: 'Avg Res (hrs)', val: m.avgResolutionHours ?? 0, tone: 'bg-gold-50 border-gold-200', status: 'RESOLVED' },
+        ].map((k) => {
+          const isPrimary = k.label !== 'Overdue >48h' && k.label !== 'Avg Res (hrs)';
+          const isActive = isPrimary && subTab === 'tickets' && filterStatus === k.status;
+          return (
+            <button
+              key={k.label}
+              type="button"
+              onClick={() => { setSubTab('tickets'); setFilterStatus(k.status); }}
+              className={`rounded-xl border border-ivory-300 p-3 text-left cursor-pointer hover:border-gold-400 hover:shadow-md transition ${k.tone} ${isActive ? 'ring-2 ring-gold-500' : ''}`}
+            >
+              <div className="text-[10px] font-bold uppercase tracking-wider text-imperial-500">{k.label}</div>
+              <div className="font-serif text-2xl font-bold text-imperial-950 mt-0.5">{k.val}</div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Satisfaction + Sub-tabs */}

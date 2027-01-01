@@ -138,6 +138,8 @@ async function collectAllTables() {
     managedActivities,
     activityScheduleHistory,
     recycleBinItems,
+    industryPartners,
+    schoolOnboardingRecords,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -198,6 +200,8 @@ async function collectAllTables() {
     prisma.managedActivity.findMany(),
     prisma.activityScheduleHistory.findMany(),
     prisma.recycleBinItem.findMany(),
+    prisma.industryPartner.findMany(),
+    prisma.schoolOnboardingRecord.findMany(),
   ]);
 
   const tables = {
@@ -260,6 +264,8 @@ async function collectAllTables() {
     managedActivities,
     activityScheduleHistory,
     recycleBinItems,
+    industryPartners,
+    schoolOnboardingRecords,
   };
 
   const counts: Record<string, number> = {
@@ -543,6 +549,8 @@ async function applyTablesRestore(t: Record<string, any[]>) {
   await restoreTableRows(prisma.managedActivity, t.managedActivities, 'id');
   await restoreTableRows(prisma.activityScheduleHistory, t.activityScheduleHistory, 'id');
   await restoreTableRows(prisma.recycleBinItem, t.recycleBinItems, 'id');
+  await restoreTableRows(prisma.industryPartner, t.industryPartners, 'id');
+  await restoreTableRows(prisma.schoolOnboardingRecord, t.schoolOnboardingRecords, 'id');
 
   return { usersN, schoolsN, studentsN, examsN, regsN, paymentsN, resultsN, certsN };
 }

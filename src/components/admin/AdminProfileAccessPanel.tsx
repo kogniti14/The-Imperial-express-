@@ -180,21 +180,27 @@ export function AdminProfileAccessPanel({ notify }: { notify?: (m: string) => vo
         </button>
       </div>
 
-      {/* KPI Strip */}
+      {/* KPI Strip (Clickable Filters) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-center">
         {[
-          ['Total Accounts', summary.total, 'text-imperial-950'],
-          ['Profile Completed', summary.completed, 'text-emerald-700'],
-          ['Incomplete Profiles', summary.incomplete, 'text-amber-700'],
-          ['Pending Verification', summary.pendingVerification, 'text-amber-800'],
-          ['Active Dashboards', summary.activeAccess, 'text-emerald-700'],
-          ['Restricted / Suspended', summary.restrictedOrSuspended, 'text-rose-700'],
-          ['Role Mismatch Flags', summary.roleMismatch || 0, summary.roleMismatch > 0 ? 'text-amber-700' : 'text-slate-500'],
-        ].map(([label, val, cls]) => (
-          <div key={String(label)} className="card p-3">
-            <div className="text-[10px] font-bold uppercase text-imperial-500">{label}</div>
-            <div className={`text-2xl font-bold mt-0.5 ${cls}`}>{val}</div>
-          </div>
+          { label: 'Total Accounts', val: summary.total, cls: 'text-imperial-950', pf: '', af: '', active: !profileFilter && !accessFilter },
+          { label: 'Profile Completed', val: summary.completed, cls: 'text-emerald-700', pf: 'COMPLETED', af: '', active: profileFilter === 'COMPLETED' && !accessFilter },
+          { label: 'Incomplete Profiles', val: summary.incomplete, cls: 'text-amber-700', pf: 'IN_PROGRESS', af: '', active: profileFilter === 'IN_PROGRESS' && !accessFilter },
+          { label: 'Pending Verification', val: summary.pendingVerification, cls: 'text-amber-800', pf: 'PENDING_VERIFICATION', af: '', active: profileFilter === 'PENDING_VERIFICATION' && !accessFilter },
+          { label: 'Active Dashboards', val: summary.activeAccess, cls: 'text-emerald-700', pf: '', af: 'ACTIVE', active: accessFilter === 'ACTIVE' && !profileFilter },
+          { label: 'Restricted / Suspended', val: summary.restrictedOrSuspended, cls: 'text-rose-700', pf: '', af: 'RESTRICTED', active: accessFilter === 'RESTRICTED' && !profileFilter },
+          { label: 'Role Mismatch Flags', val: summary.roleMismatch || 0, cls: summary.roleMismatch > 0 ? 'text-amber-700' : 'text-slate-500', pf: '', af: '', active: false },
+        ].map((k) => (
+          <button
+            key={k.label}
+            type="button"
+            onClick={() => { setRoleFilter(''); setProfileFilter(k.pf); setAccessFilter(k.af); }}
+            className={`card p-3 cursor-pointer hover:border-gold-400 hover:shadow-md transition text-center ${k.active ? 'ring-2 ring-gold-500 border-gold-500 bg-gold-50/40' : ''}`}
+          >
+            <div className="text-[10px] font-bold uppercase text-imperial-500">{k.label}</div>
+            <div className={`text-2xl font-bold mt-0.5 tabular-nums ${k.cls}`}>{k.val}</div>
+            <div className="text-[9px] text-imperial-400">Filter →</div>
+          </button>
         ))}
       </div>
 

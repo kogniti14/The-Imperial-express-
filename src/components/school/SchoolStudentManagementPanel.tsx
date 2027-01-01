@@ -452,21 +452,30 @@ export function SchoolStudentManagementPanel({
         </div>
       )}
 
-      {/* KPI Strip */}
+      {/* KPI Strip (Clickable Filters) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
         {[
-          ['Total Registered', summary.total, 'text-imperial-950'],
-          ['Active Students', summary.active, 'text-emerald-700'],
-          ['Pending Reg.', summary.pendingReg, 'text-amber-700'],
-          ['Incomplete Profiles', summary.incompleteProfiles, 'text-sky-700'],
-          ['Rejected Reg.', summary.rejectedReg, 'text-rose-700'],
-          ['Exam-Registered', summary.examRegistered, 'text-gold-700'],
-        ].map(([label, val, cls]) => (
-          <div key={String(label)} className="card p-3">
-            <div className="text-[10px] font-bold uppercase text-imperial-500">{label}</div>
-            <div className={`text-2xl font-bold mt-0.5 ${cls}`}>{val}</div>
-          </div>
-        ))}
+          { label: 'Total Registered', val: summary.total, cls: 'text-imperial-950', sf: '' },
+          { label: 'Active Students', val: summary.active, cls: 'text-emerald-700', sf: 'ACTIVE' },
+          { label: 'Pending Reg.', val: summary.pendingReg, cls: 'text-amber-700', sf: 'PENDING_PAY' },
+          { label: 'Incomplete Profiles', val: summary.incompleteProfiles, cls: 'text-sky-700', sf: 'INCOMPLETE' },
+          { label: 'Rejected Reg.', val: summary.rejectedReg, cls: 'text-rose-700', sf: 'REJECTED' },
+          { label: 'Exam-Registered', val: summary.examRegistered, cls: 'text-gold-700', sf: 'REGISTERED' },
+        ].map((k) => {
+          const isActive = mode === 'list' && statusFilter === k.sf;
+          return (
+            <button
+              key={k.label}
+              type="button"
+              onClick={() => { setMode('list'); setStatusFilter(k.sf); }}
+              className={`card p-3 cursor-pointer hover:border-gold-400 hover:shadow-md transition text-center ${isActive ? 'ring-2 ring-gold-500 border-gold-500 bg-gold-50/40' : ''}`}
+            >
+              <div className="text-[10px] font-bold uppercase text-imperial-500">{k.label}</div>
+              <div className={`text-2xl font-bold mt-0.5 tabular-nums ${k.cls}`}>{k.val}</div>
+              <div className="text-[9px] text-imperial-400">View →</div>
+            </button>
+          );
+        })}
       </div>
 
       {/* MODE: SINGLE STUDENT REGISTRATION */}
