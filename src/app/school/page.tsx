@@ -14,6 +14,7 @@ import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 import { SchoolDailyReportsPanel } from '@/components/school/SchoolDailyReportsPanel';
 import { SchoolStudentManagementPanel } from '@/components/school/SchoolStudentManagementPanel';
 import { SchoolVerificationPanel } from '@/components/school/SchoolVerificationPanel';
+import { SchoolPracticePerformancePanel } from '@/components/school/SchoolPracticePerformancePanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -138,6 +139,7 @@ export default function SchoolDashboardPage() {
     { id: 'profile', label: 'School Profile', icon: Building2 },
     { id: 'students', label: 'Student Management', icon: Users },
     { id: 'verifications', label: 'Verification Requests', icon: CheckCircle2 },
+    { id: 'practice-performance', label: 'PYQ & Practice Performance', icon: Trophy },
     { id: 'teachers', label: 'Teachers & Coordinators', icon: GraduationCap },
     { id: 'bulk', label: 'Bulk Registration', icon: Upload },
     { id: 'registrations', label: 'Registration History', icon: ClipboardList },
@@ -232,6 +234,10 @@ export default function SchoolDashboardPage() {
 
       {tab === 'verifications' && (
         <SchoolVerificationPanel onChanged={load} />
+      )}
+
+      {tab === 'practice-performance' && (
+        <SchoolPracticePerformancePanel />
       )}
 
       {tab === 'teachers' && (
