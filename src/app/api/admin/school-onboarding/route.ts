@@ -255,6 +255,10 @@ export async function POST(req: Request) {
       if (existing.recordType === 'ACTUAL') {
         return NextResponse.json({ error: 'Actual registered school records must be managed through School Verification.' }, { status: 403 });
       }
+      const allowedReg = new Set(['NOT_REGISTERED', 'REGISTERED', 'PENDING_VERIFICATION', 'APPROVED', 'REJECTED']);
+      const allowedVer = new Set(['NOT_VERIFIED', 'PENDING', 'VERIFIED', 'REJECTED']);
+      const allowedPartner = new Set(['NOT_A_PARTNER', 'APPROVED_PARTNER']);
+      const allowedAccess = new Set(['NOT_ACTIVATED', 'ACTIVE', 'RESTRICTED']);
       const updated = await prisma.schoolOnboardingRecord.update({
         where: { id },
         data: {
@@ -263,7 +267,36 @@ export async function POST(req: Request) {
             : {}),
           ...(typeof body.notes === 'string' ? { notes: body.notes.trim().slice(0, 400) } : {}),
           ...(typeof body.archived === 'boolean' ? { archived: body.archived } : {}),
+          ...(typeof body.registrationStatus === 'string' && allowedReg.has(body.registrationStatus)
+            ? { registrationStatus: body.registrationStatus }
+            : {}),
+          ...(typeof body.verificationStatus === 'string' && allowedVer.has(body.verificationStatus)
+            ? { verificationStatus: body.verificationStatus }
+            : {}),
+          ...(typeof body.partnerStatus === 'string' && allowedPartner.has(body.partnerStatus)
+            ? { partnerStatus: body.partnerStatus }
+            : {}),
+          ...(typeof body.dashboardAccess === 'string' && allowedAccess.has(body.dashboardAccess)
+            ? { dashboardAccess: body.dashboardAccess }
+            : {}),
         },
+      });
+      await writeAuditLog({
+        userId: session.userId,
+        action: 'SCHOOL_ONBOARDING_DEMO_UPDATED',
+        entity: 'SchoolOnboardingRecord',
+        entityId: id,
+        details: {
+          schoolId: existing.schoolId,
+          registrationStatus: updated.registrationStatus,
+          verificationStatus: updated.verificationStatus,
+          partnerStatus: updated.partnerStatus,
+          dashboardAccess: updated.dashboardAccess,
+          archived: updated.archived,
+        },
+        status: 'SUCCESS',
+        ipAddress: ip,
+        userAgent: ua,
       });
       return NextResponse.json({ success: true, record: updated });
     }
@@ -326,6 +359,26 @@ export async function POST(req: Request) {
         await prisma.schoolOnboardingRecord.updateMany({ where: { id: { in: demoIds } }, data: { archived: true } });
       } else if (bulkOp === 'RESTORE') {
         await prisma.schoolOnboardingRecord.updateMany({ where: { id: { in: demoIds } }, data: { archived: false } });
+      } else if (bulkOp === 'ACTIVATE') {
+        await prisma.schoolOnboardingRecord.updateMany({
+          where: { id: { in: demoIds } },
+          data: {
+            registrationStatus: 'REGISTERED',
+            verificationStatus: 'VERIFIED',
+            partnerStatus: 'APPROVED_PARTNER',
+            dashboardAccess: 'ACTIVE',
+          },
+        });
+      } else if (bulkOp === 'DEACTIVATE') {
+        await prisma.schoolOnboardingRecord.updateMany({
+          where: { id: { in: demoIds } },
+          data: {
+            registrationStatus: 'NOT_REGISTERED',
+            verificationStatus: 'NOT_VERIFIED',
+            partnerStatus: 'NOT_A_PARTNER',
+            dashboardAccess: 'NOT_ACTIVATED',
+          },
+        });
       } else if (bulkOp === 'DELETE') {
         // NEVER decrement school_onboarding_last_seq — deleted IDs are never reused!
         await prisma.schoolOnboardingRecord.deleteMany({ where: { id: { in: demoIds } } });

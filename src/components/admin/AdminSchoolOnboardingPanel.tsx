@@ -8,6 +8,7 @@ import {
   Download,
   Edit3,
   Plus,
+  Power,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -184,6 +185,30 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
     }
   }
 
+  async function toggleActiveStatus(rec: any) {
+    const isActive =
+      rec.registrationStatus === 'REGISTERED' &&
+      rec.verificationStatus === 'VERIFIED' &&
+      rec.partnerStatus === 'APPROVED_PARTNER' &&
+      rec.dashboardAccess === 'ACTIVE';
+    const r = await fetch('/api/admin/school-onboarding', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update',
+        id: rec.id,
+        registrationStatus: isActive ? 'NOT_REGISTERED' : 'REGISTERED',
+        verificationStatus: isActive ? 'NOT_VERIFIED' : 'VERIFIED',
+        partnerStatus: isActive ? 'NOT_A_PARTNER' : 'APPROVED_PARTNER',
+        dashboardAccess: isActive ? 'NOT_ACTIVATED' : 'ACTIVE',
+      }),
+    });
+    if (r.ok) {
+      setMsg(`${rec.schoolId} ${isActive ? 'deactivated (reset to NOT REGISTERED / NOT ACTIVATED)' : 'activated (REGISTERED / VERIFIED / APPROVED PARTNER / ACTIVE)'} — recordType remains DEMO.`);
+      await load();
+    }
+  }
+
   async function toggleArchive(rec: any) {
     const r = await fetch('/api/admin/school-onboarding', {
       method: 'POST',
@@ -301,6 +326,8 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
         onAction={runBulkOp}
         actions={[
           { id: 'EXPORT', label: 'Export Selected', variant: 'default' },
+          { id: 'ACTIVATE', label: 'Activate Selected', variant: 'success' },
+          { id: 'DEACTIVATE', label: 'Deactivate Selected', variant: 'warning' },
           ...(filter === 'ARCHIVED'
             ? [{ id: 'RESTORE', label: 'Restore Selected', variant: 'success' as const }]
             : [{ id: 'ARCHIVE', label: 'Archive Selected', variant: 'warning' as const }]),
@@ -362,17 +389,33 @@ export function AdminSchoolOnboardingPanel({ notify }: { notify?: (m: string) =>
                   </span>
                 </td>
                 <td className="p-3 text-[10px] space-y-0.5 whitespace-nowrap">
-                  <div>{rec.registrationStatus.replace(/_/g, ' ')}</div>
-                  <div className="text-imperial-500">{rec.verificationStatus.replace(/_/g, ' ')}</div>
+                  <div className={rec.registrationStatus === 'REGISTERED' ? 'font-bold text-emerald-700' : 'text-imperial-700'}>
+                    {rec.registrationStatus.replace(/_/g, ' ')}
+                  </div>
+                  <div className={rec.verificationStatus === 'VERIFIED' ? 'font-semibold text-emerald-600' : 'text-imperial-500'}>
+                    {rec.verificationStatus.replace(/_/g, ' ')}
+                  </div>
                 </td>
                 <td className="p-3 text-[10px] space-y-0.5 whitespace-nowrap">
-                  <div>{rec.partnerStatus.replace(/_/g, ' ')}</div>
-                  <div className="text-imperial-500">{rec.dashboardAccess.replace(/_/g, ' ')}</div>
+                  <div className={rec.partnerStatus === 'APPROVED_PARTNER' ? 'font-bold text-emerald-700' : 'text-imperial-700'}>
+                    {rec.partnerStatus.replace(/_/g, ' ')}
+                  </div>
+                  <div className={rec.dashboardAccess === 'ACTIVE' ? 'font-semibold text-emerald-600' : 'text-imperial-500'}>
+                    {rec.dashboardAccess.replace(/_/g, ' ')}
+                  </div>
                 </td>
                 <td className="p-3 font-mono text-[10px] text-imperial-500">{rec.recordSource}</td>
                 <td className="p-3 text-right whitespace-nowrap space-x-2">
                   {rec.recordType === 'DEMO' && (
                     <>
+                      <button
+                        type="button"
+                        title={rec.dashboardAccess === 'ACTIVE' ? 'Deactivate Demo Status' : 'Activate Demo Status'}
+                        onClick={() => toggleActiveStatus(rec)}
+                        className={rec.dashboardAccess === 'ACTIVE' ? 'text-emerald-700 hover:text-emerald-900' : 'text-slate-500 hover:text-emerald-700'}
+                      >
+                        <Power className="h-3.5 w-3.5 inline" />
+                      </button>
                       <button type="button" title="Edit" onClick={() => editRecord(rec)} className="text-sky-700 hover:text-sky-900"><Edit3 className="h-3.5 w-3.5 inline" /></button>
                       <button type="button" title={rec.archived ? 'Restore' : 'Archive'} onClick={() => toggleArchive(rec)} className="text-amber-700 hover:text-amber-900"><Archive className="h-3.5 w-3.5 inline" /></button>
                       <button type="button" title="Delete (ID permanently retired)" onClick={() => deleteRecord(rec)} className="text-rose-600 hover:text-rose-800"><Trash2 className="h-3.5 w-3.5 inline" /></button>

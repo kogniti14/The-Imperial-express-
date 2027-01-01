@@ -417,6 +417,44 @@ async function importCsv520SchoolOnboardingRecords(prisma) {
   }
 }
 
+async function activateSchoolOnboardingDemoStatuses(prisma) {
+  const ACTIVATE_FLAG_KEY = 'school_onboarding_activate_all_v1_done';
+  const doneFlag = await prisma.systemSetting.findUnique({ where: { key: ACTIVATE_FLAG_KEY } });
+  if (doneFlag?.value === 'true') return;
+
+  // Strictly scoped to isolated SchoolOnboardingRecord rows with recordType='DEMO' and archived=false.
+  // NEVER touches real School table, Actual Partner Schools counts, auth access, or public ImpactStats.
+  const res = await prisma.schoolOnboardingRecord.updateMany({
+    where: {
+      recordType: 'DEMO',
+      archived: false,
+    },
+    data: {
+      registrationStatus: 'REGISTERED',
+      verificationStatus: 'VERIFIED',
+      partnerStatus: 'APPROVED_PARTNER',
+      dashboardAccess: 'ACTIVE',
+    },
+  });
+
+  await prisma.systemSetting.upsert({
+    where: { key: ACTIVATE_FLAG_KEY },
+    create: {
+      key: ACTIVATE_FLAG_KEY,
+      value: 'true',
+      group: 'SYSTEM',
+      description: `Activated onboarding status flags (REGISTERED/VERIFIED/APPROVED_PARTNER/ACTIVE) on ${res.count} isolated DEMO onboarding records (recordType remains DEMO; real School table untouched).`,
+    },
+    update: {
+      value: 'true',
+      description: `Activated onboarding status flags (REGISTERED/VERIFIED/APPROVED_PARTNER/ACTIVE) on ${res.count} isolated DEMO onboarding records (recordType remains DEMO; real School table untouched).`,
+    },
+  });
+  if (res.count > 0) {
+    console.log(`[prepare-hostinger] Activated onboarding status flags on ${res.count} DEMO onboarding record(s).`);
+  }
+}
+
 async function runStartupHooks() {
   const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
   try {
@@ -427,6 +465,9 @@ async function runStartupHooks() {
 
     // One-time idempotent import of bundled 520 school names with unique IE-SCH-2027-XXXXXX IDs
     await importCsv520SchoolOnboardingRecords(prisma);
+
+    // One-time idempotent activation of isolated DEMO onboarding status columns (never touches real School table)
+    await activateSchoolOnboardingDemoStatuses(prisma);
 
     // Bootstrap SUPER_ADMIN from env vars if provided and missing
     const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
