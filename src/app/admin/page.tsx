@@ -40,6 +40,7 @@ import { AdminQrVerifyPanel } from '@/components/admin/AdminQrVerifyPanel';
 import { AdminNotificationsPanel } from '@/components/admin/AdminNotificationsPanel';
 import { AdminImpactStatsPanel } from '@/components/admin/AdminImpactStatsPanel';
 import { AdminSchoolOnboardingPanel } from '@/components/admin/AdminSchoolOnboardingPanel';
+import { AdminVerificationsPanel } from '@/components/admin/AdminVerificationsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -167,6 +168,7 @@ export default function AdminDashboardPage() {
     ...(isSuperAdmin ? [{ id: 'qr-verify', label: 'QR & Doc Verification', icon: ShieldCheck }] : []),
     ...(isSuperAdmin ? [{ id: 'impact-stats', label: 'Website Statistics', icon: BarChart3 }] : []),
     ...(isSuperAdmin ? [{ id: 'school-onboarding', label: 'School Onboarding (500+)', icon: Building2 }] : []),
+    ...(isSuperAdmin ? [{ id: 'verifications', label: 'Verification & Refunds', icon: ShieldCheck }] : []),
     ...(!isSuperAdmin ? [{ id: 'examinations', label: 'Examinations', icon: BookOpen }] : []),
     { id: 'registrations', label: 'Registrations', icon: ClipboardList, badge: a.pendingApprovals || undefined },
     { id: 'payments', label: 'Payments & Refunds', icon: CreditCard },
@@ -257,6 +259,9 @@ export default function AdminDashboardPage() {
       {/* 0.07 SCHOOL ONBOARDING DATABASE — 500+ UNIQUE IDs (SUPER ADMIN ONLY) */}
       {tab === 'school-onboarding' && overview?.role === 'SUPER_ADMIN' && (
         <AdminSchoolOnboardingPanel notify={notify} />
+      )}
+      {tab === 'verifications' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminVerificationsPanel notify={notify} />
       )}
 
       {/* 0.1 WEBSITE MAINTENANCE MODE (SUPER ADMIN ONLY) */}

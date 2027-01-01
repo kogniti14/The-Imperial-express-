@@ -119,8 +119,36 @@ function StudentRegisterInner() {
   const [searchingSchools, setSearchingSchools] = useState(false);
   const [showSchoolDropdown, setShowSchoolDropdown] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
+  const [schoolIdCardDataUri, setSchoolIdCardDataUri] = useState('');
+  const [schoolIdCardFileName, setSchoolIdCardFileName] = useState('');
+  const [schoolIdCardMimeType, setSchoolIdCardMimeType] = useState('');
+  const [schoolIdCardSizeBytes, setSchoolIdCardSizeBytes] = useState(0);
+  const [schoolIdCardError, setSchoolIdCardError] = useState<string | null>(null);
   const [pendingOrder, setPendingOrder] = useState<any>(null);
   const [confirmed, setConfirmed] = useState<any>(null);
+
+  function handleSchoolIdCardFile(file: File | undefined) {
+    setSchoolIdCardError(null);
+    if (!file) return;
+    const allowed = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
+    if (!allowed.includes(file.type)) {
+      setSchoolIdCardError('Invalid format. Only PDF, JPG, JPEG, and PNG files are accepted.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setSchoolIdCardError('File exceeds the 4 MB maximum limit.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSchoolIdCardDataUri(String(reader.result || ''));
+      setSchoolIdCardFileName(file.name);
+      setSchoolIdCardMimeType(file.type);
+      setSchoolIdCardSizeBytes(file.size);
+    };
+    reader.onerror = () => setSchoolIdCardError('Unable to read the selected file.');
+    reader.readAsDataURL(file);
+  }
 
   useEffect(() => {
     fetch('/api/examinations')
@@ -236,13 +264,14 @@ function StudentRegisterInner() {
       { id: 'stu-email', label: 'Email Address', valid: isValidEmail(form.email), error: 'Please enter a valid email address.', step: 0 },
       { id: 'stu-guardianConsent', label: 'Guardian Consent', valid: Boolean(form.parentConsent), error: GUARDIAN_CONSENT_ERROR, step: 0 },
       { id: 'stu-schoolName', label: 'School Name', valid: isValidText(form.schoolName, 2), error: 'School Name is required.', step: 1 },
+      { id: 'stu-schoolIdCard', label: 'School ID Card', valid: Boolean(schoolIdCardDataUri), error: 'School ID Card upload is mandatory (PDF, JPG, JPEG, or PNG, max 4 MB).', step: 1 },
       { id: 'stu-schoolAddress', label: 'School Address', valid: isValidText(form.schoolAddress, 3), error: 'School Address is required.', step: 1 },
       { id: 'stu-city', label: 'City', valid: isValidText(form.city, 2), error: 'City is required.', step: 1 },
       { id: 'stu-pinCode', label: 'PIN Code', valid: isValidPinCode(form.pinCode), error: 'Please enter a valid 6-digit PIN code.', step: 1 },
       { id: 'stu-exam', label: 'Select Exam', valid: examValid, error: 'Please select an eligible examination.', step: 2 },
       { id: 'student-policy-acceptance', label: 'Policy Acceptance', valid: Boolean(policyAccepted), error: 'Please accept all required policies.', step: 3 },
     ];
-  }, [form, selectedExam, policyAccepted]);
+  }, [form, selectedExam, policyAccepted, schoolIdCardDataUri]);
 
   const currentStepMissing = allRequirements.filter((r) => r.step === step && !r.valid);
   const jumpToRequirement = (item: RequirementItem) => {
@@ -311,6 +340,8 @@ function StudentRegisterInner() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...form,
+            schoolIdCardDataUri,
+            schoolIdCardFileName,
             guardianRelationship,
             promotionalPermission,
             policyAccepted: true,
@@ -654,11 +685,93 @@ function StudentRegisterInner() {
                   {form.schoolId ? (
                     <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
-                      Linked to School Portal: <b>{form.schoolName}</b> (<span className="font-mono">{form.schoolCode}</span>). Your registration details will appear automatically in your school’s dashboard.
+                      Linked to School Portal: <b>{form.schoolName}</b> (<span className="font-mono">{form.schoolCode}</span>). Your registration &amp; School ID Card will be sent to your school portal for verification after payment.
                     </div>
                   ) : (
                     <p className="text-[11px] text-imperial-600">
-                      Select an approved school above to automatically link your registration to your school portal. Not listed? Enter your school details manually below.
+                      Select an approved school above to automatically route your verification request to your school portal. Not listed? Enter your school details manually below.
+                    </p>
+                  )}
+                </div>
+
+                {/* Mandatory School ID Card Upload */}
+                <div
+                  id="stu-schoolIdCard"
+                  className={`rounded-xl border p-4 space-y-3 transition ${
+                    stepAttempted[1] && !schoolIdCardDataUri
+                      ? 'border-rose-400 bg-rose-50/40'
+                      : schoolIdCardDataUri
+                      ? 'border-emerald-300 bg-emerald-50/30'
+                      : 'border-gold-300 bg-gold-50/20'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold uppercase tracking-wider text-imperial-950">
+                        Upload School ID Card * <span className="text-rose-600">(Mandatory)</span>
+                      </div>
+                      <p className="text-[11px] text-imperial-600 mt-0.5">
+                        Accepted formats: <b>PDF, JPG, JPEG, PNG</b> &bull; Maximum size: <b>4 MB</b>. Used by your selected school to verify your enrolment before activating your examination registration.
+                      </p>
+                    </div>
+                    {schoolIdCardDataUri && (
+                      <span className="badge-emerald text-[10px]">Uploaded</span>
+                    )}
+                  </div>
+
+                  {!schoolIdCardDataUri ? (
+                    <label className="block cursor-pointer rounded-lg border-2 border-dashed border-gold-400 bg-white p-4 text-center hover:bg-gold-50/50 transition">
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                        className="sr-only"
+                        onChange={(e) => handleSchoolIdCardFile(e.target.files?.[0])}
+                      />
+                      <div className="text-xs font-bold text-imperial-900">Click to select School ID Card (PDF / JPG / JPEG / PNG)</div>
+                      <div className="text-[10px] text-imperial-500 mt-0.5">Clear photo or scanned copy showing student name, class &amp; school name</div>
+                    </label>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white border border-emerald-200 p-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {schoolIdCardMimeType.startsWith('image/') ? (
+                          <img src={schoolIdCardDataUri} alt="School ID Card preview" className="h-16 w-24 object-cover rounded-lg border border-ivory-300 shrink-0" />
+                        ) : (
+                          <div className="h-16 w-24 rounded-lg bg-imperial-950 text-gold-300 flex items-center justify-center text-xs font-bold shrink-0">PDF</div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-imperial-950 truncate">{schoolIdCardFileName}</div>
+                          <div className="text-[10px] text-imperial-500">{Math.max(1, Math.round(schoolIdCardSizeBytes / 1024))} KB &bull; Ready for verification</div>
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <label className="btn-outline py-1 px-2.5 text-[11px] cursor-pointer">
+                          Replace
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                            className="sr-only"
+                            onChange={(e) => handleSchoolIdCardFile(e.target.files?.[0])}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSchoolIdCardDataUri('');
+                            setSchoolIdCardFileName('');
+                            setSchoolIdCardMimeType('');
+                            setSchoolIdCardSizeBytes(0);
+                          }}
+                          className="btn-outline py-1 px-2.5 text-[11px] border-rose-200 text-rose-700 hover:bg-rose-50"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {(schoolIdCardError || (stepAttempted[1] && !schoolIdCardDataUri)) && (
+                    <p role="alert" className="text-[11px] font-semibold text-rose-700">
+                      {schoolIdCardError || 'Please upload a valid School ID Card (PDF, JPG, JPEG, or PNG, max 4 MB).'}
                     </p>
                   )}
                 </div>
@@ -923,9 +1036,17 @@ function StudentRegisterInner() {
                   <CheckCircle2 className="h-9 w-9" />
                 </div>
                 <div>
-                  <span className="badge-emerald mb-2">PAYMENT VERIFIED &amp; REGISTRATION CONFIRMED</span>
-                  <h2 className="font-serif text-3xl font-bold text-imperial-950">Student Registration Successfully Completed!</h2>
-                  <p className="text-sm text-imperial-600 mt-1">Your registration details have been saved successfully. Welcome to THE IMPERIAL EXPRESS Student Portal.</p>
+                  <span className={confirmed.schoolVerificationRequired ? 'badge-amber mb-2' : 'badge-emerald mb-2'}>
+                    {confirmed.schoolVerificationRequired ? 'PENDING SCHOOL VERIFICATION' : 'PAYMENT VERIFIED & REGISTRATION CONFIRMED'}
+                  </span>
+                  <h2 className="font-serif text-3xl font-bold text-imperial-950">
+                    {confirmed.schoolVerificationRequired ? 'Application Submitted for School Verification!' : 'Student Registration Successfully Completed!'}
+                  </h2>
+                  <p className="text-sm text-imperial-600 mt-1 max-w-2xl mx-auto">
+                    {confirmed.schoolVerificationRequired
+                      ? "Your examination registration has been successfully submitted. Your School ID Card and registration details have been forwarded to your school's portal for verification. Your examination registration will become active after school approval."
+                      : 'Your registration details have been saved successfully. Welcome to THE IMPERIAL EXPRESS Student Portal.'}
+                  </p>
                 </div>
 
                 <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-left rounded-xl bg-ivory-100 border border-gold-300 p-5 text-sm">

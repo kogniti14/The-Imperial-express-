@@ -181,6 +181,8 @@ async function restoreFromFirebaseVaultIfEmpty(prisma) {
     await restoreTable(prisma.policyAcceptance, t.policyAcceptances, 'id', 'policyAcceptances');
     await restoreTable(prisma.industryPartner, t.industryPartners, 'id', 'industryPartners');
     await restoreTable(prisma.schoolOnboardingRecord, t.schoolOnboardingRecords, 'id', 'schoolOnboardingRecords');
+    await restoreTable(prisma.registrationVerificationEvent, t.registrationVerificationEvents, 'id', 'registrationVerificationEvents');
+    await restoreTable(prisma.refundRequest, t.refundRequests, 'id', 'refundRequests');
 
     console.log(
       `[prepare-hostinger] Restored from encrypted Firebase Vault (savedAt=${snap.savedAt}): ` +
@@ -272,8 +274,10 @@ async function restoreFromSupabaseVaultIfEmpty(prisma) {
     await restoreTable(prisma.policyAcceptance, t.policyAcceptances, 'id', 'policyAcceptances');
     await restoreTable(prisma.industryPartner, t.industryPartners, 'id', 'industryPartners');
     await restoreTable(prisma.schoolOnboardingRecord, t.schoolOnboardingRecords, 'id', 'schoolOnboardingRecords');
+    await restoreTable(prisma.registrationVerificationEvent, t.registrationVerificationEvents, 'id', 'registrationVerificationEvents');
+    await restoreTable(prisma.refundRequest, t.refundRequests, 'id', 'refundRequests');
 
-    console.log(`[prepare-hostinger] Restored ${usersN} users & all 45 tables from private Supabase Storage vault!`);
+    console.log(`[prepare-hostinger] Restored ${usersN} users & all 47 tables from private Supabase Storage vault!`);
     return usersN > 0;
   } catch (err) {
     console.warn('[prepare-hostinger] Supabase vault restore skipped:', err instanceof Error ? err.message : err);

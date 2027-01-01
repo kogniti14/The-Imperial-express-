@@ -25,9 +25,12 @@ export async function GET() {
       registrations: {
         include: {
           examination: true,
+          school: { select: { id: true, schoolCode: true, schoolName: true } },
           payments: { orderBy: { createdAt: 'desc' } },
           admitCard: { include: { centre: true } },
           result: true,
+          refundRequests: { orderBy: { createdAt: 'desc' }, take: 1 },
+          verificationEvents: { orderBy: { createdAt: 'desc' }, take: 15 },
         },
         orderBy: { createdAt: 'desc' },
       },
@@ -102,10 +105,15 @@ export async function GET() {
   // STRICT PRIVACY RULES:
   // 1. Draft / unpublished marks must NEVER appear in Student Dashboard APIs.
   // 2. Certificate availability notifications are restricted exclusively to registered Schools.
-  const sanitizedRegistrations = student.registrations.map((r) => ({
-    ...r,
-    result: r.result?.published ? r.result : null,
-  }));
+  const sanitizedRegistrations = student.registrations.map((r) => {
+    const { schoolIdCardData, ...rest } = r;
+    return {
+      ...rest,
+      hasSchoolIdCard: Boolean(schoolIdCardData || r.schoolIdCardFileName),
+      schoolIdCardUrl: `/api/registrations/${r.id}/school-id-card`,
+      result: r.result?.published ? r.result : null,
+    };
+  });
 
   const safeStudent = {
     ...student,

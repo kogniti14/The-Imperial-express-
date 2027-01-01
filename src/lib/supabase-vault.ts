@@ -86,6 +86,7 @@ async function collectAllTables() {
     dailyBackupConfigs, dailyReportRuns, dailySchoolReports, dailyReportArtifacts,
     managedActivities, activityScheduleHistory, recycleBinItems,
     industryPartners, schoolOnboardingRecords,
+    registrationVerificationEvents, refundRequests,
   ] = await Promise.all([
     prisma.user.findMany(),
     prisma.academicSession.findMany(),
@@ -148,6 +149,8 @@ async function collectAllTables() {
     prisma.recycleBinItem.findMany(),
     prisma.industryPartner.findMany(),
     prisma.schoolOnboardingRecord.findMany(),
+    prisma.registrationVerificationEvent.findMany(),
+    prisma.refundRequest.findMany(),
   ]);
 
   const tables = {
@@ -165,6 +168,7 @@ async function collectAllTables() {
     dailyBackupConfigs, dailyReportRuns, dailySchoolReports, dailyReportArtifacts,
     managedActivities, activityScheduleHistory, recycleBinItems,
     industryPartners, schoolOnboardingRecords,
+    registrationVerificationEvents, refundRequests,
   };
 
   const counts = {
@@ -315,8 +319,10 @@ export async function hydrateDatabaseFromSupabaseVaultIfEmpty(): Promise<boolean
     await restoreRows(prisma.recycleBinItem, t.recycleBinItems, 'id');
     await restoreRows(prisma.industryPartner, t.industryPartners, 'id');
     await restoreRows(prisma.schoolOnboardingRecord, t.schoolOnboardingRecords, 'id');
+    await restoreRows(prisma.registrationVerificationEvent, t.registrationVerificationEvents, 'id');
+    await restoreRows(prisma.refundRequest, t.refundRequests, 'id');
 
-    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 60 tables from private Supabase Storage!`);
+    console.log(`[supabase-vault] Auto-hydrated ${usersN} users & all 62 tables from private Supabase Storage!`);
     return usersN > 0;
   } catch (err) {
     console.warn('[supabase-vault] Hydration skipped:', err instanceof Error ? err.message : err);

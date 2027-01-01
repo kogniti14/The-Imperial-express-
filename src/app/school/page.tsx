@@ -13,6 +13,7 @@ import { SchoolLogoUploader } from '@/components/SchoolLogoUploader';
 import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 import { SchoolDailyReportsPanel } from '@/components/school/SchoolDailyReportsPanel';
 import { SchoolStudentManagementPanel } from '@/components/school/SchoolStudentManagementPanel';
+import { SchoolVerificationPanel } from '@/components/school/SchoolVerificationPanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -136,6 +137,7 @@ export default function SchoolDashboardPage() {
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'profile', label: 'School Profile', icon: Building2 },
     { id: 'students', label: 'Student Management', icon: Users },
+    { id: 'verifications', label: 'Verification Requests', icon: CheckCircle2 },
     { id: 'teachers', label: 'Teachers & Coordinators', icon: GraduationCap },
     { id: 'bulk', label: 'Bulk Registration', icon: Upload },
     { id: 'registrations', label: 'Registration History', icon: ClipboardList },
@@ -226,6 +228,10 @@ export default function SchoolDashboardPage() {
           onChanged={load}
           onSettlePayment={settleBatchPayment}
         />
+      )}
+
+      {tab === 'verifications' && (
+        <SchoolVerificationPanel onChanged={load} />
       )}
 
       {tab === 'teachers' && (

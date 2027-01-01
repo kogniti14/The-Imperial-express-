@@ -3,6 +3,7 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { hashPassword, getSession, signSessionToken, attachSessionCookie, writeAuditLog, getClientIp, getUserAgent } from '@/lib/auth';
 import { validatePhotoDataUri } from '@/lib/student-photo';
+import { validateSchoolIdCardDataUri } from '@/lib/school-verification';
 import { checkExaminationRegistrationOpen } from '@/lib/activity-scheduler';
 import { CURRENT_POLICY_VERSION, GUARDIAN_CONSENT_ERROR, POLICY_VALIDATION_ERROR } from '@/lib/policy-constants';
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
@@ -31,6 +32,8 @@ const schema = z.object({
   schoolId: z.string().optional(),
   schoolCode: z.string().optional(),
   schoolName: z.string().min(2, 'School name is required'),
+  schoolIdCardDataUri: z.string().optional(),
+  schoolIdCardFileName: z.string().optional(),
   board: z.string().min(2, 'Select school board'),
   schoolAddress: z.string().min(3, 'School address is required'),
   city: z.string().min(2, 'City is required'),
@@ -295,6 +298,15 @@ export async function POST(req: Request) {
 
     const finalFee = Math.max(0, baseFee - discountAmount);
 
+    // STRICT MANDATORY SCHOOL ID CARD UPLOAD for individual examination registrations
+    const idCardCheck = validateSchoolIdCardDataUri(d.schoolIdCardDataUri);
+    if (!idCardCheck.valid) {
+      return NextResponse.json(
+        { error: idCardCheck.error, code: 'SCHOOL_ID_CARD_REQUIRED' },
+        { status: 400 }
+      );
+    }
+
     const registration = duplicate
       ? await prisma.registration.update({
           where: { id: duplicate.id },
@@ -305,6 +317,15 @@ export async function POST(req: Request) {
             couponCode: appliedCoupon,
             status: 'PENDING_PAYMENT',
             paymentStatus: 'UNPAID',
+            // Never allow silently changing schoolId once a verification request exists
+            ...(!duplicate.schoolId && matchedSchool?.id ? { schoolId: matchedSchool.id } : {}),
+            schoolIdCardData: idCardCheck.dataUri,
+            schoolIdCardFileName: (d.schoolIdCardFileName || 'school-id-card').slice(0, 120),
+            schoolIdCardMimeType: idCardCheck.mimeType,
+            schoolIdCardSizeBytes: idCardCheck.sizeBytes,
+            schoolIdCardUploadedAt: new Date(),
+            applicationStatus: 'DRAFT',
+            schoolVerificationStatus: matchedSchool ? 'PENDING_SCHOOL_VERIFICATION' : 'NOT_REQUIRED',
           },
         })
       : await prisma.registration.create({
@@ -323,6 +344,13 @@ export async function POST(req: Request) {
             couponCode: appliedCoupon,
             status: 'PENDING_PAYMENT',
             paymentStatus: 'UNPAID',
+            schoolIdCardData: idCardCheck.dataUri,
+            schoolIdCardFileName: (d.schoolIdCardFileName || 'school-id-card').slice(0, 120),
+            schoolIdCardMimeType: idCardCheck.mimeType,
+            schoolIdCardSizeBytes: idCardCheck.sizeBytes,
+            schoolIdCardUploadedAt: new Date(),
+            applicationStatus: 'DRAFT',
+            schoolVerificationStatus: matchedSchool ? 'PENDING_SCHOOL_VERIFICATION' : 'NOT_REQUIRED',
           },
         });
 

@@ -6,6 +6,11 @@ import { verifyRazorpaySignature } from '@/lib/payment';
 import { validatePaymentModeForRequest } from '@/lib/payment-policy';
 import { sendPaymentConfirmationEmails } from '@/lib/payment-emails';
 import { sendEmailNotification } from '@/lib/notifications';
+import {
+  getSchoolVerificationDeadlineHours,
+  logVerificationEvent,
+  STUDENT_SUBMITTED_MESSAGE,
+} from '@/lib/school-verification';
 import { generateOrderRef, randomToken, formatDate } from '@/lib/utils';
 
 const verifySchema = z.object({
@@ -45,6 +50,7 @@ export async function POST(req: Request) {
           include: {
             student: { include: { user: true } },
             examination: true,
+            school: true,
           },
         },
       },
@@ -148,64 +154,162 @@ export async function POST(req: Request) {
       status: 'PAID',
     }).catch(() => null);
 
-    if (payment.registrationId && payment.registration) {
-      await prisma.registration.update({
-        where: { id: payment.registrationId },
-        data: {
-          paymentStatus: 'PAID',
-          status: 'APPROVED',
-          approvedAt: verifiedAt,
-        },
-      });
+    let responseMessage = 'Payment verified successfully.';
+    let schoolVerificationRequired = false;
 
-      // CRITICAL RULE: Registration & payment confirmation NEVER auto-issue,
-      // auto-publish, or auto-email an Admit Card. Only Super Admin releases Admit Cards.
-      if (payment.registration.couponCode) {
+    if (payment.registrationId && payment.registration) {
+      const reg = payment.registration;
+      const needsSchoolVerification = reg.mode === 'INDIVIDUAL' && Boolean(reg.schoolId);
+      schoolVerificationRequired = needsSchoolVerification;
+
+      if (needsSchoolVerification) {
+        const deadlineHours = await getSchoolVerificationDeadlineHours();
+        const dueAt = new Date(verifiedAt.getTime() + deadlineHours * 60 * 60 * 1000);
+
+        await prisma.registration.update({
+          where: { id: reg.id },
+          data: {
+            paymentStatus: 'PAID',
+            status: 'PENDING_SCHOOL_VERIFICATION',
+            schoolVerificationStatus: 'PENDING_SCHOOL_VERIFICATION',
+            applicationStatus: 'PENDING_SCHOOL_VERIFICATION',
+            submittedAt: verifiedAt,
+            verificationDueAt: dueAt,
+          },
+        });
+
+        await logVerificationEvent({
+          registrationId: reg.id,
+          schoolId: reg.schoolId,
+          actorUserId: reg.student.userId,
+          actorName: reg.student.fullName,
+          actorRole: 'STUDENT',
+          action: 'SUBMITTED',
+          previousStatus: 'PENDING_PAYMENT',
+          newStatus: 'PENDING_SCHOOL_VERIFICATION',
+          remarks: `Payment verified (${txnRef}). Forwarded to ${reg.school?.schoolName || 'selected school'} for verification (SLA: ${deadlineHours}h).`,
+        });
+
+        responseMessage = STUDENT_SUBMITTED_MESSAGE;
+      } else {
+        await prisma.registration.update({
+          where: { id: reg.id },
+          data: {
+            paymentStatus: 'PAID',
+            status: 'APPROVED',
+            schoolVerificationStatus: reg.mode === 'SCHOOL_BULK' ? 'APPROVED' : 'NOT_REQUIRED',
+            applicationStatus: 'APPROVED_ACTIVE',
+            submittedAt: verifiedAt,
+            approvedAt: verifiedAt,
+          },
+        });
+      }
+
+      if (reg.couponCode) {
         await prisma.coupon.updateMany({
-          where: { code: payment.registration.couponCode },
+          where: { code: reg.couponCode },
           data: { usedCount: { increment: 1 } },
         });
       }
 
       const appUrl = process.env.APP_URL || new URL(req.url).origin;
-      await sendEmailNotification({
-        to: payment.registration.student.user.email,
-        subject: `Registration Approved & Confirmed – ${payment.registration.regNumber} | THE IMPERIAL EXPRESS`,
-        message: [
-          `Dear ${payment.registration.student.fullName},`,
-          '',
-          `Congratulations! Your payment has been verified and your registration is CONFIRMED.`,
-          '',
-          `--------------------------------------------------`,
-          `Unique Student ID      : ${payment.registration.student.studentUid}`,
-          `Registration Number    : ${payment.registration.regNumber}`,
-          `Student Name           : ${payment.registration.student.fullName}`,
-          `Class & Section        : Class ${payment.registration.classLevel} - ${payment.registration.section || 'A'}`,
-          `School Name            : ${payment.registration.student.schoolName}`,
-          `Examination            : ${payment.registration.examination.title} (${payment.registration.examination.shortTitle})`,
-          `Exam Date & Time Slot  : ${formatDate(payment.registration.examination.examDate)} | ${payment.registration.examination.examTimeSlot}`,
-          `Fee Paid               : INR ${payment.amount}`,
-          `Transaction Reference  : ${txnRef}`,
-          `Admit Card Status      : Not Released Yet (awaiting official Super Admin release)`,
-          `--------------------------------------------------`,
-          '',
-          `Note: Your Admit Card has NOT been issued yet. Once the Super Admin officially releases Admit Cards, you will receive a separate email notification and can download it securely from your Student Dashboard.`,
-          '',
-          `Student Portal Login (use Email, Mobile, or Student ID ${payment.registration.student.studentUid}):`,
-          `${appUrl}/login/student`,
-          '',
-          `For any support, contact info@theimperialexpress.com.`,
-          '',
-          `Warm regards,`,
-          `THE IMPERIAL EXPRESS – Assessment Council`,
-        ].join('\n'),
-      });
+      if (needsSchoolVerification) {
+        await sendEmailNotification({
+          to: reg.student.user.email,
+          eventType: 'APPLICATION_PENDING_SCHOOL_VERIFICATION',
+          userType: 'STUDENT',
+          relatedEntity: 'Registration',
+          relatedId: reg.regNumber,
+          dedupeKey: `reg-pending-school:${reg.id}`,
+          subject: `Application Submitted – Awaiting School Verification | ${reg.regNumber}`,
+          message: [
+            `Dear ${reg.student.fullName},`,
+            '',
+            STUDENT_SUBMITTED_MESSAGE,
+            '',
+            `--------------------------------------------------`,
+            `Unique Student ID      : ${reg.student.studentUid}`,
+            `Registration Number    : ${reg.regNumber}`,
+            `Selected School        : ${reg.school?.schoolName || reg.student.schoolName} (${reg.school?.schoolCode || ''})`,
+            `Examination            : ${reg.examination.title}`,
+            `Payment Status         : PAID (INR ${payment.amount} | Ref: ${txnRef})`,
+            `Verification Status    : Pending School Verification`,
+            `Admit Card Status      : Not Released Yet`,
+            `--------------------------------------------------`,
+            '',
+            `Note: Payment completion does NOT activate your exam registration. Your examination registration becomes active only after your school approves your School ID Card.`,
+            '',
+            `Track status: ${appUrl}/login/student`,
+            `Support: info@theimperialexpress.com`,
+          ].join('\n'),
+        }).catch(() => {});
+
+        if (reg.school?.schoolEmail) {
+          await sendEmailNotification({
+            to: reg.school.schoolEmail,
+            eventType: 'SCHOOL_VERIFICATION_REQUEST',
+            userType: 'SCHOOL',
+            relatedEntity: 'Registration',
+            relatedId: reg.regNumber,
+            dedupeKey: `school-verify-req:${reg.id}`,
+            subject: `Action Required: Student Examination Verification Request – ${reg.regNumber}`,
+            message: [
+              `Dear ${reg.school.principalName || reg.school.schoolName},`,
+              '',
+              `A student has submitted an examination registration naming your school and uploaded their School ID Card for verification.`,
+              '',
+              `Student Name     : ${reg.student.fullName} (${reg.student.studentUid})`,
+              `Registration No  : ${reg.regNumber}`,
+              `Class & Section  : Class ${reg.classLevel} - ${reg.section || 'A'}`,
+              `Examination      : ${reg.examination.title}`,
+              `Payment Status   : PAID (INR ${payment.amount})`,
+              '',
+              `Please log in to your School Portal → Verification Requests to review the uploaded School ID Card and Approve, Request Correction, or Reject within 48 hours.`,
+              `${appUrl}/login/school`,
+            ].join('\n'),
+          }).catch(() => {});
+        }
+      } else {
+        await sendEmailNotification({
+          to: reg.student.user.email,
+          subject: `Registration Approved & Confirmed – ${reg.regNumber} | THE IMPERIAL EXPRESS`,
+          message: [
+            `Dear ${reg.student.fullName},`,
+            '',
+            `Congratulations! Your payment has been verified and your registration is CONFIRMED.`,
+            '',
+            `--------------------------------------------------`,
+            `Unique Student ID      : ${reg.student.studentUid}`,
+            `Registration Number    : ${reg.regNumber}`,
+            `Student Name           : ${reg.student.fullName}`,
+            `Class & Section        : Class ${reg.classLevel} - ${reg.section || 'A'}`,
+            `School Name            : ${reg.student.schoolName}`,
+            `Examination            : ${reg.examination.title} (${reg.examination.shortTitle})`,
+            `Exam Date & Time Slot  : ${formatDate(reg.examination.examDate)} | ${reg.examination.examTimeSlot}`,
+            `Fee Paid               : INR ${payment.amount}`,
+            `Transaction Reference  : ${txnRef}`,
+            `Admit Card Status      : Not Released Yet (awaiting official Super Admin release)`,
+            `--------------------------------------------------`,
+            '',
+            `Note: Your Admit Card has NOT been issued yet. Once the Super Admin officially releases Admit Cards, you will receive a separate email notification and can download it securely from your Student Dashboard.`,
+            '',
+            `Student Portal Login: ${appUrl}/login/student`,
+            `Support: info@theimperialexpress.com`,
+          ].join('\n'),
+        }).catch(() => {});
+      }
     }
 
     if (payment.batchRef) {
       await prisma.registration.updateMany({
         where: { batchRef: payment.batchRef },
-        data: { paymentStatus: 'PAID', status: 'APPROVED', approvedAt: verifiedAt },
+        data: {
+          paymentStatus: 'PAID',
+          status: 'APPROVED',
+          schoolVerificationStatus: 'APPROVED',
+          applicationStatus: 'APPROVED_ACTIVE',
+          approvedAt: verifiedAt,
+        },
       });
     }
 
@@ -213,7 +317,7 @@ export async function POST(req: Request) {
       action: 'PAYMENT_VERIFIED',
       entity: 'Payment',
       entityId: payment.id,
-      details: { orderRef: payment.orderRef, transactionRef: txnRef, amount: payment.amount, method: d.method },
+      details: { orderRef: payment.orderRef, transactionRef: txnRef, amount: payment.amount, method: d.method, schoolVerificationRequired },
     });
 
     return NextResponse.json({
@@ -224,6 +328,9 @@ export async function POST(req: Request) {
       regNumber: payment.registration?.regNumber || null,
       rollNumber: null,
       admitCardStatus: 'NOT_RELEASED',
+      schoolVerificationRequired,
+      verificationStatus: schoolVerificationRequired ? 'PENDING_SCHOOL_VERIFICATION' : 'NOT_REQUIRED',
+      message: responseMessage,
       studentUid: payment.registration?.student.studentUid || null,
       amount: payment.amount,
     });

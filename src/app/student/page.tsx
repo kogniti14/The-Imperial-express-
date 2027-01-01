@@ -14,6 +14,7 @@ import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
+import { StudentVerificationTracker } from '@/components/student/StudentVerificationTracker';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 export default function StudentDashboardPage() {
@@ -330,26 +331,33 @@ export default function StudentDashboardPage() {
       )}
 
       {tab === 'registrations' && (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase">
-              <tr><th className="px-4 py-3">Reg. No.</th><th className="px-4 py-3">Examination</th><th className="px-4 py-3">Fee</th><th className="px-4 py-3">Payment</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Receipt</th></tr>
-            </thead>
-            <tbody className="divide-y divide-ivory-200">
-              {student.registrations.map((r: any) => (
-                <tr key={r.id}>
-                  <td className="px-4 py-3 font-mono font-bold text-xs">{r.regNumber}</td>
-                  <td className="px-4 py-3 font-semibold">{r.examination.title}</td>
-                  <td className="px-4 py-3">{formatCurrency(r.finalFee)}</td>
-                  <td className="px-4 py-3"><span className={r.paymentStatus === 'PAID' ? 'badge-emerald' : 'badge-amber'}>{r.paymentStatus}</span></td>
-                  <td className="px-4 py-3"><span className="badge-navy">{r.status}</span></td>
-                  <td className="px-4 py-3 text-right">
-                    <a href={`/api/receipts/${encodeURIComponent(r.regNumber)}/pdf`} className="text-xs font-bold text-gold-700 hover:underline inline-flex items-center gap-1"><Download className="h-3.5 w-3.5" /> PDF</a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-6">
+          <div>
+            <h2 className="font-serif text-2xl font-bold text-imperial-950">My Examination Registrations</h2>
+            <p className="text-xs text-imperial-600">Track school verification status, School ID Card submissions, fee receipts, and refunds (24–48h SLA).</p>
+          </div>
+          <StudentVerificationTracker registrations={student.registrations || []} onUpdated={load} />
+          <div className="card overflow-x-auto p-0">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase">
+                <tr><th className="px-4 py-3">Reg. No.</th><th className="px-4 py-3">Examination</th><th className="px-4 py-3">Fee</th><th className="px-4 py-3">Payment</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Receipt</th></tr>
+              </thead>
+              <tbody className="divide-y divide-ivory-200">
+                {student.registrations.map((r: any) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3 font-mono font-bold text-xs">{r.regNumber}</td>
+                    <td className="px-4 py-3 font-semibold">{r.examination.title}</td>
+                    <td className="px-4 py-3">{formatCurrency(r.finalFee)}</td>
+                    <td className="px-4 py-3"><span className={r.paymentStatus === 'PAID' ? 'badge-emerald' : r.paymentStatus === 'REFUNDED' ? 'badge-navy' : 'badge-amber'}>{r.paymentStatus}</span></td>
+                    <td className="px-4 py-3"><span className="badge-navy">{r.status}</span></td>
+                    <td className="px-4 py-3 text-right">
+                      <a href={`/api/receipts/${encodeURIComponent(r.regNumber)}/pdf`} className="text-xs font-bold text-gold-700 hover:underline inline-flex items-center gap-1"><Download className="h-3.5 w-3.5" /> PDF</a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

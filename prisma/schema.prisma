@@ -314,20 +314,44 @@ model Registration {
   couponCode      String?
   status          String    @default("PENDING_PAYMENT") // PENDING_PAYMENT | PENDING_APPROVAL | APPROVED | HOLD | REJECTED | CANCELLED
   paymentStatus   String    @default("UNPAID") // UNPAID | PAID | FAILED | REFUNDED
-  remarks         String?
-  approvedAt      DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  remarks                    String?
+  approvedAt                 DateTime?
+  // School ID Card & School-Based Verification Workflow (additive, zero data loss)
+  schoolIdCardData           String?
+  schoolIdCardFileName       String?
+  schoolIdCardMimeType       String?
+  schoolIdCardSizeBytes      Int?
+  schoolIdCardUploadedAt     DateTime?
+  schoolVerificationStatus   String    @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING_SCHOOL_VERIFICATION | CORRECTION_REQUIRED | RESUBMITTED | APPROVED | REJECTED
+  applicationStatus          String    @default("DRAFT") // DRAFT | SUBMITTED | PENDING_SCHOOL_VERIFICATION | CORRECTION_REQUIRED | RESUBMITTED | APPROVED_ACTIVE | REJECTED_BY_SCHOOL | REFUND_PENDING | REFUND_INITIATED | REFUND_PROCESSING | REFUND_SUCCESSFUL | REFUND_FAILED
+  verificationDecision       String?
+  verificationRemarks        String?
+  rejectionReason            String?
+  correctionNote             String?
+  verifiedById               String?
+  verifiedByName             String?
+  verifiedByRole             String?
+  schoolVerifiedAt           DateTime?
+  verificationDueAt          DateTime?
+  schoolConfirmationAccepted Boolean   @default(false)
+  submittedAt                DateTime?
+  resubmittedAt              DateTime?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
-  payments        Payment[]
-  admitCard       AdmitCard?
-  result          Result?
-  attempts        ExamAttempt[]
+  payments                   Payment[]
+  admitCard                  AdmitCard?
+  result                     Result?
+  attempts                   ExamAttempt[]
+  verificationEvents         RegistrationVerificationEvent[]
+  refundRequests             RefundRequest[]
 
   @@unique([studentId, examinationId, academicSession])
   @@index([status])
   @@index([paymentStatus])
   @@index([schoolId])
+  @@index([schoolVerificationStatus])
+  @@index([applicationStatus])
   @@index([batchRef])
 }
 
@@ -365,8 +389,16 @@ model Payment {
   refundedAt         DateTime?
   refundAmount       Float?
   refundReason       String?
+  refundId           String?   @unique
+  refundStatus       String?   // PENDING | INITIATED | PROCESSING | SUCCESSFUL | FAILED
+  refundInitiatedAt  DateTime?
+  refundCompletedAt  DateTime?
+  refundFailureReason String?
+  refundAttempts     Int       @default(0)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+
+  refundRequest      RefundRequest?
 
   @@index([status])
   @@index([paymentMode, status])
@@ -1617,4 +1649,57 @@ model SchoolOnboardingRecord {
   @@index([recordType, archived])
   @@index([partnerStatus])
   @@index([verificationStatus])
+}
+
+model RegistrationVerificationEvent {
+  id             String       @id @default(cuid())
+  registrationId String
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  schoolId       String?
+  actorUserId    String?
+  actorName      String
+  actorRole      String       // STUDENT | SCHOOL_COORDINATOR | SUPER_ADMIN | ADMIN | SYSTEM
+  action         String       // SUBMITTED | APPROVED | REJECTED | CORRECTION_REQUESTED | RESUBMITTED | OVERRIDE_APPROVE | OVERRIDE_REJECT | REFUND_INITIATED | REFUND_SUCCESS | REFUND_FAILED | ESCALATED
+  previousStatus String?
+  newStatus      String?
+  remarks        String?
+  isOverride     Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([registrationId, createdAt])
+  @@index([schoolId])
+}
+
+model RefundRequest {
+  id               String       @id @default(cuid())
+  refundRef        String       @unique
+  registrationId   String
+  registration     Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  paymentId        String       @unique // DB-level guarantee: NEVER duplicate refunds for same payment!
+  payment          Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  studentId        String
+  schoolId         String?
+  amount           Float
+  currency         String       @default("INR")
+  gateway          String       @default("SANDBOX") // RAZORPAY | SANDBOX
+  gatewayRefundId  String?
+  status           String       @default("PENDING") // PENDING | INITIATED | PROCESSING | SUCCESSFUL | FAILED
+  reason           String
+  targetSlaHours   Int          @default(48)
+  targetDueAt      DateTime
+  initiatedBy      String
+  initiatedAt      DateTime     @default(now())
+  completedAt      DateTime?
+  failureReason    String?
+  attempts         Int          @default(1)
+  lastAttemptAt    DateTime     @default(now())
+  reconciledById   String?
+  reconciledByName String?
+  reconciledNote   String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([status])
+  @@index([registrationId])
+  @@index([schoolId])
 }
