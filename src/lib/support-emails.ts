@@ -99,6 +99,12 @@ export async function dispatchTicketCreatedEmails(ticketId: string) {
   const [userRes, adminRes] = await Promise.all([
     sendEmailNotification({
       to: ticket.email,
+      templateCode: 'TICKET_CREATED_USER',
+      eventType: 'TICKET_CREATED_USER',
+      userType: ticket.userCategory === 'SCHOOL' ? 'SCHOOL' : ticket.userCategory === 'STUDENT' ? 'STUDENT' : 'PUBLIC',
+      relatedEntity: 'SupportTicket',
+      relatedId: ticket.ticketNumber,
+      dedupeKey: `ticket-created-user:${ticket.id}`,
       subject: userSubject,
       message: userBody,
     }).catch((err) => ({
@@ -108,6 +114,12 @@ export async function dispatchTicketCreatedEmails(ticketId: string) {
     })),
     sendEmailNotification({
       to: SUPPORT_ADMIN_EMAIL,
+      templateCode: 'TICKET_CREATED_ADMIN',
+      eventType: 'TICKET_CREATED_ADMIN',
+      userType: 'ADMIN',
+      relatedEntity: 'SupportTicket',
+      relatedId: ticket.ticketNumber,
+      dedupeKey: `ticket-created-admin:${ticket.id}`,
       subject: adminSubject,
       message: adminBody,
     }).catch((err) => ({
@@ -137,35 +149,46 @@ export async function dispatchTicketUpdateEmail(params: {
   ticketId: string;
   eventTitle: string;
   message: string;
+  previousStatus?: string;
   newStatus?: string;
 }) {
   const ticket = await prisma.supportTicket.findUnique({ where: { id: params.ticketId } });
   if (!ticket) return null;
 
   const base = appBaseUrl();
+  const prevLabel = params.previousStatus ? (TICKET_STATUS_LABELS[params.previousStatus] || params.previousStatus) : null;
   const statusLabel = TICKET_STATUS_LABELS[params.newStatus || ticket.status] || ticket.status;
-  const subject = `Update on Support Ticket – ${ticket.ticketNumber} [${statusLabel}] | THE IMPERIAL EXPRESS`;
+  const subject = `Update on Your Support Ticket – ${ticket.ticketNumber} [${statusLabel}] | THE IMPERIAL EXPRESS`;
   const body = [
     `Dear ${ticket.name},`,
     '',
-    `There is an update regarding your support ticket (${ticket.ticketNumber}).`,
+    `There has been an update to your support request.`,
     '',
+    `Ticket ID: ${ticket.ticketNumber}`,
+    `Subject: ${ticket.subject}`,
     `Event: ${params.eventTitle}`,
+    ...(prevLabel ? [`Previous Status: ${prevLabel}`] : []),
     `Current Status: ${statusLabel}`,
     '',
-    `Message from Support Team:`,
+    `Latest Update:`,
     params.message,
     '',
-    `You can view the full conversation and reply anytime from your dashboard (My Support Tickets) or at ${base}/contact.`,
+    `You can log in to your portal (My Support Tickets) to view the complete conversation and track your ticket, or visit ${base}/contact.`,
     '',
-    `If your issue requires further assistance, simply reply to your ticket or contact ${SUPPORT_ADMIN_EMAIL} / ${SUPPORT_PHONE}.`,
+    `If you need further assistance, reply to your ticket or contact ${SUPPORT_ADMIN_EMAIL} / ${SUPPORT_PHONE}.`,
     '',
-    `Warm regards,`,
+    `Regards,`,
     `THE IMPERIAL EXPRESS Support Team`,
   ].join('\n');
 
+  const isResolved = (params.newStatus || ticket.status) === 'RESOLVED';
   return sendEmailNotification({
     to: ticket.email,
+    templateCode: isResolved ? 'TICKET_RESOLVED' : 'TICKET_STATUS_UPDATED',
+    eventType: isResolved ? 'TICKET_RESOLVED' : 'TICKET_STATUS_UPDATED',
+    userType: ticket.userCategory === 'SCHOOL' ? 'SCHOOL' : ticket.userCategory === 'STUDENT' ? 'STUDENT' : 'PUBLIC',
+    relatedEntity: 'SupportTicket',
+    relatedId: ticket.ticketNumber,
     subject,
     message: body,
   }).catch((err) => ({

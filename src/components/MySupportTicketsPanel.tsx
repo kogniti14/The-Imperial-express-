@@ -43,6 +43,7 @@ export function MySupportTicketsPanel({
   const [success, setSuccess] = useState<string | null>(null);
   const [replyText, setReplyText] = useState<Record<string, string>>({});
   const [feedbackDraft, setFeedbackDraft] = useState<Record<string, { rating: string; comment: string }>>({});
+  const [ticketQuery, setTicketQuery] = useState('');
 
   function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -173,15 +174,30 @@ export function MySupportTicketsPanel({
       </form>
 
       <div className="space-y-4">
-        <h3 className="font-serif text-xl font-bold text-imperial-950">
-          My Support Tickets ({tickets.length})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-serif text-xl font-bold text-imperial-950">
+            My Support Tickets ({tickets.length})
+          </h3>
+          <input
+            type="text"
+            className="input py-1.5 text-xs max-w-xs"
+            placeholder="Search by Ticket ID or Subject…"
+            value={ticketQuery}
+            onChange={(e) => setTicketQuery(e.target.value)}
+          />
+        </div>
         {tickets.length === 0 ? (
           <div className="card text-sm text-imperial-500">
             No support tickets submitted yet. If you have a query, try the AI Support chat button in the bottom-right corner or submit a ticket here.
           </div>
         ) : (
-          tickets.map((t: any) => {
+          tickets
+            .filter((t: any) => {
+              if (!ticketQuery.trim()) return true;
+              const q = ticketQuery.trim().toLowerCase();
+              return [t.ticketNumber, t.subject, t.category, t.status].some((v) => String(v || '').toLowerCase().includes(q));
+            })
+            .map((t: any) => {
             const sla = getTicketSlaInfo(t);
             const fb = feedbackDraft[t.id] || { rating: '', comment: '' };
             const isResolved = t.status === 'RESOLVED' || t.status === 'CLOSED';

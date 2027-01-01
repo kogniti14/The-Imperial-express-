@@ -93,7 +93,8 @@ export function generateVerificationCode(): string {
 }
 
 export function generateTicketNumber(): string {
-  return `TKT-${new Date().getFullYear().toString().slice(-2)}${randomToken(6)}`;
+  const yr = new Date().getFullYear();
+  return `IE-TKT-${yr}-${randomToken(6)}`;
 }
 
 export function sanitizeCsvCell(value: unknown): string {

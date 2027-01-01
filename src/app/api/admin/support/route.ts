@@ -263,11 +263,12 @@ export async function POST(req: Request) {
           note: d.message ? sanitizeTextInput(d.message, 400) : `Status updated to ${d.status}.`,
         },
       });
-      if (['RESOLVED', 'AWAITING_USER_RESPONSE', 'IN_PROGRESS', 'CLOSED', 'REOPENED'].includes(d.status)) {
+      if (d.status !== ticket.status && ['ASSIGNED', 'UNDER_REVIEW', 'AWAITING_USER_RESPONSE', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', 'REOPENED'].includes(d.status)) {
         await dispatchTicketUpdateEmail({
           ticketId: ticket.id,
           eventTitle: 'Ticket Status Updated',
           message: d.message || `Your ticket status has been updated to ${d.status.replace(/_/g, ' ')}.`,
+          previousStatus: ticket.status,
           newStatus: d.status,
         });
       }
@@ -284,12 +285,13 @@ export async function POST(req: Request) {
     }
 
     if (d.action === 'assign') {
+      const nextStatus = ticket.status === 'OPEN' ? 'ASSIGNED' : ticket.status;
       await prisma.supportTicket.update({
         where: { id: ticket.id },
         data: {
           assignedToId: d.assignedToId || null,
           assignedToName: d.assignedToName || null,
-          status: ticket.status === 'OPEN' ? 'ASSIGNED' : ticket.status,
+          status: nextStatus,
         },
       });
       await prisma.supportTicketHistory.create({
@@ -303,6 +305,15 @@ export async function POST(req: Request) {
           actorRole: session.role,
         },
       });
+      if (d.assignedToName && nextStatus !== ticket.status) {
+        await dispatchTicketUpdateEmail({
+          ticketId: ticket.id,
+          eventTitle: 'Ticket Assigned to Support Team',
+          message: `Your support ticket has been assigned to our support team for review.`,
+          previousStatus: ticket.status,
+          newStatus: nextStatus,
+        });
+      }
       await writeAuditLog({
         userId: session.userId,
         action: 'SUPPORT_TICKET_ASSIGN',

@@ -74,7 +74,13 @@ export async function dispatchContactEnquiryEmails(enquiryId: string) {
   const [adminRes, visitorRes] = await Promise.all([
     sendEmailNotification({
       to: CONTACT_ADMIN_EMAIL,
-      subject: adminSubject,
+      templateCode: 'CONTACT_ADMIN',
+      eventType: 'CONTACT_ADMIN',
+      userType: 'ADMIN',
+      relatedEntity: 'ContactEnquiry',
+      relatedId: ref,
+      dedupeKey: `contact-admin:${eq.id}`,
+      subject: `New Contact Enquiry Received – ${ref} | THE IMPERIAL EXPRESS`,
       message: adminBody,
     }).catch((err) => ({
       delivered: false,
@@ -83,7 +89,13 @@ export async function dispatchContactEnquiryEmails(enquiryId: string) {
     })),
     sendEmailNotification({
       to: eq.email,
-      subject: visitorSubject,
+      templateCode: 'CONTACT_USER',
+      eventType: 'CONTACT_USER',
+      userType: 'PUBLIC',
+      relatedEntity: 'ContactEnquiry',
+      relatedId: ref,
+      dedupeKey: `contact-user:${eq.id}`,
+      subject: `Your Enquiry Has Been Successfully Registered – ${ref} | THE IMPERIAL EXPRESS`,
       message: visitorBody,
     }).catch((err) => ({
       delivered: false,

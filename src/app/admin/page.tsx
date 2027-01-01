@@ -37,6 +37,7 @@ import { AdminUniversalManager } from '@/components/admin/AdminUniversalManager'
 import { AdminPartnersPanel } from '@/components/admin/AdminPartnersPanel';
 import { AdminProfileAccessPanel } from '@/components/admin/AdminProfileAccessPanel';
 import { AdminQrVerifyPanel } from '@/components/admin/AdminQrVerifyPanel';
+import { AdminNotificationsPanel } from '@/components/admin/AdminNotificationsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -897,11 +898,8 @@ export default function AdminDashboardPage() {
         <AdminSupportPanel notify={notify} />
       )}
 
-      {tab === 'notifications' && isTabReady && (
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="card space-y-3"><h3 className="font-serif text-xl font-bold">Templates</h3>{(entityData?.templates || []).map((nt: any) => <div key={nt.id} className="rounded-lg bg-ivory-100 p-3 text-xs"><div className="flex justify-between"><b>{nt.code}</b><span className="badge-navy">{nt.channel}</span></div><div className="text-imperial-600 mt-1">{nt.subject || nt.name}</div></div>)}</div>
-          <div className="card space-y-3"><h3 className="font-serif text-xl font-bold">Recent Dispatch Logs</h3>{(entityData?.logs || []).map((lg: any) => <div key={lg.id} className="rounded-lg border border-ivory-200 p-3 text-xs"><div className="flex justify-between"><b>{lg.recipient}</b><span className={lg.status === 'SENT' ? 'badge-emerald' : 'badge-amber'}>{lg.status}</span></div><div className="text-imperial-500 mt-0.5">{lg.channel} • {lg.subject || lg.message.slice(0, 50)}</div></div>)}</div>
-        </div>
+      {tab === 'notifications' && (
+        <AdminNotificationsPanel notify={notify} />
       )}
 
       {tab === 'users' && isTabReady && (

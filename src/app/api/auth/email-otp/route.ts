@@ -116,8 +116,14 @@ export async function POST(req: Request) {
 
         const mailRes = await sendEmailNotification({
           to: user.email,
-          subject: 'Your Login Verification OTP | THE IMPERIAL EXPRESS',
-          message: `Dear ${user.name},\n\nYour One-Time Password (OTP) to sign in to THE IMPERIAL EXPRESS is:\n\n${otp}\n\nThis OTP is valid for ${otpExpiryMinutes} minutes and can be used only once.\nIf you did not request to sign in, please ignore this email.`,
+          templateCode: 'EMAIL_OTP',
+          eventType: 'EMAIL_OTP',
+          userType: user.role === 'SCHOOL_COORDINATOR' ? 'SCHOOL' : user.role === 'STUDENT' ? 'STUDENT' : 'ADMIN',
+          relatedEntity: 'OtpChallenge',
+          relatedId: challenge.id,
+          redactMessageForLog: true,
+          subject: 'Your Login Verification Code – THE IMPERIAL EXPRESS',
+          message: `Dear ${user.name},\n\nYour One-Time Password (OTP) to sign in to THE IMPERIAL EXPRESS is:\n\n${otp}\n\nThis OTP is valid for ${otpExpiryMinutes} minutes and can be used only once.\nFor your security, never share this code with anyone.\nIf you did not request to sign in, please ignore this email.`,
         });
 
         // Store ONLY salted SHA-256 hash — NEVER plaintext OTP!

@@ -5,8 +5,10 @@ import { requireAuth } from '@/lib/auth';
 import {
   ALLOWED_ATTACHMENT_TYPES,
   MAX_TICKET_ATTACHMENT_BYTES,
+  SUPPORT_ADMIN_EMAIL,
   sanitizeTextInput,
 } from '@/lib/support-constants';
+import { sendEmailNotification } from '@/lib/notifications';
 
 const patchSchema = z.object({
   action: z.enum(['reply', 'reopen', 'confirm_resolved', 'feedback', 'attach']),
@@ -164,6 +166,15 @@ export async function PATCH(
         note: sanitizeTextInput(parsed.data.message || 'Ticket reopened by user.', 400),
       },
     });
+    await sendEmailNotification({
+      to: SUPPORT_ADMIN_EMAIL,
+      eventType: 'TICKET_REOPENED_ADMIN',
+      userType: 'ADMIN',
+      relatedEntity: 'SupportTicket',
+      relatedId: ticket.ticketNumber,
+      subject: `Support Ticket Reopened – ${ticket.ticketNumber} | THE IMPERIAL EXPRESS`,
+      message: `Ticket ${ticket.ticketNumber} (${ticket.subject}) has been reopened by ${session.name} (${session.email}).\n\nReason: ${sanitizeTextInput(parsed.data.message || 'User requested further assistance.', 400)}`,
+    }).catch(() => {});
     return NextResponse.json({ success: true });
   }
 

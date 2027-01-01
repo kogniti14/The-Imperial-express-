@@ -926,17 +926,33 @@ model NotificationTemplate {
 }
 
 model NotificationLog {
-  id           String   @id @default(cuid())
-  channel      String
-  recipient    String
-  templateCode String?
-  subject      String?
-  message      String
-  status       String
-  error        String?
-  createdAt    DateTime @default(now())
+  id                String    @id @default(cuid())
+  channel           String
+  recipient         String
+  userType          String?   // STUDENT | SCHOOL | ADMIN | PUBLIC
+  templateCode      String?
+  eventType         String?   // STUDENT_ACCOUNT_CREATED | EMAIL_OTP | TICKET_CREATED_USER | etc.
+  relatedEntity     String?   // SupportTicket | ContactEnquiry | StudentProfile | School | Announcement
+  relatedId         String?   // Ticket ID, Enquiry ID, Student UID, School Code
+  subject           String?
+  message           String
+  provider          String?   // RESEND | SMTP | MSG91 | TWILIO | NONE
+  providerMessageId String?
+  dedupeKey         String?
+  retryCount        Int       @default(0)
+  status            String    // ACCEPTED_BY_PROVIDER | DELIVERED | OPENED | FAILED | BOUNCED | SUPPRESSED | LOGGED_NOT_CONFIGURED
+  acceptedAt        DateTime?
+  deliveredAt       DateTime?
+  openedAt          DateTime?
+  bouncedAt         DateTime?
+  lastRetryAt       DateTime?
+  error             String?
+  createdAt         DateTime  @default(now())
 
   @@index([channel, status])
+  @@index([providerMessageId])
+  @@index([dedupeKey])
+  @@index([relatedId])
 }
 
 model SystemSetting {
