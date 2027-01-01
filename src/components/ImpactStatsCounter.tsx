@@ -137,7 +137,7 @@ export function ImpactStatsCounter({
         >
           {metrics.map((m) => (
             <div key={m.key} className="px-6 py-5 sm:py-2 flex flex-col items-center justify-center gap-1.5">
-              <div className="font-serif text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-gold-300">
+              <div className="font-sans lining-nums tabular-nums text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-gold-300">
                 <AnimatedNumber target={m.displayValue} showPlus={m.showPlus} start={visible} />
               </div>
               <div className="text-xs sm:text-sm font-medium uppercase tracking-[0.18em] text-imperial-200">

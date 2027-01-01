@@ -82,7 +82,7 @@ export function HeroAnimatedStats({ stats }: { stats: HeroStatItem[] }) {
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-imperial-800/80">
       {stats.map((stat) => (
         <div key={stat.label}>
-          <div className="font-serif text-2xl sm:text-3xl font-bold text-gold-300 whitespace-nowrap">
+          <div className="font-sans lining-nums tabular-nums text-2xl sm:text-3xl font-bold tracking-tight text-gold-300 whitespace-nowrap">
             <AnimatedStatValue target={stat.target} suffix={stat.suffix} />
           </div>
           <div className="text-xs font-medium text-imperial-300 mt-0.5">{stat.label}</div>
