@@ -375,7 +375,7 @@ export function StudentProfileCompletionView() {
                           onClick={() => {
                             setSt({
                               ...st,
-                              schoolId: s.id,
+                              schoolId: s.canLinkStudent === false ? '' : s.id,
                               schoolName: s.schoolName,
                               board: s.schoolBoard || st.board,
                               city: st.city || s.city || '',
@@ -386,7 +386,9 @@ export function StudentProfileCompletionView() {
                           className="w-full text-left px-3 py-2 hover:bg-ivory-100"
                         >
                           <div className="font-semibold">{s.schoolName}</div>
-                          <div className="text-[10px] text-imperial-500">{s.schoolCode} &bull; {s.city}, {s.state}</div>
+                          <div className="text-[10px] text-imperial-500">
+                            {[s.schoolCode || s.schoolId, s.city, s.state].filter(Boolean).join(' • ')}
+                          </div>
                         </button>
                       ))}
                     </div>

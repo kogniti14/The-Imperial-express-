@@ -112,7 +112,7 @@ function StudentRegisterInner() {
 
   const [couponState, setCouponState] = useState<{ valid?: boolean; code?: string; discountAmount: number; message?: string } | null>(null);
   const [schoolQuery, setSchoolQuery] = useState('');
-  const [schoolResults, setSchoolResults] = useState<Array<{ id: string; schoolCode: string; schoolName: string; schoolBoard: string; schoolAddress: string; city: string; district: string; state: string; pinCode: string }>>([]);
+  const [schoolResults, setSchoolResults] = useState<Array<{ id: string; schoolId?: string; schoolCode: string; schoolName: string; schoolBoard: string; schoolAddress: string; city: string; district: string; state: string; pinCode: string; source?: string; canLinkStudent?: boolean }>>([]);
   const [searchingSchools, setSearchingSchools] = useState(false);
   const [showSchoolDropdown, setShowSchoolDropdown] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
@@ -557,10 +557,10 @@ function StudentRegisterInner() {
                   {showSchoolDropdown && (
                     <div className="absolute left-4 right-4 z-20 mt-1 max-h-60 overflow-y-auto rounded-xl border border-ivory-300 bg-white shadow-imperial-lg divide-y divide-ivory-200">
                       {searchingSchools ? (
-                        <div className="px-4 py-3 text-xs text-imperial-500">Searching approved schools…</div>
+                        <div className="px-4 py-3 text-xs text-imperial-500">Searching school database…</div>
                       ) : schoolResults.length === 0 ? (
                         <div className="px-4 py-3 text-xs text-imperial-500">
-                          No approved school matched. You can enter your school details manually below.
+                          No matching school found. You can enter your school details manually below.
                         </div>
                       ) : (
                         schoolResults.map((sch) => (
@@ -570,8 +570,8 @@ function StudentRegisterInner() {
                             onMouseDown={() => {
                               setForm((f) => ({
                                 ...f,
-                                schoolId: sch.id,
-                                schoolCode: sch.schoolCode,
+                                schoolId: sch.canLinkStudent === false ? '' : sch.id,
+                                schoolCode: sch.schoolCode || sch.schoolId || '',
                                 schoolName: sch.schoolName,
                                 board: sch.schoolBoard || f.board,
                                 schoolAddress: sch.schoolAddress || f.schoolAddress,
@@ -580,7 +580,7 @@ function StudentRegisterInner() {
                                 state: sch.state || f.state,
                                 pinCode: sch.pinCode || f.pinCode,
                               }));
-                              setSchoolQuery(`${sch.schoolName} (${sch.schoolCode})`);
+                              setSchoolQuery(`${sch.schoolName} (${sch.schoolCode || sch.schoolId})`);
                               setShowSchoolDropdown(false);
                             }}
                             className="w-full px-4 py-3 text-left hover:bg-gold-50/70 transition flex items-center justify-between gap-3"
@@ -588,10 +588,10 @@ function StudentRegisterInner() {
                             <div>
                               <div className="text-sm font-bold text-imperial-950">{sch.schoolName}</div>
                               <div className="text-xs text-imperial-500">
-                                {sch.city}, {sch.state} • {sch.schoolBoard}
+                                {[sch.city, sch.district, sch.state, sch.schoolBoard].filter(Boolean).join(', ') || 'Select to populate School ID'}
                               </div>
                             </div>
-                            <span className="badge-gold font-mono shrink-0">{sch.schoolCode}</span>
+                            <span className="badge-gold font-mono shrink-0">{sch.schoolCode || sch.schoolId}</span>
                           </button>
                         ))
                       )}
