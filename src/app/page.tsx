@@ -563,40 +563,6 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 13. PARTNER SCHOOLS */}
-      <section className="py-14 bg-white border-y border-ivory-300">
-        <div className="container-page">
-          <div className="text-center max-w-xl mx-auto mb-8">
-            <div className="text-xs font-bold uppercase tracking-[0.2em] text-gold-700 mb-1.5">Academic Network</div>
-            <h2 className="font-serif text-3xl font-bold text-imperial-950">{siteConfig.sec_schools_title}</h2>
-          </div>
-          <div className="marquee-container relative overflow-hidden">
-            <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-white to-transparent" />
-            <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-white to-transparent" />
-            <div className="marquee-track-slow py-1">
-              {(() => {
-                const schoolSet = schools.length < 4 ? [...schools, ...schools] : schools;
-                return [...schoolSet, ...schoolSet];
-              })().map((s, idx) => (
-                <div
-                  key={`${s.id}-${idx}`}
-                  className="w-[310px] sm:w-[340px] shrink-0 mr-4 rounded-xl border border-ivory-300 bg-ivory-100/70 p-4 flex items-center gap-3.5 hover:border-gold-400 hover:bg-white transition"
-                >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-imperial-900 text-gold-300">
-                    <Building2 className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm text-imperial-950 truncate">{s.schoolName}</div>
-                    <div className="text-xs text-imperial-500 truncate">{s.city}, {s.state} • {s.schoolBoard}</div>
-                  </div>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 ml-auto" />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* 13B. OUR INDUSTRY PARTNERS & COLLABORATORS (DYNAMIC — SUPER ADMIN CONTROLLED) */}
       <PartnersMarquee
         partners={industryPartners.map((p) => ({
