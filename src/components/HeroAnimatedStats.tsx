@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 
 export interface HeroStatItem {
   label: string;
@@ -8,48 +8,71 @@ export interface HeroStatItem {
   suffix: string;
 }
 
+const indianFmt = new Intl.NumberFormat('en-IN');
+
 function formatIndian(n: number): string {
-  return new Intl.NumberFormat('en-IN').format(Math.max(0, Math.round(n)));
+  return indianFmt.format(Math.max(0, Math.round(n)));
 }
 
+/**
+ * Ultra-smooth 60/120fps count-up animation updating DOM textContent directly
+ * via requestAnimationFrame (zero per-frame React re-renders!).
+ */
 function AnimatedStatValue({ target, suffix }: { target: number; suffix: string }) {
-  const [val, setVal] = useState(0);
+  const spanRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
-      setVal(target);
-      return;
-    }
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const el = spanRef.current;
+    if (!el) return;
+
+    const finalText = `${formatIndian(target)}${suffix}`;
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     if (reduced || target <= 0) {
-      setVal(target);
+      el.textContent = finalText;
       return;
     }
 
-    const durationMs = 2400; // Smooth 2.4s cubic ease-out from 0
-    const startTime = performance.now();
+    const durationMs = 3000; // Silky 3-second glide
+    const startDelayMs = 150; // Brief settle after hydration so first frame is never dropped
     let rafId = 0;
+    let startTime = 0;
+    let lastRendered = -1;
 
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - startTime) / durationMs);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setVal(Math.round(target * eased));
-      if (t < 1) {
-        rafId = requestAnimationFrame(tick);
-      } else {
-        setVal(target);
-      }
+    el.textContent = `0${suffix}`;
+
+    const timer = window.setTimeout(() => {
+      startTime = performance.now();
+
+      const tick = (now: number) => {
+        const rawT = Math.min(1, Math.max(0, (now - startTime) / durationMs));
+        // Smooth ease-out-quart: glides evenly without shooting up or crawling abruptly
+        const eased = 1 - Math.pow(1 - rawT, 4);
+        const current = Math.round(target * eased);
+
+        if (current !== lastRendered) {
+          lastRendered = current;
+          el.textContent = `${formatIndian(current)}${suffix}`;
+        }
+
+        if (rawT < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          el.textContent = finalText;
+        }
+      };
+
+      rafId = requestAnimationFrame(tick);
+    }, startDelayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (rafId) cancelAnimationFrame(rafId);
     };
-
-    setVal(0);
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [target]);
+  }, [target, suffix]);
 
   return (
-    <span className="tabular-nums">
-      {formatIndian(val)}
-      {suffix}
+    <span ref={spanRef} className="tabular-nums inline-block">
+      0{suffix}
     </span>
   );
 }
