@@ -13,6 +13,7 @@ import { formatCurrency, formatDate, safeJsonParse } from '@/lib/utils';
 import { getSiteConfig } from '@/lib/site-config';
 import { AdSenseSlot } from '@/components/AdSenseSlot';
 import { PartnersMarquee } from '@/components/PartnersMarquee';
+import { HeroAnimatedStats, type HeroStatItem } from '@/components/HeroAnimatedStats';
 import { OFFICIAL_FAQS, HOMEPAGE_FEATURED_FAQ_IDS, getFaqPlainText } from '@/lib/official-faqs';
 
 export const dynamic = 'force-dynamic';
@@ -109,20 +110,34 @@ export default async function HomePage() {
               </Link>
             </div>
 
-            {/* Hero Metrics Strip (live DB counts by default; Super Admin can update via Website CMS) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-imperial-800/80">
-              {[
-                { label: siteConfig.hero_stat_1_label || 'Active Olympiads', value: siteConfig.hero_stat_1_value || String(exams.length) },
-                { label: siteConfig.hero_stat_2_label || 'Partner Schools', value: siteConfig.hero_stat_2_value || String(schoolCount) },
-                { label: siteConfig.hero_stat_3_label || 'Enrolled Scholars', value: siteConfig.hero_stat_3_value || String(studentCount) },
-                { label: siteConfig.hero_stat_4_label || 'Verified Certificates', value: siteConfig.hero_stat_4_value || String(certCount) },
-              ].map((stat) => (
-                <div key={stat.label}>
-                  <div className="font-serif text-3xl font-bold text-gold-300">{stat.value}</div>
-                  <div className="text-xs font-medium text-imperial-300 mt-0.5">{stat.label}</div>
-                </div>
-              ))}
-            </div>
+            {/* Hero Metrics Strip — animates smoothly from 0 on every visit */}
+            <HeroAnimatedStats
+              stats={(() => {
+                const parseStat = (raw: string | undefined, fallbackTarget: number, fallbackSuffix: string) => {
+                  const s = String(raw || '').trim();
+                  if (!s) return { target: fallbackTarget, suffix: fallbackSuffix };
+                  const hasPlus = s.includes('+');
+                  const lower = s.toLowerCase();
+                  if (lower.includes('lakh')) {
+                    const num = parseFloat(lower.replace(/[^0-9.]/g, '')) || 1;
+                    return { target: Math.round(num * 100000), suffix: hasPlus ? '+' : '' };
+                  }
+                  const digits = Number(s.replace(/[^0-9]/g, ''));
+                  if (!Number.isFinite(digits) || digits <= 0) return { target: fallbackTarget, suffix: fallbackSuffix };
+                  return { target: digits, suffix: hasPlus ? '+' : '' };
+                };
+                const s1 = parseStat(siteConfig.hero_stat_1_value, exams.length, '');
+                const s2 = parseStat(siteConfig.hero_stat_2_value, 500, '+');
+                const s3 = parseStat(siteConfig.hero_stat_3_value, 100000, '+');
+                const s4 = parseStat(siteConfig.hero_stat_4_value, 100000, '+');
+                return [
+                  { label: siteConfig.hero_stat_1_label || 'Active Olympiads', ...s1 },
+                  { label: siteConfig.hero_stat_2_label || 'Partner Schools', ...s2 },
+                  { label: siteConfig.hero_stat_3_label || 'Enrolled Scholars', ...s3 },
+                  { label: siteConfig.hero_stat_4_label || 'Verified Certificates', ...s4 },
+                ] as HeroStatItem[];
+              })()}
+            />
           </div>
 
           {/* Right Prestige Emblem Panel */}
