@@ -323,6 +323,11 @@ model Registration {
   academicSession String    @default("2026-27")
   mode            String    @default("INDIVIDUAL") // INDIVIDUAL | SCHOOL_BULK
   batchRef        String?
+  registrationSource String @default("STUDENT_PORTAL") // STUDENT_PORTAL | SCHOOL_PORTAL | SUPER_ADMIN_PORTAL
+  initiatedByUserId  String?
+  initiatedByName    String?
+  initiatedByRole    String?
+  isResumedDraft     Boolean @default(false)
   baseFee         Float
   discountAmount  Float     @default(0)
   finalFee        Float
@@ -368,6 +373,8 @@ model Registration {
   @@index([schoolVerificationStatus])
   @@index([applicationStatus])
   @@index([batchRef])
+  @@index([registrationSource])
+  @@index([initiatedByUserId])
 }
 
 model Payment {

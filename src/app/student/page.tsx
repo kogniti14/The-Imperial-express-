@@ -289,7 +289,14 @@ export default function StudentDashboardPage() {
                   <div key={r.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="font-bold text-sm text-imperial-950">{r.examination.title}</div>
-                      <div className="text-xs text-imperial-500">Reg: {r.regNumber} • Exam Date: {formatDate(r.examination.examDate)}</div>
+                      <div className="text-xs text-imperial-500">
+                        Reg: {r.regNumber} • Exam Date: {formatDate(r.examination.examDate)}
+                        {r.registrationSource === 'SCHOOL_PORTAL' && (
+                          <span className="ml-2 inline-flex rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 text-[10px] font-bold">
+                            Submitted by School
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className={r.paymentStatus === 'PAID' ? 'badge-emerald' : 'badge-amber'}>{r.paymentStatus}</span>
@@ -455,7 +462,14 @@ export default function StudentDashboardPage() {
                 {student.registrations.map((r: any) => (
                   <tr key={r.id}>
                     <td className="px-4 py-3 font-mono font-bold text-xs">{r.regNumber}</td>
-                    <td className="px-4 py-3 font-semibold">{r.examination.title}</td>
+                    <td className="px-4 py-3 font-semibold">
+                      {r.examination.title}
+                      {r.registrationSource === 'SCHOOL_PORTAL' && (
+                        <div className="text-[10px] font-bold text-amber-800 mt-0.5">
+                          Registered by School{r.initiatedByName ? ` (${r.initiatedByName})` : ''}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3">{formatCurrency(r.finalFee)}</td>
                     <td className="px-4 py-3"><span className={r.paymentStatus === 'PAID' ? 'badge-emerald' : r.paymentStatus === 'REFUNDED' ? 'badge-navy' : 'badge-amber'}>{r.paymentStatus}</span></td>
                     <td className="px-4 py-3"><span className="badge-navy">{r.status}</span></td>

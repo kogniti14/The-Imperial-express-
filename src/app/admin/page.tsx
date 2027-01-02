@@ -44,6 +44,7 @@ import { AdminVerificationsPanel } from '@/components/admin/AdminVerificationsPa
 import { AdminPracticePanel } from '@/components/admin/AdminPracticePanel';
 import { AdminStudentEditRequestsPanel } from '@/components/admin/AdminStudentEditRequestsPanel';
 import { AdminIdentityVerificationPanel } from '@/components/admin/AdminIdentityVerificationPanel';
+import { AdminRegistrationsPanel } from '@/components/admin/AdminRegistrationsPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -125,7 +126,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control' || t === 'partners' || t === 'profile-access' || t === 'qr-verify' || t === 'student-verifications') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control' || t === 'partners' || t === 'profile-access' || t === 'qr-verify' || t === 'student-verifications' || t === 'registrations') {
         setEntityTab(t);
         return;
       }
@@ -777,29 +778,9 @@ export default function AdminDashboardPage() {
         })()
       )}
 
-      {/* REGISTRATIONS APPROVAL / HOLD / REJECT */}
-      {tab === 'registrations' && isTabReady && (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-imperial-950 text-ivory-50 text-xs uppercase"><tr><th className="px-4 py-3">Reg. No.</th><th className="px-4 py-3">Student</th><th className="px-4 py-3">Examination</th><th className="px-4 py-3">Payment</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Workflow</th></tr></thead>
-            <tbody className="divide-y divide-ivory-200">
-              {(entityData?.items || []).map((r: any) => (
-                <tr key={r.id}>
-                  <td className="px-4 py-3 font-mono text-xs">{r.regNumber}</td>
-                  <td className="px-4 py-3 text-xs"><b>{r.student?.fullName}</b><br />{r.student?.schoolName}</td>
-                  <td className="px-4 py-3 text-xs">{r.examination?.shortTitle}</td>
-                  <td className="px-4 py-3"><span className={r.paymentStatus === 'PAID' ? 'badge-emerald' : 'badge-amber'}>{r.paymentStatus}</span></td>
-                  <td className="px-4 py-3"><span className="badge-navy">{r.status}</span></td>
-                  <td className="px-4 py-3 text-right space-x-2 text-xs font-bold">
-                    <button onClick={async () => { await adminCall({ entity: 'registrations', action: 'status', id: r.id, data: { status: 'APPROVED' } }); notify('Approved'); loadTab('registrations'); }} className="text-emerald-700 hover:underline">Approve</button>
-                    <button onClick={async () => { await adminCall({ entity: 'registrations', action: 'status', id: r.id, data: { status: 'HOLD' } }); notify('Put on hold'); loadTab('registrations'); }} className="text-amber-700 hover:underline">Hold</button>
-                    <button onClick={async () => { await adminCall({ entity: 'registrations', action: 'status', id: r.id, data: { status: 'REJECTED' } }); notify('Rejected'); loadTab('registrations'); }} className="text-rose-700 hover:underline">Reject</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {/* REGISTRATIONS APPROVAL / SOURCE TRACKING / AUDIT HISTORY */}
+      {tab === 'registrations' && (
+        <AdminRegistrationsPanel notify={notify} />
       )}
 
       {/* PAYMENTS & REFUNDS */}

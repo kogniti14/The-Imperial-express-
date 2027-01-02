@@ -22,6 +22,7 @@ import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 import { PassportPhotoUploader } from '@/components/PassportPhotoUploader';
 import { PolicyAcceptanceCheckbox } from '@/components/PolicyAcceptanceCheckbox';
 import { OnlinePaymentComingSoon } from '@/components/OnlinePaymentComingSoon';
+import { SchoolExistingStudentExamRegPanel } from '@/components/school/SchoolExistingStudentExamRegPanel';
 import { GUARDIAN_CONSENT_TEXT, POLICY_VALIDATION_ERROR, GUARDIAN_CONSENT_ERROR } from '@/lib/policy-constants';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -31,7 +32,7 @@ import {
   useRowSelection,
 } from '@/components/ui/UniversalBulkSelection';
 
-type PanelMode = 'list' | 'single' | 'bulk';
+type PanelMode = 'list' | 'single' | 'bulk' | 'exam-reg';
 
 const EMPTY_SINGLE = {
   fullName: '',
@@ -446,6 +447,13 @@ export function SchoolStudentManagementPanel({
           >
             <Upload className="h-4 w-4" /> Bulk Student Registration
           </button>
+          <button
+            type="button"
+            onClick={() => { setMode('exam-reg'); setErr(null); setMsg(null); }}
+            className={mode === 'exam-reg' ? 'btn-gold text-xs' : 'btn-outline text-xs'}
+          >
+            <ShieldCheck className="h-4 w-4" /> Examination Registration
+          </button>
           <a href="/api/school/bulk-register" className="btn-outline text-xs">
             <Download className="h-4 w-4" /> Export (.xlsx)
           </a>
@@ -461,6 +469,15 @@ export function SchoolStudentManagementPanel({
         </div>
       )}
 
+      {mode === 'exam-reg' && (
+        <SchoolExistingStudentExamRegPanel
+          onChanged={() => {
+            load();
+            onChanged?.();
+          }}
+        />
+      )}
+
       {msg && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 shrink-0" /> <span>{msg}</span>
@@ -473,6 +490,7 @@ export function SchoolStudentManagementPanel({
       )}
 
       {/* KPI Strip (Clickable Filters) */}
+      {mode !== 'exam-reg' && (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
         {[
           { label: 'Total Registered', val: summary.total, cls: 'text-imperial-950', sf: '' },
@@ -497,6 +515,7 @@ export function SchoolStudentManagementPanel({
           );
         })}
       </div>
+      )}
 
       {/* MODE: SINGLE STUDENT REGISTRATION */}
       {mode === 'single' && (

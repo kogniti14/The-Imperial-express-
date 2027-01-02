@@ -17,6 +17,7 @@ import { SchoolVerificationPanel } from '@/components/school/SchoolVerificationP
 import { SchoolPracticePerformancePanel } from '@/components/school/SchoolPracticePerformancePanel';
 import { SchoolEditRequestsPanel } from '@/components/school/SchoolEditRequestsPanel';
 import { SchoolIdentityVerificationPanel } from '@/components/school/SchoolIdentityVerificationPanel';
+import { SchoolExistingStudentExamRegPanel } from '@/components/school/SchoolExistingStudentExamRegPanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -148,6 +149,7 @@ export default function SchoolDashboardPage() {
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'profile', label: 'School Profile', icon: Building2 },
     { id: 'students', label: 'Student Management', icon: Users },
+    { id: 'exam-reg-existing', label: 'Exam Reg (Existing)', icon: ClipboardList },
     { id: 'identity-verifications', label: 'Student Identity Verify', icon: CheckCircle2 },
     { id: 'verifications', label: 'Verification Requests', icon: CheckCircle2 },
     { id: 'practice-performance', label: 'PYQ & Practice Performance', icon: Trophy },
@@ -242,6 +244,10 @@ export default function SchoolDashboardPage() {
           onChanged={load}
           onSettlePayment={settleBatchPayment}
         />
+      )}
+
+      {tab === 'exam-reg-existing' && (
+        <SchoolExistingStudentExamRegPanel onChanged={load} />
       )}
 
       {tab === 'identity-verifications' && (
