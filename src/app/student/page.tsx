@@ -17,6 +17,8 @@ import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 import { StudentVerificationTracker } from '@/components/student/StudentVerificationTracker';
 import { StudentPracticePanel } from '@/components/student/StudentPracticePanel';
 import { StudentEditRequestPanel } from '@/components/student/StudentEditRequestPanel';
+import { StudentVerificationBadge } from '@/components/StudentVerificationBadge';
+import { IDENTITY_VERIFICATION_STATUS_META, normalizeIdentityStatus } from '@/lib/identity-verification-constants';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 export default function StudentDashboardPage() {
@@ -30,6 +32,8 @@ export default function StudentDashboardPage() {
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
   const [newPhotoUri, setNewPhotoUri] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [idvReply, setIdvReply] = useState('');
+  const [sendingIdvReply, setSendingIdvReply] = useState(false);
   const [ticketForm, setTicketForm] = useState({ subject: '', category: 'GENERAL', message: '' });
 
   const load = useCallback(async () => {
@@ -153,6 +157,104 @@ export default function StudentDashboardPage() {
 
       {tab === 'overview' && (
         <div className="space-y-6">
+          {/* 3 INDEPENDENT STATUS PILLARS: Account Access, School Identity Verification, Exam Registration */}
+          {(() => {
+            const idvStatus = normalizeIdentityStatus(student.identityVerificationStatus);
+            const idvMeta = IDENTITY_VERIFICATION_STATUS_META[idvStatus];
+            const acctActive = student.user?.isActive !== false && (student.user?.dashboardAccessStatus || 'ACTIVE') === 'ACTIVE';
+            const examLabel =
+              student.registrations.length === 0
+                ? 'Not Registered'
+                : student.registrations.some((r: any) => r.status === 'APPROVED')
+                ? 'Registered'
+                : student.registrations.some((r: any) => r.paymentStatus === 'PAID')
+                ? 'Payment Successful'
+                : 'Submitted / Pending';
+            return (
+              <div className="space-y-3">
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div className="card p-4 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-imperial-500">Account Status</div>
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className={acctActive ? 'badge-emerald' : 'badge-rose'}>{acctActive ? 'Active' : 'Restricted'}</span>
+                    </div>
+                  </div>
+                  <div className="card p-4 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-imperial-500">School Verification Status</div>
+                    <div className="pt-0.5">
+                      <StudentVerificationBadge status={idvStatus} />
+                    </div>
+                  </div>
+                  <div className="card p-4 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-imperial-500">Examination Registration</div>
+                    <div className="pt-0.5">
+                      <span className="badge-navy">{examLabel}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className={idvMeta.bannerClass}>
+                  <div className="font-bold mb-1">
+                    {idvStatus === 'VERIFIED'
+                      ? 'Verified by School / Administration'
+                      : idvStatus === 'REJECTED'
+                      ? 'School Verification Rejected — Account Remains Active'
+                      : idvStatus === 'ADDITIONAL_INFO_REQUIRED'
+                      ? 'Action Requested: Additional Information Needed'
+                      : 'School Verification Pending'}
+                    {student.identityRequestCode ? ` • Ref: ${student.identityRequestCode}` : ''}
+                  </div>
+                  <p className="leading-relaxed">{idvMeta.studentHint}</p>
+                  {idvStatus === 'REJECTED' && student.identityRejectionReason && (
+                    <p className="mt-1.5 font-semibold">Reason: {student.identityRejectionReason}</p>
+                  )}
+                  {idvStatus === 'ADDITIONAL_INFO_REQUIRED' && (
+                    <div className="mt-2.5 space-y-2">
+                      {student.identityAdditionalInfoNote && (
+                        <p className="font-semibold">Requested: {student.identityAdditionalInfoNote}</p>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          className="input bg-white text-xs flex-1 min-w-[200px]"
+                          placeholder="Type clarification / response for your school or Super Admin…"
+                          value={idvReply}
+                          onChange={(e) => setIdvReply(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          disabled={sendingIdvReply || idvReply.trim().length < 5}
+                          onClick={async () => {
+                            setSendingIdvReply(true);
+                            try {
+                              const r = await fetch('/api/student/identity-verification/respond', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ message: idvReply.trim() }),
+                              });
+                              const d = await r.json();
+                              if (r.ok) {
+                                setMsg('Clarification submitted for review. Your account remains active.');
+                                setIdvReply('');
+                                load();
+                              } else {
+                                setMsg(d.error || 'Could not submit response.');
+                              }
+                            } finally {
+                              setSendingIdvReply(false);
+                            }
+                          }}
+                          className="btn-primary text-xs py-2 px-3"
+                        >
+                          {sendingIdvReply ? 'Submitting…' : 'Submit Response'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               { label: 'Active Registrations', val: student.registrations.length, icon: ClipboardList, target: 'registrations' },
@@ -226,7 +328,10 @@ export default function StudentDashboardPage() {
               />
               <div className="flex-1 min-w-[200px] space-y-1 text-xs">
                 <h2 className="font-serif text-2xl font-bold text-imperial-950">{student.fullName}</h2>
-                <div className="font-mono text-gold-700 font-bold">{student.studentUid}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-gold-700 font-bold">{student.studentUid}</span>
+                  <StudentVerificationBadge status={student.identityVerificationStatus} />
+                </div>
                 {student.school?.id && (
                   <div className="pt-1">
                     <DualBrandHeader

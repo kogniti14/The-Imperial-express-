@@ -43,6 +43,7 @@ import { AdminSchoolOnboardingPanel } from '@/components/admin/AdminSchoolOnboar
 import { AdminVerificationsPanel } from '@/components/admin/AdminVerificationsPanel';
 import { AdminPracticePanel } from '@/components/admin/AdminPracticePanel';
 import { AdminStudentEditRequestsPanel } from '@/components/admin/AdminStudentEditRequestsPanel';
+import { AdminIdentityVerificationPanel } from '@/components/admin/AdminIdentityVerificationPanel';
 import { AdminStudentPhotoModal } from '@/components/admin/AdminStudentPhotoModal';
 import { StudentPhotoAvatar } from '@/components/StudentPhotoAvatar';
 
@@ -124,7 +125,7 @@ export default function AdminDashboardPage() {
         setEntityTab('admit-cards');
         return;
       }
-      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control' || t === 'partners' || t === 'profile-access' || t === 'qr-verify') {
+      if (t === 'reports' || t === 'master' || t === 'monetization' || t === 'auth-settings' || t === 'system-control' || t === 'maintenance' || t === 'attendance' || t === 'branding' || t === 'policy-acceptances' || t === 'tickets' || t === 'payments' || t === 'enquiries' || t === 'admit-cards' || t === 'results' || t === 'certificates' || t === 'email-campaigns' || t === 'resources' || t === 'database' || t === 'daily-backups' || t === 'global-control' || t === 'partners' || t === 'profile-access' || t === 'qr-verify' || t === 'student-verifications') {
         setEntityTab(t);
         return;
       }
@@ -171,6 +172,7 @@ export default function AdminDashboardPage() {
     ...(isSuperAdmin ? [{ id: 'impact-stats', label: 'Website Statistics', icon: BarChart3 }] : []),
     ...(isSuperAdmin ? [{ id: 'school-onboarding', label: 'School Onboarding (500+)', icon: Building2 }] : []),
     ...(isSuperAdmin ? [{ id: 'verifications', label: 'Verification & Refunds', icon: ShieldCheck }] : []),
+    ...(isSuperAdmin ? [{ id: 'student-verifications', label: 'Student Verifications', icon: ShieldCheck }] : []),
     ...(isSuperAdmin ? [{ id: 'pyq-practice', label: 'PYQ & Practice Sets', icon: BookOpen }] : []),
     ...(isSuperAdmin ? [{ id: 'student-edits', label: 'Student Edit & Transfers', icon: Users }] : []),
     ...(!isSuperAdmin ? [{ id: 'examinations', label: 'Examinations', icon: BookOpen }] : []),
@@ -266,6 +268,9 @@ export default function AdminDashboardPage() {
       )}
       {tab === 'verifications' && overview?.role === 'SUPER_ADMIN' && (
         <AdminVerificationsPanel notify={notify} />
+      )}
+      {tab === 'student-verifications' && overview?.role === 'SUPER_ADMIN' && (
+        <AdminIdentityVerificationPanel notify={notify} />
       )}
       {tab === 'pyq-practice' && overview?.role === 'SUPER_ADMIN' && (
         <AdminPracticePanel notify={notify} />

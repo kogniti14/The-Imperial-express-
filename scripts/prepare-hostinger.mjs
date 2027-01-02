@@ -188,6 +188,7 @@ async function restoreFromFirebaseVaultIfEmpty(prisma) {
     await restoreTable(prisma.practiceAttempt, t.practiceAttempts, 'id', 'practiceAttempts');
     await restoreTable(prisma.practiceAnswer, t.practiceAnswers, 'id', 'practiceAnswers');
     await restoreTable(prisma.studentEditRequest, t.studentEditRequests, 'id', 'studentEditRequests');
+    await restoreTable(prisma.studentIdentityVerificationEvent, t.studentIdentityVerificationEvents, 'id', 'studentIdentityVerificationEvents');
 
     console.log(
       `[prepare-hostinger] Restored from encrypted Firebase Vault (savedAt=${snap.savedAt}): ` +
@@ -286,8 +287,9 @@ async function restoreFromSupabaseVaultIfEmpty(prisma) {
     await restoreTable(prisma.practiceAttempt, t.practiceAttempts, 'id', 'practiceAttempts');
     await restoreTable(prisma.practiceAnswer, t.practiceAnswers, 'id', 'practiceAnswers');
     await restoreTable(prisma.studentEditRequest, t.studentEditRequests, 'id', 'studentEditRequests');
+    await restoreTable(prisma.studentIdentityVerificationEvent, t.studentIdentityVerificationEvents, 'id', 'studentIdentityVerificationEvents');
 
-    console.log(`[prepare-hostinger] Restored ${usersN} users & all 52 tables from private Supabase Storage vault!`);
+    console.log(`[prepare-hostinger] Restored ${usersN} users & all 68 tables from private Supabase Storage vault!`);
     return usersN > 0;
   } catch (err) {
     console.warn('[prepare-hostinger] Supabase vault restore skipped:', err instanceof Error ? err.message : err);

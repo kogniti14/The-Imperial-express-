@@ -14,6 +14,7 @@ import {
 } from '@/lib/auth';
 import { validatePhotoDataUri } from '@/lib/student-photo';
 import { generateUniqueStudentUid } from '@/lib/student-id';
+import { ensurePendingIdentityVerificationRequest } from '@/lib/identity-verification';
 import {
   decodeBinaryDataUri,
   isValidUdiseCode,
@@ -418,6 +419,16 @@ export async function POST(req: Request) {
           profileCompletedAt: new Date(),
         },
       });
+
+      // Automatically create an independent Pending School Identity Verification Request (NEVER blocks portal!)
+      await ensurePendingIdentityVerificationRequest({
+        studentId: savedProfile.id,
+        actorUserId: dbUser.id,
+        actorName: fullName,
+        actorRole: 'STUDENT',
+        notifySchool: Boolean(validSchoolId),
+        notifyStudent: true,
+      }).catch(() => {});
 
       await prisma.policyAcceptance.create({
         data: {

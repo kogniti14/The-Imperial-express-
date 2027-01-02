@@ -170,21 +170,36 @@ model StudentProfile {
   photoUpdatedAt     DateTime?
   photoRemarks       String?
   parentConsentGiven Boolean   @default(false)
+  // Independent School-Based Identity Verification (strictly separate from Account Status & Exam Registration!)
+  identityVerificationStatus      String    @default("PENDING_VERIFICATION") // PENDING_VERIFICATION | IN_PROGRESS | ADDITIONAL_INFO_REQUIRED | VERIFIED | REJECTED | REVIEW_REQUIRED
+  identityRequestCode             String?   @unique
+  identityVerifiedById            String?
+  identityVerifiedByName          String?
+  identityVerifiedByRole          String?
+  identityVerifiedAt              DateTime?
+  identityVerificationRemarks     String?
+  identityRejectionReason         String?
+  identityAdditionalInfoNote      String?
+  identityVerificationRequestedAt DateTime?
+  identityVerificationDueAt       DateTime?
+  identityLastReminderAt          DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  registrations      Registration[]
-  admitCards         AdmitCard[]
-  attempts           ExamAttempt[]
-  results            Result[]
-  certificates       Certificate[]
-  awards             Award[]
-  attendanceRecords  AttendanceRecord[]
-  photoHistory       StudentPhotoHistory[]
+  registrations              Registration[]
+  admitCards                 AdmitCard[]
+  attempts                   ExamAttempt[]
+  results                    Result[]
+  certificates               Certificate[]
+  awards                     Award[]
+  attendanceRecords          AttendanceRecord[]
+  photoHistory               StudentPhotoHistory[]
+  identityVerificationEvents StudentIdentityVerificationEvent[]
 
   @@index([currentClass])
   @@index([schoolId])
   @@index([state, district])
+  @@index([identityVerificationStatus])
 }
 
 model AcademicSession {
@@ -1837,4 +1852,27 @@ model StudentEditRequest {
   @@index([status, requiresSuperAdmin])
   @@index([studentId])
   @@index([schoolId])
+}
+
+model StudentIdentityVerificationEvent {
+  id             String         @id @default(cuid())
+  studentId      String
+  student        StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  studentUid     String
+  schoolId       String?
+  requestCode    String?
+  actorUserId    String?
+  actorName      String
+  actorRole      String         // STUDENT | SCHOOL_COORDINATOR | SUPER_ADMIN | ADMIN | SYSTEM
+  action         String         // REQUEST_CREATED | MARKED_IN_PROGRESS | VERIFIED | REJECTED | ADDITIONAL_INFO_REQUIRED | REOPENED_REVIEW | ESCALATED | SCHOOL_CHANGED | STUDENT_INFO_SUBMITTED
+  previousStatus String?
+  newStatus      String
+  reason         String?
+  docRefs        String?        // JSON references (photo status, school ID card filename/ref)
+  isOverride     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+
+  @@index([studentId, createdAt])
+  @@index([schoolId])
+  @@index([newStatus])
 }

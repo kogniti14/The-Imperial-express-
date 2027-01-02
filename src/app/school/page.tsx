@@ -16,6 +16,7 @@ import { SchoolStudentManagementPanel } from '@/components/school/SchoolStudentM
 import { SchoolVerificationPanel } from '@/components/school/SchoolVerificationPanel';
 import { SchoolPracticePerformancePanel } from '@/components/school/SchoolPracticePerformancePanel';
 import { SchoolEditRequestsPanel } from '@/components/school/SchoolEditRequestsPanel';
+import { SchoolIdentityVerificationPanel } from '@/components/school/SchoolIdentityVerificationPanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -147,6 +148,7 @@ export default function SchoolDashboardPage() {
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'profile', label: 'School Profile', icon: Building2 },
     { id: 'students', label: 'Student Management', icon: Users },
+    { id: 'identity-verifications', label: 'Student Identity Verify', icon: CheckCircle2 },
     { id: 'verifications', label: 'Verification Requests', icon: CheckCircle2 },
     { id: 'practice-performance', label: 'PYQ & Practice Performance', icon: Trophy },
     { id: 'edit-requests', label: 'Edit Student / Requests', icon: Building2 },
@@ -240,6 +242,10 @@ export default function SchoolDashboardPage() {
           onChanged={load}
           onSettlePayment={settleBatchPayment}
         />
+      )}
+
+      {tab === 'identity-verifications' && (
+        <SchoolIdentityVerificationPanel onChanged={load} />
       )}
 
       {tab === 'verifications' && (

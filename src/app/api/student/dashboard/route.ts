@@ -9,7 +9,7 @@ export async function GET() {
   const student = await prisma.studentProfile.findFirst({
     where: { userId: session.userId },
     include: {
-      user: { select: { email: true, mobile: true, name: true } },
+      user: { select: { email: true, mobile: true, name: true, isActive: true, dashboardAccessStatus: true } },
       school: {
         select: {
           id: true,
@@ -46,6 +46,10 @@ export async function GET() {
       attempts: {
         include: { examination: { select: { title: true, code: true, shortTitle: true } } },
         orderBy: { createdAt: 'desc' },
+      },
+      identityVerificationEvents: {
+        orderBy: { createdAt: 'desc' },
+        take: 20,
       },
     },
   });

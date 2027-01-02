@@ -10,6 +10,7 @@ import { validatePaymentModeForRequest } from '@/lib/payment-policy';
 import { isOnlinePaymentEnabled, ONLINE_PAYMENT_COMING_SOON_MESSAGE } from '@/lib/online-payment-config';
 import { generateRegNumber, generateOrderRef, isValidIndianMobile, safeJsonParse } from '@/lib/utils';
 import { generateUniqueStudentUid } from '@/lib/student-id';
+import { ensurePendingIdentityVerificationRequest } from '@/lib/identity-verification';
 import { sendEmailNotification } from '@/lib/notifications';
 
 const schema = z.object({
@@ -266,6 +267,16 @@ export async function POST(req: Request) {
         include: { studentProfile: true },
       });
     }
+
+    // Automatically ensure a Pending School Identity Verification Request (idempotent; NEVER auto-verifies!)
+    await ensurePendingIdentityVerificationRequest({
+      studentId: student.id,
+      actorUserId: user.id,
+      actorName: student.fullName,
+      actorRole: 'STUDENT',
+      notifySchool: Boolean(student.schoolId),
+      notifyStudent: true,
+    }).catch(() => {});
 
     // Prevent duplicate registration for same student + exam + session
     const duplicate = await prisma.registration.findFirst({
