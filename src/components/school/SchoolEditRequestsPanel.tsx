@@ -6,6 +6,7 @@ import { SCHOOL_EDITABLE_STUDENT_FIELDS, STUDENT_FIELD_LABELS } from '@/lib/stud
 
 export function SchoolEditRequestsPanel({ students, onChanged }: { students: any[]; onChanged?: () => void }) {
   const [requests, setRequests] = useState<any[]>([]);
+  const [authorizedFields, setAuthorizedFields] = useState<string[]>([...SCHOOL_EDITABLE_STUDENT_FIELDS]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -19,7 +20,10 @@ export function SchoolEditRequestsPanel({ students, onChanged }: { students: any
     try {
       const r = await fetch('/api/school/edit-requests', { cache: 'no-store' });
       const d = await r.json();
-      if (r.ok) setRequests(d.requests || []);
+      if (r.ok) {
+        setRequests(d.requests || []);
+        if (Array.isArray(d.authorizedFields)) setAuthorizedFields(d.authorizedFields);
+      }
     } finally {
       setLoading(false);
     }
@@ -32,7 +36,7 @@ export function SchoolEditRequestsPanel({ students, onChanged }: { students: any
   function openEdit(st: any) {
     setEditStu(st);
     const init: Record<string, string> = {};
-    for (const f of SCHOOL_EDITABLE_STUDENT_FIELDS) {
+    for (const f of authorizedFields) {
       const v = st[f];
       init[f] = f === 'dateOfBirth' && v ? new Date(v).toISOString().slice(0, 10) : String(v ?? '');
     }
@@ -134,17 +138,10 @@ export function SchoolEditRequestsPanel({ students, onChanged }: { students: any
                 </td>
                 <td className="p-3 text-[11px]">{r.reason}</td>
                 <td className="p-3"><span className={r.status === 'APPROVED' ? 'badge-emerald' : r.status === 'REJECTED' ? 'badge-rose' : 'badge-amber'}>{r.status}</span></td>
-                <td className="p-3 text-right whitespace-nowrap space-x-2">
-                  {r.requiresSuperAdmin ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                      <Lock className="h-3 w-3" /> Super Admin Only
-                    </span>
-                  ) : r.status === 'PENDING' ? (
-                    <>
-                      <button type="button" disabled={busy} onClick={() => reviewReq(r.id, 'APPROVE')} className="btn-primary bg-emerald-700 hover:bg-emerald-800 py-1 px-2.5 text-[11px]">Approve</button>
-                      <button type="button" disabled={busy} onClick={() => reviewReq(r.id, 'REJECT')} className="btn-outline border-rose-300 text-rose-700 py-1 px-2.5 text-[11px]">Reject</button>
-                    </>
-                  ) : '—'}
+                <td className="p-3 text-right whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                    <Lock className="h-3 w-3" /> Super Admin Approval Only
+                  </span>
                 </td>
               </tr>
             ))}
@@ -186,10 +183,10 @@ export function SchoolEditRequestsPanel({ students, onChanged }: { students: any
               <button type="button" onClick={() => setEditStu(null)} className="p-1.5 rounded-lg hover:bg-ivory-200"><X className="h-5 w-5" /></button>
             </div>
             <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 shrink-0" /> Assigned School, Student ID, Board &amp; Session can only be changed by Super Admin.
+              <Lock className="h-3.5 w-3.5 shrink-0" /> This information (School ID, School Name, Student ID, Board, Session, Scores, Payments) can only be modified by the Super Admin.
             </div>
             <div className="grid sm:grid-cols-2 gap-3 text-xs">
-              {SCHOOL_EDITABLE_STUDENT_FIELDS.map((f) => (
+              {authorizedFields.map((f) => (
                 <div key={f}>
                   <label className="label">{STUDENT_FIELD_LABELS[f] || f}</label>
                   <input

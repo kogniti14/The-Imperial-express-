@@ -10,7 +10,17 @@ export function StudentEditRequestPanel({ student }: { student: any }) {
   const [field, setField] = useState<string>('fullName');
   const [newVal, setNewVal] = useState('');
   const [reason, setReason] = useState('');
+  const [docDataUri, setDocDataUri] = useState('');
+  const [docName, setDocName] = useState('');
+  const [schools, setSchools] = useState<Array<{ id: string; schoolCode: string; schoolName: string }>>([]);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/schools/search?q=&limit=50')
+      .then((r) => r.json())
+      .then((d) => setSchools((d.schools || []).filter((s: any) => s.source === 'SCHOOL')))
+      .catch(() => {});
+  }, []);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -51,6 +61,8 @@ export function StudentEditRequestPanel({ student }: { student: any }) {
         body: JSON.stringify({
           changes: { [field]: newVal.trim() },
           reason: reason.trim(),
+          supportingDocDataUri: docDataUri || undefined,
+          supportingDocName: docName || undefined,
         }),
       });
       const d = await r.json();
@@ -59,6 +71,8 @@ export function StudentEditRequestPanel({ student }: { student: any }) {
         setMsg(d.message || 'Edit request submitted.');
         setNewVal('');
         setReason('');
+        setDocDataUri('');
+        setDocName('');
         await load();
       }
     } finally {
@@ -109,14 +123,40 @@ export function StudentEditRequestPanel({ student }: { student: any }) {
         </div>
         <div className="sm:col-span-2">
           <label className="label">Proposed New Value *</label>
+          {field === 'schoolId' && schools.length > 0 ? (
+            <select className="input py-1.5 bg-white" value={newVal} onChange={(e) => setNewVal(e.target.value)} required>
+              <option value="">— Select target approved school —</option>
+              {schools.map((sch) => (
+                <option key={sch.id} value={sch.id}>{sch.schoolName} ({sch.schoolCode})</option>
+              ))}
+            </select>
+          ) : (
+            <input
+              className="input py-1.5 bg-white"
+              type={field === 'dateOfBirth' ? 'date' : 'text'}
+              placeholder={field === 'schoolId' ? 'Enter target School Code (e.g. IE-SCH-26-902142)' : `Enter corrected ${STUDENT_FIELD_LABELS[field] || field}`}
+              value={newVal}
+              onChange={(e) => setNewVal(e.target.value)}
+              required
+            />
+          )}
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label">Supporting Document (Optional — PDF / JPG / PNG, max 3 MB)</label>
           <input
-            className="input py-1.5 bg-white"
-            type={field === 'dateOfBirth' ? 'date' : 'text'}
-            placeholder={field === 'schoolId' ? 'Enter target School Code (e.g. IE-SCH-26-902142)' : `Enter corrected ${STUDENT_FIELD_LABELS[field] || field}`}
-            value={newVal}
-            onChange={(e) => setNewVal(e.target.value)}
-            required
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png"
+            className="text-xs"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              if (f.size > 3 * 1024 * 1024) { setErr('Document must be under 3 MB.'); return; }
+              const reader = new FileReader();
+              reader.onload = () => { setDocDataUri(String(reader.result || '')); setDocName(f.name); };
+              reader.readAsDataURL(f);
+            }}
           />
+          {docName && <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">Attached: {docName}</div>}
         </div>
         <div className="sm:col-span-2">
           <label className="label">Reason for Change *</label>

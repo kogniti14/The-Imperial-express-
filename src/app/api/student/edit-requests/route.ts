@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireCompletedProfile, writeAuditLog } from '@/lib/auth';
+import { sendEmailNotification } from '@/lib/notifications';
 import {
   ALL_REQUESTABLE_STUDENT_FIELDS,
   hasSuperAdminOnlyField,
@@ -26,8 +27,9 @@ export async function GET() {
   });
 
   return NextResponse.json({
-    requests: requests.map((r) => ({
+    requests: requests.map(({ supportingDocData, ...r }) => ({
       ...r,
+      hasSupportingDoc: Boolean(supportingDocData),
       changes: JSON.parse(r.requestedChangesJson || '{}'),
     })),
   });
@@ -70,6 +72,24 @@ export async function POST(req: Request) {
   const requiresSuperAdmin = hasSuperAdminOnlyField(diff);
   const requestCode = `IE-EDT-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
+  // Optional supporting document validation (PDF / JPG / PNG, max 3 MB)
+  let supportingDocData: string | null = null;
+  let supportingDocName: string | null = null;
+  let supportingDocMime: string | null = null;
+  if (typeof body.supportingDocDataUri === 'string' && body.supportingDocDataUri.trim()) {
+    const m = /^data:(application\/pdf|image\/(?:jpeg|jpg|png));base64,([A-Za-z0-9+/=\s]+)$/i.exec(body.supportingDocDataUri.trim());
+    if (!m) {
+      return NextResponse.json({ error: 'Supporting document must be PDF, JPG, JPEG, or PNG.' }, { status: 400 });
+    }
+    const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+    if (buf.length > 3 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Supporting document must be under 3 MB.' }, { status: 400 });
+    }
+    supportingDocMime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+    supportingDocData = `data:${supportingDocMime};base64,${buf.toString('base64')}`;
+    supportingDocName = String(body.supportingDocName || 'supporting-document').slice(0, 120);
+  }
+
   const created = await prisma.studentEditRequest.create({
     data: {
       requestCode,
@@ -81,6 +101,9 @@ export async function POST(req: Request) {
       requiresSuperAdmin,
       requestedChangesJson: JSON.stringify(diff),
       reason,
+      supportingDocData,
+      supportingDocName,
+      supportingDocMime,
       status: 'PENDING',
     },
   });
@@ -93,11 +116,29 @@ export async function POST(req: Request) {
     details: { requestCode, studentUid: stu.studentUid, fields: Object.keys(diff), requiresSuperAdmin },
   });
 
+  await sendEmailNotification({
+    to: session.email,
+    eventType: requiresSuperAdmin ? 'SCHOOL_CHANGE_REQUEST_SUBMITTED' : 'STUDENT_EDIT_REQUEST_SUBMITTED',
+    userType: 'STUDENT',
+    relatedEntity: 'StudentEditRequest',
+    relatedId: requestCode,
+    subject: `Edit Request Submitted: ${requestCode} | THE IMPERIAL EXPRESS`,
+    message: `Dear ${stu.fullName},\n\nYour profile edit request (${requestCode}) has been submitted and is Pending Review by the Super Admin.\nYour existing profile details remain unchanged until approved.\n\nReason: ${reason}\nPortal: https://theimperialexpress.com/login/student`,
+  }).catch(() => {});
+
+  await sendEmailNotification({
+    to: process.env.ADMIN_NOTIFICATION_EMAIL || 'info@theimperialexpress.com',
+    eventType: 'ADMIN_STUDENT_EDIT_REQUEST_ALERT',
+    userType: 'ADMIN',
+    relatedEntity: 'StudentEditRequest',
+    relatedId: requestCode,
+    subject: `[Review Required] Student Edit Request ${requestCode} (${requiresSuperAdmin ? 'School Change' : 'Profile Update'})`,
+    message: `Student: ${stu.fullName} (${stu.studentUid})\nRequest ID: ${requestCode}\nFields: ${Object.keys(diff).join(', ')}\nReason: ${reason}`,
+  }).catch(() => {});
+
   return NextResponse.json({
     success: true,
-    request: { ...created, changes: diff },
-    message: requiresSuperAdmin
-      ? `Edit request ${requestCode} submitted. Because this includes a School/Board/Session change, it has been routed exclusively to Super Admin for approval.`
-      : `Edit request ${requestCode} submitted for review by your School / Super Admin.`,
+    request: { ...created, supportingDocData: undefined, hasSupportingDoc: Boolean(supportingDocData), changes: diff },
+    message: `Edit request ${requestCode} submitted (Pending Review). Original details stay unchanged until approved by Super Admin.`,
   });
 }

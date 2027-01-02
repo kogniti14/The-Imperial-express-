@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireSuperAdmin, writeAuditLog } from '@/lib/auth';
-import { ALL_REQUESTABLE_STUDENT_FIELDS, sanitizeStudentFieldValue } from '@/lib/student-edit-policy';
+import { sendEmailNotification } from '@/lib/notifications';
+import {
+  ALL_REQUESTABLE_STUDENT_FIELDS,
+  sanitizeStudentFieldValue,
+  SCHOOL_EDITABLE_STUDENT_FIELDS,
+} from '@/lib/student-edit-policy';
+import {
+  getAuthorizedSchoolEditableFields,
+  SCHOOL_EDITABLE_FIELDS_SETTING_KEY,
+} from '@/lib/student-edit-policy-server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -13,7 +22,7 @@ export async function GET(req: NextRequest) {
   const statusFilter = (req.nextUrl.searchParams.get('status') || 'ALL').toUpperCase();
   const q = (req.nextUrl.searchParams.get('q') || '').trim().toLowerCase();
 
-  const [requests, schools, students] = await Promise.all([
+  const [requests, schools, students, authorizedSchoolFields] = await Promise.all([
     prisma.studentEditRequest.findMany({
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
       take: 200,
@@ -47,6 +56,7 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: 'desc' },
       take: 250,
     }),
+    getAuthorizedSchoolEditableFields(),
   ]);
 
   let filtered = requests;
@@ -64,11 +74,18 @@ export async function GET(req: NextRequest) {
     summary: {
       total: requests.length,
       pending: requests.filter((r) => r.status === 'PENDING').length,
+      underReview: requests.filter((r) => r.status === 'UNDER_REVIEW').length,
+      additionalInfo: requests.filter((r) => r.status === 'ADDITIONAL_INFO_REQUIRED').length,
       schoolChangePending: requests.filter((r) => r.status === 'PENDING' && r.requiresSuperAdmin).length,
       approved: requests.filter((r) => r.status === 'APPROVED').length,
       rejected: requests.filter((r) => r.status === 'REJECTED').length,
     },
-    requests: filtered.map((r) => ({ ...r, changes: JSON.parse(r.requestedChangesJson || '{}') })),
+    authorizedSchoolFields,
+    requests: filtered.map(({ supportingDocData, ...r }) => ({
+      ...r,
+      hasSupportingDoc: Boolean(supportingDocData),
+      changes: JSON.parse(r.requestedChangesJson || '{}'),
+    })),
     schools,
     students,
   });
@@ -82,6 +99,65 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const action = String(body.action || '').toUpperCase();
   const allowedFields = new Set<string>(ALL_REQUESTABLE_STUDENT_FIELDS);
+
+  // ===== 0. CONFIGURE SCHOOL-EDITABLE STUDENT FIELDS (Super Admin Exclusive) =====
+  if (action === 'SAVE_SCHOOL_FIELDS') {
+    const pool = new Set<string>(SCHOOL_EDITABLE_STUDENT_FIELDS);
+    const nextFields = Array.isArray(body.fields)
+      ? body.fields.map(String).filter((f: string) => pool.has(f))
+      : [];
+    await prisma.systemSetting.upsert({
+      where: { key: SCHOOL_EDITABLE_FIELDS_SETTING_KEY },
+      create: {
+        key: SCHOOL_EDITABLE_FIELDS_SETTING_KEY,
+        value: JSON.stringify(nextFields),
+        group: 'PERMISSIONS',
+        description: 'Student profile fields authorised by Super Admin for direct School Portal editing.',
+      },
+      update: { value: JSON.stringify(nextFields) },
+    });
+    await writeAuditLog({
+      userId: session.userId,
+      action: 'SCHOOL_EDITABLE_FIELDS_UPDATED',
+      entity: 'SystemSetting',
+      entityId: SCHOOL_EDITABLE_FIELDS_SETTING_KEY,
+      details: { fields: nextFields },
+    });
+    return NextResponse.json({ success: true, authorizedSchoolFields: nextFields, message: 'School-editable field permissions saved.' });
+  }
+
+  // ===== 0B. STATUS TRANSITIONS: UNDER_REVIEW / ADDITIONAL_INFO_REQUIRED =====
+  if (action === 'UNDER_REVIEW' || action === 'REQUEST_INFO') {
+    const requestId = String(body.requestId || '');
+    const remarks = String(body.remarks || '').trim().slice(0, 400) || null;
+    const reqRow = await prisma.studentEditRequest.findUnique({ where: { id: requestId } });
+    if (!reqRow) return NextResponse.json({ error: 'Request not found.' }, { status: 404 });
+    const nextStatus = action === 'UNDER_REVIEW' ? 'UNDER_REVIEW' : 'ADDITIONAL_INFO_REQUIRED';
+    await prisma.studentEditRequest.update({
+      where: { id: reqRow.id },
+      data: {
+        status: nextStatus,
+        reviewerId: session.userId,
+        reviewerName: session.name,
+        reviewerRole: session.role,
+        reviewerRemarks: remarks,
+        reviewedAt: new Date(),
+      },
+    });
+    const stuUser = await prisma.user.findUnique({ where: { id: reqRow.userId }, select: { email: true } });
+    if (stuUser?.email) {
+      await sendEmailNotification({
+        to: stuUser.email,
+        eventType: `STUDENT_EDIT_${nextStatus}`,
+        userType: 'STUDENT',
+        relatedEntity: 'StudentEditRequest',
+        relatedId: reqRow.requestCode,
+        subject: `Edit Request ${reqRow.requestCode} — ${nextStatus.replace(/_/g, ' ')}`,
+        message: `Dear ${reqRow.studentName},\n\nYour edit request ${reqRow.requestCode} status is now: ${nextStatus.replace(/_/g, ' ')}.\n${remarks ? `Notes: ${remarks}\n` : ''}\nOriginal details remain unchanged until approved.`,
+      }).catch(() => {});
+    }
+    return NextResponse.json({ success: true, message: `Request ${reqRow.requestCode} marked ${nextStatus}.` });
+  }
 
   // ===== 1. SUPER ADMIN FULL DIRECT EDIT (Including School Transfer!) =====
   if (action === 'FULL_EDIT') {
@@ -140,6 +216,48 @@ export async function POST(req: Request) {
       });
     }
 
+    // Notify student + old school + new school on school transfer!
+    if (Object.prototype.hasOwnProperty.call(data, 'schoolId')) {
+      const [stuUser, oldSch, newSch] = await Promise.all([
+        prisma.user.findUnique({ where: { id: stu.userId }, select: { email: true } }),
+        stu.schoolId ? prisma.school.findUnique({ where: { id: stu.schoolId }, select: { schoolEmail: true, schoolName: true } }) : null,
+        data.schoolId ? prisma.school.findUnique({ where: { id: data.schoolId }, select: { schoolEmail: true, schoolName: true, schoolCode: true } }) : null,
+      ]);
+      if (stuUser?.email) {
+        await sendEmailNotification({
+          to: stuUser.email,
+          eventType: 'SCHOOL_TRANSFER_COMPLETED',
+          userType: 'STUDENT',
+          relatedEntity: 'StudentProfile',
+          relatedId: stu.studentUid,
+          subject: `School Mapping Updated – ${stu.studentUid}`,
+          message: `Dear ${stu.fullName},\n\nSuper Admin has updated your school mapping to ${newSch ? `${newSch.schoolName} (${newSch.schoolCode})` : 'Unlinked'}. Your Student ID (${stu.studentUid}), exam registrations, payments, practice scores, and certificates are completely preserved.`,
+        }).catch(() => {});
+      }
+      if (oldSch?.schoolEmail) {
+        await sendEmailNotification({
+          to: oldSch.schoolEmail,
+          eventType: 'SCHOOL_TRANSFER_OLD_SCHOOL',
+          userType: 'SCHOOL',
+          relatedEntity: 'StudentProfile',
+          relatedId: stu.studentUid,
+          subject: `Student Transfer Notice – ${stu.studentUid}`,
+          message: `Student ${stu.fullName} (${stu.studentUid}) has been transferred to another school by Super Admin. Previous historical records remain preserved.`,
+        }).catch(() => {});
+      }
+      if (newSch?.schoolEmail) {
+        await sendEmailNotification({
+          to: newSch.schoolEmail,
+          eventType: 'SCHOOL_TRANSFER_NEW_SCHOOL',
+          userType: 'SCHOOL',
+          relatedEntity: 'StudentProfile',
+          relatedId: stu.studentUid,
+          subject: `New Student Assigned – ${stu.studentUid}`,
+          message: `Student ${stu.fullName} (${stu.studentUid}) has been mapped to your school (${newSch.schoolName}) by Super Admin.`,
+        }).catch(() => {});
+      }
+    }
+
     await writeAuditLog({
       userId: session.userId,
       action: 'SUPER_ADMIN_FULL_STUDENT_EDIT',
@@ -184,11 +302,23 @@ export async function POST(req: Request) {
       if (cleaned !== undefined) data[k] = cleaned;
     }
 
+    const prevSchoolId = reqRow.schoolId;
+    const newSchoolId = Object.prototype.hasOwnProperty.call(data, 'schoolId') ? data.schoolId : reqRow.schoolId;
+
     await prisma.$transaction([
       ...(Object.keys(data).length > 0 ? [prisma.studentProfile.update({ where: { id: reqRow.studentId }, data })] : []),
       prisma.studentEditRequest.update({
         where: { id: reqRow.id },
-        data: { status: 'APPROVED', reviewerId: session.userId, reviewerName: session.name, reviewerRole: session.role, reviewerRemarks: remarks, reviewedAt: now },
+        data: {
+          status: 'APPROVED',
+          reviewerId: session.userId,
+          reviewerName: session.name,
+          reviewerRole: session.role,
+          reviewerRemarks: remarks,
+          reviewedAt: now,
+          previousSchoolId: prevSchoolId,
+          newSchoolId,
+        },
       }),
     ]);
 

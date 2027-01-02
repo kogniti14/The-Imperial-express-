@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireCompletedProfile, writeAuditLog } from '@/lib/auth';
+import { sendEmailNotification } from '@/lib/notifications';
 import {
   sanitizeStudentFieldValue,
-  SCHOOL_EDITABLE_STUDENT_FIELDS,
   SUPER_ADMIN_ONLY_STUDENT_FIELDS,
 } from '@/lib/student-edit-policy';
+import { getAuthorizedSchoolEditableFields } from '@/lib/student-edit-policy-server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -22,15 +23,23 @@ export async function GET() {
   const school = await resolveOwnSchool(auth.session);
   if (!school) return NextResponse.json({ error: 'No school linked.' }, { status: 404 });
 
-  const requests = await prisma.studentEditRequest.findMany({
-    where: { schoolId: school.id },
-    orderBy: { createdAt: 'desc' },
-    take: 100,
-  });
+  const [requests, authorizedFields] = await Promise.all([
+    prisma.studentEditRequest.findMany({
+      where: { schoolId: school.id },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    }),
+    getAuthorizedSchoolEditableFields(),
+  ]);
 
   return NextResponse.json({
     school: { id: school.id, schoolCode: school.schoolCode, schoolName: school.schoolName },
-    requests: requests.map((r) => ({ ...r, changes: JSON.parse(r.requestedChangesJson || '{}') })),
+    authorizedFields,
+    requests: requests.map(({ supportingDocData, ...r }) => ({
+      ...r,
+      hasSupportingDoc: Boolean(supportingDocData),
+      changes: JSON.parse(r.requestedChangesJson || '{}'),
+    })),
   });
 }
 
@@ -47,24 +56,25 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => ({}));
   const action = String(body.action || '').toUpperCase();
-  const allowedSchoolFields = new Set<string>(SCHOOL_EDITABLE_STUDENT_FIELDS);
+  const dynamicAllowed = await getAuthorizedSchoolEditableFields();
+  const allowedSchoolFields = new Set<string>(dynamicAllowed);
   const lockedFields = new Set<string>([...SUPER_ADMIN_ONLY_STUDENT_FIELDS, 'studentUid', 'userId', 'role']);
 
   // ===== 1. SCHOOL LIMITED DIRECT EDIT (Own Students ONLY; NEVER School Transfer!) =====
   if (action === 'DIRECT_EDIT') {
     const studentId = String(body.studentId || '');
     const updatesRaw = (body.updates && typeof body.updates === 'object') ? body.updates as Record<string, unknown> : {};
-    const stu = await prisma.studentProfile.findUnique({ where: { id: studentId } });
+    const stu = await prisma.studentProfile.findUnique({ where: { id: studentId }, include: { user: { select: { email: true } } } });
     if (!stu) return NextResponse.json({ error: 'Student not found.' }, { status: 404 });
     if (stu.schoolId !== school.id) {
       return NextResponse.json({ error: 'Forbidden: You can only edit students registered under your own school.' }, { status: 403 });
     }
 
-    // Explicitly block any attempt to alter schoolId, schoolName, board, academicSession, or studentUid
+    // Explicitly block ANY restricted or non-authorised field with exact required message!
     for (const k of Object.keys(updatesRaw)) {
-      if (lockedFields.has(k)) {
+      if (lockedFields.has(k) || !allowedSchoolFields.has(k)) {
         return NextResponse.json(
-          { error: `Field "${k}" can only be modified by Super Admin. Schools cannot change a student's assigned school or locked identifiers.` },
+          { error: 'This information can only be modified by the Super Admin.' },
           { status: 403 }
         );
       }
@@ -102,62 +112,27 @@ export async function POST(req: Request) {
       details: { studentUid: stu.studentUid, schoolCode: school.schoolCode, changes: diff },
     });
 
+    if (stu.user?.email) {
+      await sendEmailNotification({
+        to: stu.user.email,
+        eventType: 'SCHOOL_UPDATED_STUDENT_DETAILS',
+        userType: 'STUDENT',
+        relatedEntity: 'StudentProfile',
+        relatedId: stu.studentUid,
+        subject: `Profile Updated by Your School – ${stu.studentUid}`,
+        message: `Dear ${stu.fullName},\n\nYour registered school (${school.schoolName}) updated the following permitted details: ${Object.keys(diff).join(', ')}.\n\nIf anything looks incorrect, submit an edit request from your Student Dashboard.`,
+      }).catch(() => {});
+    }
+
     return NextResponse.json({ success: true, student: updated, message: 'Student details updated successfully.' });
   }
 
-  // ===== 2. SCHOOL APPROVE / REJECT NON-SCHOOL EDIT REQUEST =====
+  // ===== 2. STRICT MATRIX: Edit Request Approval is SUPER ADMIN ONLY! =====
   if (action === 'APPROVE' || action === 'REJECT') {
-    const requestId = String(body.requestId || '');
-    const remarks = String(body.remarks || '').trim().slice(0, 400) || null;
-    const reqRow = await prisma.studentEditRequest.findUnique({ where: { id: requestId } });
-    if (!reqRow) return NextResponse.json({ error: 'Request not found.' }, { status: 404 });
-    if (reqRow.schoolId !== school.id) {
-      return NextResponse.json({ error: 'Forbidden: This request belongs to another school.' }, { status: 403 });
-    }
-    if (reqRow.requiresSuperAdmin) {
-      return NextResponse.json(
-        { error: 'Forbidden: This request includes a School/Board/Session change and can ONLY be reviewed by Super Admin.' },
-        { status: 403 }
-      );
-    }
-    if (reqRow.status !== 'PENDING') {
-      return NextResponse.json({ error: 'This request has already been processed.' }, { status: 409 });
-    }
-
-    const now = new Date();
-    if (action === 'REJECT') {
-      await prisma.studentEditRequest.update({
-        where: { id: reqRow.id },
-        data: { status: 'REJECTED', reviewerId: session.userId, reviewerName: session.name, reviewerRole: session.role, reviewerRemarks: remarks, reviewedAt: now },
-      });
-      return NextResponse.json({ success: true, message: `Request ${reqRow.requestCode} rejected.` });
-    }
-
-    const changes = JSON.parse(reqRow.requestedChangesJson || '{}') as Record<string, { from: string; to: string }>;
-    const data: Record<string, any> = {};
-    for (const [k, v] of Object.entries(changes)) {
-      if (!allowedSchoolFields.has(k)) continue;
-      const cleaned = sanitizeStudentFieldValue(k, v.to);
-      if (cleaned !== undefined) data[k] = cleaned;
-    }
-
-    await prisma.$transaction([
-      ...(Object.keys(data).length > 0 ? [prisma.studentProfile.update({ where: { id: reqRow.studentId }, data })] : []),
-      prisma.studentEditRequest.update({
-        where: { id: reqRow.id },
-        data: { status: 'APPROVED', reviewerId: session.userId, reviewerName: session.name, reviewerRole: session.role, reviewerRemarks: remarks, reviewedAt: now },
-      }),
-    ]);
-
-    await writeAuditLog({
-      userId: session.userId,
-      action: 'SCHOOL_APPROVED_STUDENT_EDIT_REQUEST',
-      entity: 'StudentEditRequest',
-      entityId: reqRow.id,
-      details: { requestCode: reqRow.requestCode, studentUid: reqRow.studentUid, changes },
-    });
-
-    return NextResponse.json({ success: true, message: `Request ${reqRow.requestCode} approved and applied!` });
+    return NextResponse.json(
+      { error: 'Edit request approval is exclusively restricted to Super Admin. This information can only be modified by the Super Admin.' },
+      { status: 403 }
+    );
   }
 
   return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });

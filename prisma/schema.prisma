@@ -1819,15 +1819,20 @@ model StudentEditRequest {
   userId              String
   requiresSuperAdmin  Boolean   @default(false) // TRUE whenever schoolId/schoolName change is requested!
   requestedChangesJson String   // JSON map of { field: { from, to } }
-  reason              String
-  status              String    @default("PENDING") // PENDING | APPROVED | REJECTED
-  reviewerId          String?
-  reviewerName        String?
-  reviewerRole        String?
-  reviewerRemarks     String?
-  reviewedAt          DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  reason               String
+  supportingDocData    String?
+  supportingDocName    String?
+  supportingDocMime    String?
+  status               String    @default("PENDING") // PENDING | UNDER_REVIEW | ADDITIONAL_INFO_REQUIRED | APPROVED | REJECTED | COMPLETED | CANCELLED
+  reviewerId           String?
+  reviewerName         String?
+  reviewerRole         String?
+  reviewerRemarks      String?
+  reviewedAt           DateTime?
+  previousSchoolId     String?
+  newSchoolId          String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   @@index([status, requiresSuperAdmin])
   @@index([studentId])

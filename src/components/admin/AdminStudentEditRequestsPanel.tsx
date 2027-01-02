@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Edit3, RefreshCw, ShieldCheck, X } from 'lucide-react';
-import { ALL_REQUESTABLE_STUDENT_FIELDS, STUDENT_FIELD_LABELS } from '@/lib/student-edit-policy';
+import { ALL_REQUESTABLE_STUDENT_FIELDS, SCHOOL_EDITABLE_STUDENT_FIELDS, STUDENT_FIELD_LABELS } from '@/lib/student-edit-policy';
 
 export function AdminStudentEditRequestsPanel({ notify }: { notify?: (m: string) => void }) {
   const [loading, setLoading] = useState(true);
@@ -11,6 +11,8 @@ export function AdminStudentEditRequestsPanel({ notify }: { notify?: (m: string)
   const [requests, setRequests] = useState<any[]>([]);
   const [schools, setSchools] = useState<any[]>([]);
   const [students, setStudents] = useState<any[]>([]);
+  const [schoolFields, setSchoolFields] = useState<string[]>([...SCHOOL_EDITABLE_STUDENT_FIELDS]);
+  const [savingFields, setSavingFields] = useState(false);
   const [editStu, setEditStu] = useState<any>(null);
   const [editForm, setEditForm] = useState<Record<string, any>>({});
   const [editReason, setEditReason] = useState('');
@@ -29,6 +31,7 @@ export function AdminStudentEditRequestsPanel({ notify }: { notify?: (m: string)
         setRequests(d.requests || []);
         setSchools(d.schools || []);
         setStudents(d.students || []);
+        if (Array.isArray(d.authorizedSchoolFields)) setSchoolFields(d.authorizedSchoolFields);
       } else setErr(d.error || 'Could not load edit requests.');
     } finally {
       setLoading(false);
@@ -83,8 +86,26 @@ export function AdminStudentEditRequestsPanel({ notify }: { notify?: (m: string)
     }
   }
 
-  async function reviewReq(requestId: string, action: 'APPROVE' | 'REJECT') {
-    const remarks = window.prompt(`Super Admin ${action.toLowerCase()} remarks (optional):`) || '';
+  async function saveSchoolFields() {
+    setSavingFields(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await fetch('/api/admin/student-edit-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'SAVE_SCHOOL_FIELDS', fields: schoolFields }),
+      });
+      const d = await r.json();
+      if (!r.ok) setErr(d.error || 'Could not save permissions.');
+      else setMsg(d.message || 'School-editable fields updated.');
+    } finally {
+      setSavingFields(false);
+    }
+  }
+
+  async function reviewReq(requestId: string, action: 'APPROVE' | 'REJECT' | 'UNDER_REVIEW' | 'REQUEST_INFO') {
+    const remarks = window.prompt(`Super Admin ${action.toLowerCase().replace(/_/g, ' ')} remarks (optional):`) || '';
     setBusy(true);
     setErr(null);
     setMsg(null);
@@ -139,6 +160,35 @@ export function AdminStudentEditRequestsPanel({ notify }: { notify?: (m: string)
       {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0" /> {msg}</div>}
       {err && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2"><AlertCircle className="h-4 w-4 shrink-0" /> {err}</div>}
 
+      {/* Super Admin Configurable School-Editable Fields */}
+      <div className="card p-4 space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <b className="text-imperial-950 uppercase tracking-wider text-[11px]">School-Editable Field Permissions</b>
+            <p className="text-[11px] text-imperial-500">Choose which student fields School Admins can directly edit. School ID, School Name, Board, Session &amp; Student ID are always permanently locked to Super Admin.</p>
+          </div>
+          <button type="button" disabled={savingFields} onClick={saveSchoolFields} className="btn-primary py-1.5 px-3 text-xs">
+            {savingFields ? 'Saving…' : 'Save Permissions'}
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {SCHOOL_EDITABLE_STUDENT_FIELDS.map((f) => {
+            const on = schoolFields.includes(f);
+            return (
+              <label key={f} className={`cursor-pointer px-2.5 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 ${on ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-white border-ivory-300 text-imperial-600'}`}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() => setSchoolFields((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]))}
+                  className="accent-emerald-600"
+                />
+                {STUDENT_FIELD_LABELS[f] || f}
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Edit Requests Table */}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-xs text-left">
@@ -161,9 +211,11 @@ export function AdminStudentEditRequestsPanel({ notify }: { notify?: (m: string)
                 </td>
                 <td className="p-3 text-[11px]">{r.reason}</td>
                 <td className="p-3"><span className={r.status === 'APPROVED' ? 'badge-emerald' : r.status === 'REJECTED' ? 'badge-rose' : 'badge-amber'}>{r.status}</span></td>
-                <td className="p-3 text-right whitespace-nowrap space-x-2">
-                  {r.status === 'PENDING' ? (
+                <td className="p-3 text-right whitespace-nowrap space-x-1.5">
+                  {['PENDING', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED'].includes(r.status) ? (
                     <>
+                      <button type="button" disabled={busy} onClick={() => reviewReq(r.id, 'UNDER_REVIEW')} className="btn-outline py-1 px-2 text-[10px]">Review</button>
+                      <button type="button" disabled={busy} onClick={() => reviewReq(r.id, 'REQUEST_INFO')} className="btn-outline border-amber-300 text-amber-800 py-1 px-2 text-[10px]">Ask Info</button>
                       <button type="button" disabled={busy} onClick={() => reviewReq(r.id, 'APPROVE')} className="btn-primary bg-emerald-700 hover:bg-emerald-800 py-1 px-2.5 text-[11px]">Approve</button>
                       <button type="button" disabled={busy} onClick={() => reviewReq(r.id, 'REJECT')} className="btn-outline border-rose-300 text-rose-700 py-1 px-2.5 text-[11px]">Reject</button>
                     </>
