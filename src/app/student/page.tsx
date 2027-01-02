@@ -16,6 +16,7 @@ import { DualBrandHeader } from '@/components/DualBrandHeader';
 import { MySupportTicketsPanel } from '@/components/MySupportTicketsPanel';
 import { StudentVerificationTracker } from '@/components/student/StudentVerificationTracker';
 import { StudentPracticePanel } from '@/components/student/StudentPracticePanel';
+import { StudentEditRequestPanel } from '@/components/student/StudentEditRequestPanel';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 export default function StudentDashboardPage() {
@@ -329,6 +330,7 @@ export default function StudentDashboardPage() {
             </div>
             <button type="submit" className="btn-primary text-xs">Update Password</button>
           </form>
+          <StudentEditRequestPanel student={student} />
         </div>
       )}
 

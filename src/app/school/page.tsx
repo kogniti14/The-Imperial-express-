@@ -15,6 +15,7 @@ import { SchoolDailyReportsPanel } from '@/components/school/SchoolDailyReportsP
 import { SchoolStudentManagementPanel } from '@/components/school/SchoolStudentManagementPanel';
 import { SchoolVerificationPanel } from '@/components/school/SchoolVerificationPanel';
 import { SchoolPracticePerformancePanel } from '@/components/school/SchoolPracticePerformancePanel';
+import { SchoolEditRequestsPanel } from '@/components/school/SchoolEditRequestsPanel';
 
 export default function SchoolDashboardPage() {
   const router = useRouter();
@@ -148,6 +149,7 @@ export default function SchoolDashboardPage() {
     { id: 'students', label: 'Student Management', icon: Users },
     { id: 'verifications', label: 'Verification Requests', icon: CheckCircle2 },
     { id: 'practice-performance', label: 'PYQ & Practice Performance', icon: Trophy },
+    { id: 'edit-requests', label: 'Edit Student / Requests', icon: Building2 },
     { id: 'teachers', label: 'Teachers & Coordinators', icon: GraduationCap },
     { id: 'bulk', label: 'Bulk Registration', icon: Upload },
     { id: 'registrations', label: 'Registration History', icon: ClipboardList },
@@ -246,6 +248,10 @@ export default function SchoolDashboardPage() {
 
       {tab === 'practice-performance' && (
         <SchoolPracticePerformancePanel />
+      )}
+
+      {tab === 'edit-requests' && (
+        <SchoolEditRequestsPanel students={students} onChanged={load} />
       )}
 
       {tab === 'teachers' && (
